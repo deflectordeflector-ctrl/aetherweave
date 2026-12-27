@@ -1818,34 +1818,92 @@ const SHRINES = [
   { id: 'basin',  name: 'Tidecrest Shrine',x:  34, z:  58, color: [0.98, 0.88, 0.48], hex: '#f4e3a1', unlockedDesc: 'Aether & Spiral' },
 ];
 
+// Classic seeded 2D Gradient Perlin Noise + fBM + Ridged Noise
+const _pPerm = new Uint8Array(512);
+(() => {
+  const base = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) base[i] = i;
+  let s = 42197;
+  for (let i = 255; i > 0; i--) {
+    s = (s * 16807) % 2147483647;
+    const j = s % (i + 1);
+    const t = base[i]; base[i] = base[j]; base[j] = t;
+  }
+  for (let i = 0; i < 512; i++) _pPerm[i] = base[i & 255];
+})();
+function _fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+function _grad2(h, x, y) {
+  switch (h & 7) {
+    case 0: return x + y;
+    case 1: return -x + y;
+    case 2: return x - y;
+    case 3: return -x - y;
+    case 4: return x;
+    case 5: return -x;
+    case 6: return y;
+    default: return -y;
+  }
+}
+function perlin2D(x, y) {
+  const X = Math.floor(x) & 255, Y = Math.floor(y) & 255;
+  const xf = x - Math.floor(x), yf = y - Math.floor(y);
+  const u = _fade(xf), v = _fade(yf);
+  const aa = _pPerm[_pPerm[X] + Y], ab = _pPerm[_pPerm[X] + Y + 1];
+  const ba = _pPerm[_pPerm[X + 1] + Y], bb = _pPerm[_pPerm[X + 1] + Y + 1];
+  const x1 = lerp(_grad2(aa, xf, yf), _grad2(ba, xf - 1, yf), u);
+  const x2 = lerp(_grad2(ab, xf, yf - 1), _grad2(bb, xf - 1, yf - 1), u);
+  return lerp(x1, x2, v);
+}
+function fbm2D(x, y, oct = 4) {
+  let sum = 0, amp = 0.5, freq = 1, norm = 0;
+  for (let i = 0; i < oct; i++) {
+    sum += perlin2D(x * freq, y * freq) * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.02;
+  }
+  return sum / norm;
+}
+function ridged2D(x, y, oct = 3) {
+  let sum = 0, amp = 0.55, freq = 1, norm = 0;
+  for (let i = 0; i < oct; i++) {
+    const n = 1 - Math.abs(perlin2D(x * freq, y * freq));
+    sum += n * n * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.1;
+  }
+  return sum / norm;
+}
+
 function getTerrainHeight(x, z) {
   const r = Math.hypot(x, z);
-  // Base rolling hills
-  let h = 1.6
-    + Math.sin(x * 0.048) * Math.cos(z * 0.042) * 2.1
-    + Math.sin(x * 0.095 + 1.2) * Math.sin(z * 0.088 - 0.5) * 0.9
-    + Math.cos((x + z) * 0.032) * 1.1;
+  // Multi-octave Perlin fBM rolling hills + gentle ridge undulation
+  let h = 1.85
+    + fbm2D(x * 0.019 + 4.3, z * 0.019 - 2.1, 4) * 5.2
+    + (ridged2D(x * 0.031 - 1.7, z * 0.031 + 3.4, 2) - 0.35) * 1.9;
 
   // Sunmeadow sanctuary flat plaza
   const sanctuaryMask = 1 - smoothstep(10, 22, r);
   h = lerp(h, 2.2, sanctuaryMask);
 
-  // Azure Basin Lake (south)
-  const lakeD = Math.hypot((x - 4) * 0.85, z - 44);
-  const lakeMask = 1 - smoothstep(13, 27, lakeD);
-  h = lerp(h, -2.6, lakeMask);
+  // Azure Basin Lake (south) with gentle sandy shoreline shelf
+  const lakeWarp = perlin2D(x * 0.06, z * 0.06) * 2.4;
+  const lakeD = Math.hypot((x - 4) * 0.85, z - 44) + lakeWarp * 0.45;
+  const lakeMask = 1 - smoothstep(12.5, 27.5, lakeD);
+  h = lerp(h, -2.75, lakeMask);
 
-  // Frostveil Peaks (north)
+  // Frostveil Peaks (north) with Perlin ridged alpine spires
   const frostD = Math.hypot(x * 0.82, z + 66);
   const frostM = 1 - smoothstep(10, 38, frostD);
-  h += frostM * 8.6;
+  h += frostM * (6.8 + ridged2D(x * 0.045, z * 0.045, 3) * 5.4);
   const fShrineD = Math.hypot(x, z + 64);
   h = lerp(h, 10.6, 1 - smoothstep(5.5, 11, fShrineD));
 
-  // Cinder Crags (east)
+  // Cinder Crags (east) with volcanic Perlin ridges
   const cinderD = Math.hypot(x - 62, z + 4);
   const cinderM = 1 - smoothstep(9, 34, cinderD);
-  h += cinderM * 5.2;
+  h += cinderM * (4.1 + ridged2D(x * 0.055 + 7.2, z * 0.055, 3) * 3.8);
   h = lerp(h, 6.8, 1 - smoothstep(5.5, 10, cinderD));
 
   // Whispering Grove (NW)
@@ -1862,16 +1920,11 @@ function getTerrainHeight(x, z) {
   const basinD = Math.hypot(x - 34, z - 58);
   h = lerp(h, 2.4, 1 - smoothstep(6, 12, basinD));
 
-  // Subtle cobbled paths radiating from sanctuary toward biomes
-  const roadFade = smoothstep(7, 13, r) * (1 - smoothstep(56, 70, r));
-  if (roadFade > 0.01 && lakeD > 16) {
-    // flatten slightly near roads
-  }
-
-  // Outer majestic mountain rim
-  const rim = smoothstep(88, 122, r);
-  const crag = (Math.sin(Math.atan2(z, x) * 11) * 0.5 + 0.5) * 6 + Math.cos(x * 0.14) * Math.sin(z * 0.14) * 3;
-  h += rim * (24 + crag);
+  // Outer majestic Perlin-sculpted mountain rim
+  const rim = smoothstep(86, 122, r);
+  const crag = ridged2D(x * 0.036 + 11.4, z * 0.036 - 8.2, 4) * 14.0
+    + (Math.sin(Math.atan2(z, x) * 10) * 0.5 + 0.5) * 3.5;
+  h += rim * (21 + crag);
 
   return h;
 }
@@ -2019,7 +2072,7 @@ function createProg(vs, fs) {
 const _hpFmt = gl.getShaderPrecisionFormat && gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
 const FPREC = (_hpFmt && _hpFmt.precision > 0) ? 'precision highp float;' : 'precision mediump float;';
 
-// World lit shader with procedural triplanar textures, stylized cel shading & filmic tone-mapping
+// World lit shader with Wind Gust Field, 4-Layer RGBA Splat Mapping, cel shading & aerial perspective
 const WORLD_VS = `${FPREC}
   attribute vec3 aPos;
   attribute vec3 aNor;
@@ -2035,10 +2088,17 @@ const WORLD_VS = `${FPREC}
   void main() {
     vec3 pos = aPos;
     if (uWind > 0.0) {
-      float sway = sin(uTime * 2.1 + pos.x * 0.45 + pos.z * 0.38) * uWind;
-      float flutter = cos(uTime * 3.2 + pos.x * 0.9 - pos.z * 0.7) * (uWind * 0.35);
-      pos.x += (sway + flutter) * max(0.0, pos.y * 0.28);
-      pos.z += sway * 0.45 * max(0.0, pos.y * 0.28);
+      // Base-locked flexibility encoded in aNor length: 1.0 = anchored base, 2.0 = flexible tip!
+      float flex = clamp(length(aNor) - 1.0, 0.0, 1.0);
+      vec2 wdir = vec2(0.84, 0.54);
+      float gustWave = sin(dot(pos.xz, wdir) * 0.14 - uTime * 1.45) * 0.5 + 0.5;
+      float gust = 0.55 + gustWave * 1.15;
+      float sway = sin(uTime * 2.4 + pos.x * 0.42 + pos.z * 0.36) * uWind * gust;
+      float flutter = cos(uTime * 4.1 + pos.x * 1.15 - pos.z * 0.92) * (uWind * 0.32);
+      float bend = flex * flex;
+      pos.x += (sway * wdir.x + flutter) * bend * 1.65;
+      pos.z += (sway * wdir.y + flutter * 0.6) * bend * 1.65;
+      pos.y -= abs(sway) * 0.16 * bend;
     }
     vec4 wp = uModel * vec4(pos, 1.0);
     vWorldPos = wp.xyz;
@@ -2065,7 +2125,9 @@ const WORLD_FS = `${FPREC}
   uniform float uAlpha;
   uniform sampler2D uTexGrass;
   uniform sampler2D uTexStone;
-  uniform float uTexMode; // 0=none, 1=terrain, 2=stone/props, 3=character cel
+  uniform sampler2D uTexSplat;
+  uniform sampler2D uTexNoise;
+  uniform float uTexMode; // 0=none, 1=terrain splat, 2=stone/props, 3=character cel, 4=foliage
   uniform float uInkRim;
   uniform vec4 uDynPos[4];
   uniform vec3 uDynCol[4];
@@ -2073,20 +2135,28 @@ const WORLD_FS = `${FPREC}
     vec3 n = normalize(vNor);
     vec3 base = vCol * uTint;
 
-    // Seamless world-space procedural texture sampling (zero UV stretching!)
+    // Seamless world-space procedural textures & 4-Layer RGBA Splat Mapping!
     if (uTexMode > 0.5 && uTexMode < 1.5) {
-      // Terrain: blend meadow grass detail with steep rock/cliff & cobblestone plaza stone
-      vec3 gSample = texture2D(uTexGrass, vWorldPos.xz * 0.14).rgb;
-      vec3 sTop = texture2D(uTexStone, vWorldPos.xz * 0.16).rgb;
-      vec3 sSide = texture2D(uTexStone, vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y) * 0.15).rgb;
-      float slope = 1.0 - clamp(n.y, 0.0, 1.0);
-      float rockBlend = smoothstep(0.32, 0.58, slope);
-      float plazaBlend = 1.0 - smoothstep(8.2, 11.4, length(vWorldPos.xz));
-      vec3 rockDetail = mix(gSample * 0.88, sSide, 0.28);
-      vec3 detail = mix(gSample, sTop, plazaBlend * 0.88);
-      detail = mix(detail, rockDetail, rockBlend);
-      // Scale texture around neutral 1.0 so vertex biome colors stay vibrant
-      base *= mix(vec3(1.0), detail * 1.12, 0.72);
+      vec2 splatUV = clamp((vWorldPos.xz + 126.0) / 252.0, 0.0, 1.0);
+      vec4 splat = texture2D(uTexSplat, splatUV);
+      float wSum = max(splat.r + splat.g + splat.b + splat.a, 0.001);
+      splat /= wSum;
+
+      // Layer 0 (R): Lush meadow grass + subtle Perlin macro color breakup
+      float nMacro = texture2D(uTexNoise, vWorldPos.xz * 0.018).r;
+      vec3 gTex = texture2D(uTexGrass, vWorldPos.xz * 0.14).rgb * mix(0.90, 1.12, nMacro);
+      // Layer 1 (G): Organic stratified cliff rock (no masonry brick lines on mountains!)
+      float nRock = texture2D(uTexNoise, vec2((vWorldPos.x + vWorldPos.z) * 0.06, vWorldPos.y * 0.14)).g;
+      float strata = sin(vWorldPos.y * 1.45 + nRock * 4.5) * 0.08 + 0.96;
+      vec3 rTex = mix(vec3(0.76, 0.75, 0.73), texture2D(uTexNoise, vWorldPos.xz * 0.09).rrr * 1.18, 0.52) * strata;
+      // Layer 2 (B): Crisp weathered cobblestone plaza & radiating shrine paths
+      vec3 cTex = texture2D(uTexStone, vWorldPos.xz * 0.16).rgb;
+      // Layer 3 (A): Soft sandy shoreline / sparkling Frostveil alpine snow
+      float grain = texture2D(uTexNoise, vWorldPos.xz * 0.24).b;
+      vec3 sTex = vec3(0.94, 0.95, 0.92) * mix(0.92, 1.08, grain);
+
+      vec3 detail = gTex * splat.r + rTex * splat.g + cTex * splat.b + sTex * splat.a;
+      base *= mix(vec3(1.0), detail * 1.12, 0.76);
     } else if (uTexMode > 1.5 && uTexMode < 2.5) {
       // Props, stone arches, pillars, boulders, golems: triplanar stone grain
       vec3 aw = abs(n);
@@ -2145,10 +2215,14 @@ const WORLD_FS = `${FPREC}
     float luma = dot(lit, vec3(0.299, 0.587, 0.114));
     lit = mix(vec3(luma), lit, 1.08);
 
-    float dist = length(vWorldPos - uCamPos);
+    // Directional Atmospheric Scattering Aerial Perspective (warm toward sun, cool Rayleigh blue away!)
+    vec3 ray = vWorldPos - uCamPos;
+    float dist = length(ray);
     float fog = clamp((dist - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);
-    fog = fog * fog * 0.90;
-    vec3 finalCol = mix(lit, uFogColor, fog);
+    fog = 1.0 - exp(-fog * fog * 2.1);
+    float mieDot = max(dot(ray / max(dist, 0.001), normalize(uLightDir)), 0.0001);
+    vec3 scatterCol = mix(uFogColor, uSunColor * 1.08, pow(mieDot, 4.0) * 0.36);
+    vec3 finalCol = mix(lit, scatterCol, clamp(fog * 0.92, 0.0, 0.94));
     gl_FragColor = vec4(finalCol, uAlpha);
   }
 `;
@@ -2172,7 +2246,7 @@ const OUTLINE_FS = `${FPREC}
   }
 `;
 
-// Sky dome shader
+// Sky dome shader: Rayleigh + Mie Atmospheric Scattering + Ray-Marched Volumetric fBM Clouds
 const SKY_VS = `${FPREC}
   attribute vec3 aPos;
   uniform mat4 uVP;
@@ -2191,30 +2265,82 @@ const SKY_FS = `${FPREC}
   uniform vec3 uLightDir;
   uniform float uTime;
   uniform float uStarAmt;
+  uniform float uCloudSteps;
+  uniform sampler2D uTexNoise;
+
+  float cloudDensity(vec2 p) {
+    vec2 drift1 = vec2(uTime * 0.011, uTime * 0.004);
+    vec2 drift2 = vec2(-uTime * 0.007, uTime * 0.009);
+    float n1 = texture2D(uTexNoise, p * 0.17 + drift1).g;
+    float n2 = texture2D(uTexNoise, p * 0.42 + drift2).r;
+    float d = n1 * 0.72 + n2 * 0.34 - 0.48;
+    return clamp(d * 2.35, 0.0, 1.0);
+  }
+
   void main() {
     vec3 d = normalize(vDir);
-    float h = clamp(d.y * 0.95 + 0.08, 0.0001, 1.0);
-    vec3 col = mix(uHorizon, uZenith, pow(h, 0.62));
-    // Sun glow & crisp stylized sun disk
-    float sunDot = max(dot(d, normalize(uLightDir)), 0.0001);
-    col += uSunColor * pow(sunDot, 10.0) * 0.42;
-    col += uSunColor * pow(sunDot, 64.0) * 0.55;
-    col += uSunColor * smoothstep(0.994, 0.997, sunDot) * 1.25;
-    // Soft drifting stylized cloud bands with crisp sunlit rim
-    if (d.y > 0.02) {
-      vec2 uv = d.xz / (d.y + 0.22) * 1.15;
-      float c1 = sin(uv.x * 1.4 + uTime * 0.028) * cos(uv.y * 1.2 - uTime * 0.02);
-      float c2 = sin(uv.x * 2.9 - uv.y * 2.1 + uTime * 0.045) * 0.5;
-      float c3 = cos(uv.x * 5.2 + uv.y * 4.4 - uTime * 0.03) * 0.22;
-      float cd = c1 + c2 + c3;
-      float cloud = smoothstep(0.32, 0.66, cd) * smoothstep(0.02, 0.22, d.y) * 0.62;
-      float rim = smoothstep(0.28, 0.48, cd) * (1.0 - smoothstep(0.55, 0.85, cd));
-      vec3 cloudCol = mix(uHorizon * 1.06, vec3(1.0, 0.99, 0.96), 0.72 + rim * 0.22);
-      col = mix(col, cloudCol, cloud * (1.0 - uStarAmt * 0.62));
+    vec3 sunDir = normalize(uLightDir);
+    float mu = dot(d, sunDir);
+    float muPos = max(mu, 0.0001);
+
+    // 1. Rayleigh + Mie Atmospheric Scattering
+    float elev = clamp(d.y, 0.0, 1.0);
+    float opticalDepth = exp(-elev * 3.15);
+    vec3 rayleigh = mix(uZenith, uHorizon, opticalDepth);
+    // Warm sunset/sunrise ozone & horizon scatter boost when sun sits lower
+    float lowSun = smoothstep(0.68, 0.18, sunDir.y);
+    float horizonBand = pow(max(1.0 - elev, 0.0001), 4.0);
+    rayleigh += uSunColor * horizonBand * (0.16 + 0.38 * lowSun) * (0.45 + 0.55 * muPos);
+    // Henyey-Greenstein Mie forward phase scattering around the sun!
+    float g = 0.76;
+    float g2 = g * g;
+    float mieDen = max(1.0 + g2 - 2.0 * g * mu, 0.002);
+    float miePhase = (1.0 - g2) / (4.0 * 3.14159 * pow(mieDen, 1.5));
+    vec3 col = rayleigh + uSunColor * min(miePhase * 0.16, 1.8) * (1.0 - uStarAmt * 0.75);
+    // Soft sun halo + crisp stylized sun disk
+    col += uSunColor * pow(muPos, 18.0) * 0.32 * (1.0 - uStarAmt * 0.7);
+    col += uSunColor * smoothstep(0.9945, 0.9978, mu) * 1.45;
+
+    // 2. Ray-Marched Volumetric fBM Clouds with Self-Shadowing & Silver Lining!
+    if (d.y > 0.03) {
+      float cloudBase = 1.15;
+      float cloudTop = 2.05;
+      float steps = max(4.0, uCloudSteps);
+      float dt = (cloudTop - cloudBase) / (steps * max(d.y, 0.14));
+      dt = min(dt, 0.42);
+      float t = cloudBase / max(d.y, 0.12);
+      float trans = 1.0;
+      vec3 cloudLight = vec3(0.0);
+      float silverLining = pow(muPos, 7.0) * 0.85;
+      vec3 cTopCol = mix(uHorizon * 0.9 + vec3(0.18), vec3(1.0, 0.99, 0.96), 0.76) + uSunColor * silverLining * 0.45;
+      vec3 cBotCol = mix(uZenith * 0.62, uHorizon * 0.78, 0.52);
+
+      for (int i = 0; i < 10; i++) {
+        if (float(i) >= steps || trans < 0.05) break;
+        vec3 sp = d * t;
+        float hFrac = clamp((sp.y - cloudBase) / (cloudTop - cloudBase), 0.0, 1.0);
+        // Sculpted cumulus vertical profile (flat base, puffy tops)
+        float hProfile = smoothstep(0.0, 0.22, hFrac) * smoothstep(1.0, 0.42, hFrac);
+        float dens = cloudDensity(sp.xz) * hProfile;
+        if (dens > 0.01) {
+          // 1-tap directional shadow march toward sun
+          float shDens = cloudDensity(sp.xz + sunDir.xz * 0.34);
+          float litAmt = exp(-shDens * 2.15) * (0.45 + 0.55 * hFrac);
+          vec3 sampleCol = mix(cBotCol, cTopCol, clamp(litAmt, 0.0, 1.0));
+          float alpha = 1.0 - exp(-dens * 1.45);
+          cloudLight += sampleCol * alpha * trans;
+          trans *= (1.0 - alpha);
+        }
+        t += dt;
+      }
+      float horizonFade = smoothstep(0.03, 0.21, d.y);
+      float cov = (1.0 - trans) * horizonFade * (1.0 - uStarAmt * 0.58);
+      col = col * (1.0 - cov) + cloudLight * horizonFade * (1.0 - uStarAmt * 0.58);
     }
-    // Twinkling stars at dusk
+
+    // 3. Twinkling Stars at Dusk / Starlit Night
     if (uStarAmt > 0.01 && d.y > 0.05) {
-      float s = fract(sin(dot(floor(d * 140.0), vec3(12.9898, 78.233, 45.164))) * 43758.5453);
+      float s = fract(sin(dot(floor(d * 145.0), vec3(12.9898, 78.233, 45.164))) * 43758.5453);
       if (s > 0.992) {
         float tw = 0.6 + 0.4 * sin(uTime * 3.0 + s * 60.0);
         col += vec3(0.95, 0.97, 1.0) * tw * uStarAmt * smoothstep(0.05, 0.35, d.y);
@@ -2224,21 +2350,35 @@ const SKY_FS = `${FPREC}
   }
 `;
 
-// Water shader with dual scrolling procedural caustic texture
+// Next-gen Water Shader: Multi-directional Gerstner Waves + Depth Absorption + Terrain-Aware Shoreline Foam
 const WATER_VS = `${FPREC}
   attribute vec3 aPos;
   uniform mat4 uVP;
   uniform float uTime;
   varying vec3 vWorldPos;
+  varying vec3 vWaveNor;
   void main() {
     vec3 p = aPos;
-    p.y += sin(p.x * 0.45 + uTime * 1.5) * 0.08 + cos(p.z * 0.52 - uTime * 1.2) * 0.06;
+    // 3 gentle Gerstner-like wave trains with analytic normals
+    vec2 d1 = vec2(0.82, 0.57);
+    vec2 d2 = vec2(-0.48, 0.88);
+    vec2 d3 = vec2(0.24, -0.97);
+    float ph1 = dot(p.xz, d1) * 0.55 + uTime * 1.65;
+    float ph2 = dot(p.xz, d2) * 0.82 + uTime * 2.05;
+    float ph3 = dot(p.xz, d3) * 1.35 + uTime * 2.55;
+    float a1 = 0.075, a2 = 0.045, a3 = 0.024;
+    p.y += sin(ph1) * a1 + sin(ph2) * a2 + sin(ph3) * a3;
+    p.x += cos(ph1) * a1 * d1.x * 0.65 + cos(ph2) * a2 * d2.x * 0.65;
+    p.z += cos(ph1) * a1 * d1.y * 0.65 + cos(ph2) * a2 * d2.y * 0.65;
+    vec2 grad = cos(ph1) * a1 * 0.55 * d1 + cos(ph2) * a2 * 0.82 * d2 + cos(ph3) * a3 * 1.35 * d3;
+    vWaveNor = normalize(vec3(-grad.x, 1.0, -grad.y));
     vWorldPos = p;
     gl_Position = uVP * vec4(p, 1.0);
   }
 `;
 const WATER_FS = `${FPREC}
   varying vec3 vWorldPos;
+  varying vec3 vWaveNor;
   uniform vec3 uCamPos;
   uniform vec3 uLightDir;
   uniform vec3 uSunColor;
@@ -2247,11 +2387,18 @@ const WATER_FS = `${FPREC}
   uniform float uFogFar;
   uniform float uTime;
   uniform sampler2D uTexCaustic;
+  uniform sampler2D uTexDepth;
+  uniform sampler2D uTexNoise;
   uniform vec4 uRipples[4]; // xy=world xz, z=age, w=strength
   void main() {
     vec2 p = vWorldPos.xz;
-    float rip1 = sin(p.x * 0.9 + uTime * 1.8) * cos(p.y * 0.85 - uTime * 1.4);
-    float rip2 = cos(p.x * 1.6 - p.y * 1.2 + uTime * 2.3);
+    // Terrain-aware water depth UV matching waterMesh [-32..42, 14..78]
+    vec2 depthUV = clamp(vec2((p.x + 32.0) / 74.0, (p.y - 14.0) / 64.0), 0.0, 1.0);
+    float depth = texture2D(uTexDepth, depthUV).r;
+
+    // Fine scrolling Perlin wave ripples + interactive dynamic spell/footstep ripple rings
+    float n1 = texture2D(uTexNoise, p * 0.09 + vec2(uTime * 0.032, uTime * 0.018)).r - 0.5;
+    float n2 = texture2D(uTexNoise, p * 0.16 - vec2(uTime * 0.024, -uTime * 0.034)).g - 0.5;
     vec2 dynN = vec2(0.0);
     float rippleFoam = 0.0;
     for (int i = 0; i < 4; i++) {
@@ -2262,42 +2409,60 @@ const WATER_FS = `${FPREC}
         float df = dist - front;
         float band = exp(-(df * df) * 0.35) * exp(-uRipples[i].z * 0.9) * uRipples[i].w;
         float wave = sin((dist - front) * 3.8) * band;
-        dynN += (dv / max(dist, 0.2)) * wave * 0.55;
-        rippleFoam += band * 0.72;
+        dynN += (dv / max(dist, 0.2)) * wave * 0.58;
+        rippleFoam += band * 0.78;
       }
     }
-    vec3 n = normalize(vec3(rip1 * 0.09 + rip2 * 0.05 + dynN.x, 1.0, rip2 * 0.09 - rip1 * 0.04 + dynN.y));
+    vec3 n = normalize(vWaveNor + vec3(n1 * 0.22 + dynN.x, 0.0, n2 * 0.22 + dynN.y));
     vec3 v = normalize(uCamPos - vWorldPos);
-    float fres = pow(max(1.0 - max(dot(n, v), 0.0), 0.0001), 2.3);
+    vec3 sunDir = normalize(uLightDir);
+    float fres = pow(max(1.0 - max(dot(n, v), 0.0), 0.0001), 3.0);
 
-    // Dual-layer animated caustic texture
-    vec2 uv1 = p * 0.10 + vec2(uTime * 0.03, uTime * 0.02);
-    vec2 uv2 = p * 0.14 - vec2(uTime * 0.022, -uTime * 0.028);
+    // Dual-layer animated caustic texture weighted by shallow depth
+    vec2 uv1 = p * 0.10 + vec2(uTime * 0.03, uTime * 0.02) + n.xz * 0.04;
+    vec2 uv2 = p * 0.15 - vec2(uTime * 0.024, -uTime * 0.030) - n.xz * 0.04;
     float c1 = texture2D(uTexCaustic, uv1).r;
     float c2 = texture2D(uTexCaustic, uv2).r;
-    float caustic = pow(max(c1 * c2 * 2.2, 0.0001), 1.45);
+    float caustic = pow(max(c1 * c2 * 2.35, 0.0001), 1.45) * (1.0 - depth * 0.55);
 
-    // Screen-space style sky reflection tint based on reflected ray height
+    // Depth-based Beer-Lambert water absorption (crystal turquoise shallows -> rich sapphire depths)
+    vec3 shallow = vec3(0.18, 0.76, 0.84);
+    vec3 mid = vec3(0.08, 0.50, 0.68);
+    vec3 deep = vec3(0.04, 0.25, 0.48);
+    vec3 bodyCol = mix(shallow, mid, smoothstep(0.0, 0.45, depth));
+    bodyCol = mix(bodyCol, deep, smoothstep(0.35, 0.95, depth));
+    bodyCol += vec3(0.48, 0.95, 1.0) * caustic * 0.52;
+
+    // Sky reflection with Fresnel + warm sun sheen
     vec3 refl = reflect(-v, n);
-    vec3 reflCol = mix(uFogColor, uSunColor * 0.9 + vec3(0.18, 0.35, 0.55), clamp(refl.y * 0.8 + 0.2, 0.0, 1.0));
+    float rSun = pow(max(dot(refl, sunDir), 0.0001), 10.0);
+    vec3 reflCol = mix(uFogColor, vec3(0.26, 0.54, 0.84), clamp(refl.y * 0.85 + 0.12, 0.0, 1.0)) + uSunColor * rSun * 0.55;
+    vec3 col = mix(bodyCol, reflCol, clamp(fres * 0.72 + 0.08, 0.0, 0.82));
 
-    vec3 deep = vec3(0.06, 0.36, 0.56);
-    vec3 shallow = vec3(0.16, 0.68, 0.80);
-    vec3 col = mix(shallow, deep, clamp(length(p - vec2(4.0, 44.0)) / 18.0, 0.0, 1.0));
-    col += vec3(0.45, 0.92, 0.98) * caustic * 0.44;
-    col = mix(col, reflCol, fres * 0.62);
-    vec3 h = normalize(uLightDir + v);
-    float spec = pow(max(dot(n, h), 0.0001), 42.0);
-    col += uSunColor * spec * 1.25;
-    // crisp stylized shoreline + interactive ripple foam rings
-    float ring = sin(p.x * 0.6 + p.y * 0.5 + uTime * 1.3) * 0.5 + 0.5;
-    float edge = smoothstep(14.5, 20.5, length(vec2((p.x - 4.0) * 0.85, p.y - 44.0)));
-    col = mix(col, vec3(0.95, 0.99, 1.0), clamp(edge * smoothstep(0.35, 0.72, ring) * 0.52 + rippleFoam, 0.0, 0.85));
+    // Crisp sun specular sparkles
+    vec3 h = normalize(sunDir + v);
+    float specWide = pow(max(dot(n, h), 0.0001), 36.0) * 0.45;
+    float specTight = pow(max(dot(n, h), 0.0001), 180.0) * 1.95;
+    col += uSunColor * (specWide + specTight);
 
-    float dist = length(vWorldPos - uCamPos);
+    // Terrain-aware animated shoreline foam (lapping bands right where water meets shore/stones!)
+    float foamNoise = texture2D(uTexNoise, p * 0.28 + vec2(uTime * 0.045, -uTime * 0.03)).r;
+    float shoreMask = 1.0 - smoothstep(0.02, 0.24, depth);
+    float lap = sin(depth * 42.0 - uTime * 3.1 + foamNoise * 5.0) * 0.5 + 0.5;
+    float shoreFoam = shoreMask * smoothstep(0.38, 0.82, lap * 0.68 + foamNoise * 0.58) * 0.86;
+    float innerEdge = 1.0 - smoothstep(0.0, 0.055, depth);
+    col = mix(col, vec3(0.95, 0.99, 1.0), clamp(shoreFoam + innerEdge * 0.68 + rippleFoam, 0.0, 0.92));
+
+    // Directional aerial perspective matching WORLD_FS
+    vec3 ray = vWorldPos - uCamPos;
+    float dist = length(ray);
     float fog = clamp((dist - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);
-    col = mix(col, uFogColor, fog * fog * 0.90);
-    gl_FragColor = vec4(col, 0.86);
+    fog = 1.0 - exp(-fog * fog * 2.1);
+    float mieDot = max(dot(ray / max(dist, 0.001), sunDir), 0.0001);
+    vec3 scatterCol = mix(uFogColor, uSunColor * 1.08, pow(mieDot, 4.0) * 0.36);
+    col = mix(col, scatterCol, clamp(fog * 0.92, 0.0, 0.94));
+    float alpha = clamp(0.62 + depth * 0.34 + shoreFoam * 0.28, 0.55, 0.94);
+    gl_FragColor = vec4(col, alpha);
   }
 `;
 
@@ -2670,20 +2835,125 @@ const TEX = {};
   rx.fillStyle = rg; rx.beginPath(); rx.arc(0, 0, 124, 0, Math.PI*2); rx.fill();
   rx.restore();
   TEX.rune = uploadCanvasTex(rc, false);
+
+  // 5. Terrain 4-Layer RGBA Splat Weight Map (256x256, CLAMP_TO_EDGE)
+  // R=Meadow Grass, G=Cliff Rock Strata, B=Cobblestone Plaza & Paths, A=Shore Sand / Alpine Snow
+  const spc = document.createElement('canvas'); spc.width = spc.height = 256;
+  const spx = spc.getContext('2d');
+  const spImg = spx.createImageData(256, 256);
+  for (let py = 0; py < 256; py++) {
+    const wz = lerp(-WORLD_HALF, WORLD_HALF, py / 255);
+    for (let px = 0; px < 256; px++) {
+      const wx = lerp(-WORLD_HALF, WORLD_HALF, px / 255);
+      const h = getTerrainHeight(wx, wz);
+      const ny = getTerrainNormal(wx, wz)[1];
+      const slope = 1 - clamp(ny, 0, 1);
+      const rDist = Math.hypot(wx, wz);
+      const bi = getBiomeInfo(wx, wz);
+      const nz = fbm2D(wx * 0.04, wz * 0.04, 2) * 0.14;
+
+      // Plaza cobblestone circle + subtle dirt/stone radiating paths
+      const plaza = 1 - smoothstep(8.2, 11.8, rDist);
+      const ang = Math.atan2(wz, wx);
+      const pathMask = (1 - smoothstep(10, 44, rDist)) * smoothstep(0.955, 0.992, Math.abs(Math.cos(ang * 2))) * smoothstep(9.0, 12.0, rDist);
+      const wCobble = clamp(plaza * 0.95 + pathMask * 0.55, 0, 1);
+
+      // Cliff rock on steep slopes & volcanic cinder ridges
+      const wRock = clamp(smoothstep(0.24, 0.52, slope + nz * 0.5) + (bi.id === 'cinder' ? 0.25 : 0), 0, 1);
+
+      // Sand along shoreline & crisp alpine snow on Frostveil Peaks
+      const shoreBand = (1 - smoothstep(WATER_LEVEL + 0.1, WATER_LEVEL + 2.0, h)) * smoothstep(WATER_LEVEL - 2.2, WATER_LEVEL - 0.1, h);
+      const snowBand = bi.id === 'frost' ? smoothstep(5.5, 9.5, h + nz * 4.0) : 0;
+      const wAccent = clamp(shoreBand * 0.85 + snowBand * 0.9, 0, 1);
+
+      // Remaining weight goes to rich meadow grass
+      const wGrass = clamp(1.0 - Math.max(wCobble, wRock * 0.9, wAccent * 0.85), 0.05, 1.0);
+      const sum = wGrass + wRock + wCobble + wAccent + 0.0001;
+      const idx = (py * 256 + px) * 4;
+      spImg.data[idx]     = Math.round((wGrass / sum) * 255);
+      spImg.data[idx + 1] = Math.round((wRock / sum) * 255);
+      spImg.data[idx + 2] = Math.round((wCobble / sum) * 255);
+      spImg.data[idx + 3] = Math.round((wAccent / sum) * 255);
+    }
+  }
+  spx.putImageData(spImg, 0, 0);
+  TEX.splat = uploadCanvasTex(spc, false);
+
+  // 6. Terrain-Aware Water Depth Map (128x128 over waterMesh [-32..42, 14..78])
+  const dpc = document.createElement('canvas'); dpc.width = dpc.height = 128;
+  const dpx = dpc.getContext('2d');
+  const dpImg = dpx.createImageData(128, 128);
+  for (let py = 0; py < 128; py++) {
+    const wz = lerp(14, 78, py / 127);
+    for (let px = 0; px < 128; px++) {
+      const wx = lerp(-32, 42, px / 127);
+      const depth = clamp((WATER_LEVEL - getTerrainHeight(wx, wz)) / 3.8, 0, 1);
+      const v = Math.round(depth * 255);
+      const idx = (py * 128 + px) * 4;
+      dpImg.data[idx] = dpImg.data[idx + 1] = dpImg.data[idx + 2] = v;
+      dpImg.data[idx + 3] = 255;
+    }
+  }
+  dpx.putImageData(dpImg, 0, 0);
+  TEX.depth = uploadCanvasTex(dpc, false);
+
+  // 7. Seamless Periodic Perlin fBM Cloud & Detail Noise Texture (256x256, REPEAT)
+  const nc = document.createElement('canvas'); nc.width = nc.height = 256;
+  const nx = nc.getContext('2d');
+  const nImg = nx.createImageData(256, 256);
+  // Tileable periodic hash gradient noise helper
+  const pNoiseTile = (u, v, period) => {
+    const x = u * period, y = v * period;
+    const x0 = Math.floor(x) % period, y0 = Math.floor(y) % period;
+    const x1 = (x0 + 1) % period, y1 = (y0 + 1) % period;
+    const fx = x - Math.floor(x), fy = y - Math.floor(y);
+    const sx = _fade(fx), sy = _fade(fy);
+    const h = (ix, iy) => _pPerm[(_pPerm[ix & 255] + (iy & 255)) & 255];
+    const a = _grad2(h(x0, y0), fx, fy);
+    const b = _grad2(h(x1, y0), fx - 1, fy);
+    const c = _grad2(h(x0, y1), fx, fy - 1);
+    const d = _grad2(h(x1, y1), fx - 1, fy - 1);
+    return lerp(lerp(a, b, sx), lerp(c, d, sx), sy);
+  };
+  for (let py = 0; py < 256; py += 2) {
+    const v = py / 256;
+    for (let px = 0; px < 256; px += 2) {
+      const u = px / 256;
+      const fbm = clamp(0.5 + pNoiseTile(u, v, 4) * 0.42 + pNoiseTile(u, v, 8) * 0.24 + pNoiseTile(u, v, 16) * 0.14, 0, 1);
+      const billow = clamp(0.52 + (1 - Math.abs(pNoiseTile(u, v, 4))) * 0.34 - Math.abs(pNoiseTile(u, v, 8)) * 0.26 + pNoiseTile(u, v, 16) * 0.16, 0, 1);
+      const fine = clamp(0.5 + pNoiseTile(u, v, 16) * 0.4 + pNoiseTile(u, v, 32) * 0.28, 0, 1);
+      const r = Math.round(fbm * 255), g = Math.round(billow * 255), b = Math.round(fine * 255);
+      for (let oy = 0; oy < 2; oy++) for (let ox = 0; ox < 2; ox++) {
+        const idx = ((py + oy) * 256 + (px + ox)) * 4;
+        nImg.data[idx] = r; nImg.data[idx + 1] = g; nImg.data[idx + 2] = b; nImg.data[idx + 3] = 255;
+      }
+    }
+  }
+  nx.putImageData(nImg, 0, 0);
+  TEX.noise = uploadCanvasTex(nc, true);
 })();
 
-// Pre-bind texture units cleanly once
+// Pre-bind texture units cleanly once (0..6, safely within WebGL1's 8-unit minimum!)
 gl.useProgram(progWorld.p);
 gl.uniform1i(progWorld.uniforms.uTexGrass, 0);
 gl.uniform1i(progWorld.uniforms.uTexStone, 1);
+gl.uniform1i(progWorld.uniforms.uTexSplat, 4);
+gl.uniform1i(progWorld.uniforms.uTexNoise, 6);
+gl.useProgram(progSky.p);
+gl.uniform1i(progSky.uniforms.uTexNoise, 6);
 gl.useProgram(progWater.p);
 gl.uniform1i(progWater.uniforms.uTexCaustic, 2);
+gl.uniform1i(progWater.uniforms.uTexDepth, 5);
+gl.uniform1i(progWater.uniforms.uTexNoise, 6);
 gl.useProgram(progPart.p);
 gl.uniform1i(progPart.uniforms.uTexRune, 3);
 gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, TEX.grass);
 gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, TEX.stone);
 gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, TEX.caustic);
 gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, TEX.rune);
+gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, TEX.splat);
+gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, TEX.depth);
+gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, TEX.noise);
 gl.activeTexture(gl.TEXTURE0);
 
 // Buffer uploader helper
@@ -3193,20 +3463,75 @@ function addMageCottage(x, z, rotY = -0.52) {
     staticBuilder.addBox(x + 2.4*s, y + 2.2*s, z + 0.6*s, 1.0*s, 3.4*s, 1.0*s, [0.84, 0.80, 0.72]);
   }
 
-  // Populate Biomes with Trees, Rocks, Ruins, and Glowing Crystals
-  for (let i = 0; i < 160; i++) {
-    const angle = rand() * Math.PI * 2;
-    const dist = 16 + Math.pow(rand(), 0.82) * 86;
-    const x = Math.cos(angle) * dist;
-    const z = Math.sin(angle) * dist;
+  // Bridson Poisson-disc Sampler (natural non-clumping organic scatter!)
+  function poissonScatter(minX, maxX, minZ, maxZ, radius, k = 18, accept = null) {
+    const cell = radius / Math.SQRT2;
+    const cols = Math.ceil((maxX - minX) / cell);
+    const rows = Math.ceil((maxZ - minZ) / cell);
+    const grid = new Int32Array(cols * rows).fill(-1);
+    const pts = [];
+    const active = [];
+    const r2 = radius * radius;
+    const addPt = (x, z) => {
+      const gx = Math.floor((x - minX) / cell), gz = Math.floor((z - minZ) / cell);
+      if (gx < 0 || gx >= cols || gz < 0 || gz >= rows) return false;
+      grid[gz * cols + gx] = pts.length;
+      pts.push([x, z]);
+      active.push(pts.length - 1);
+      return true;
+    };
+    // Seed near Sanctuary meadow ring
+    for (let s = 0; s < 3; s++) {
+      const a = rand() * Math.PI * 2;
+      addPt(Math.cos(a) * 24, Math.sin(a) * 24);
+    }
+    while (active.length) {
+      const ai = Math.floor(rand() * active.length);
+      const [bx, bz] = pts[active[ai]];
+      let placed = false;
+      for (let t = 0; t < k; t++) {
+        const ang = rand() * Math.PI * 2;
+        const dist = radius * (1 + rand());
+        const nx = bx + Math.cos(ang) * dist;
+        const nz = bz + Math.sin(ang) * dist;
+        if (nx < minX || nx > maxX || nz < minZ || nz > maxZ) continue;
+        const gx = Math.floor((nx - minX) / cell), gz = Math.floor((nz - minZ) / cell);
+        let ok = true;
+        for (let oz = -2; oz <= 2 && ok; oz++) {
+          const cz = gz + oz; if (cz < 0 || cz >= rows) continue;
+          for (let ox = -2; ox <= 2 && ok; ox++) {
+            const cx = gx + ox; if (cx < 0 || cx >= cols) continue;
+            const idx = grid[cz * cols + cx];
+            if (idx !== -1) {
+              const dx = pts[idx][0] - nx, dz = pts[idx][1] - nz;
+              if (dx * dx + dz * dz < r2) ok = false;
+            }
+          }
+        }
+        if (ok && (!accept || accept(nx, nz))) {
+          addPt(nx, nz);
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) active.splice(ai, 1);
+    }
+    return pts;
+  }
+
+  // Populate Biomes with Trees, Rocks, Ruins, and Glowing Crystals via Poisson-disc scatter
+  const propPts = poissonScatter(-94, 94, -94, 94, 7.8, 16, (x, z) => Math.hypot(x, z) < 98 && Math.hypot(x, z) > 15.5);
+  for (const [x, z] of propPts) {
     const h = getTerrainHeight(x, z);
     if (h < WATER_LEVEL + 0.5) continue;
-    // Keep clear of shrines, cottage & dock
     if (SHRINES.some(s => Math.hypot(x - s.x, z - s.z) < 9.5)) continue;
     if (Math.hypot(x - 16.5, z + 14.5) < 8.5) continue;
     if (Math.abs(x + 4.5) < 4.5 && z > 13 && z < 28) continue;
     const biome = getBiomeInfo(x, z).id;
-    const s = 0.85 + rand() * 0.7;
+    // Slight Perlin clumping variation for organic groves & glades
+    const density = fbm2D(x * 0.045, z * 0.045, 2);
+    if (biome === 'meadow' && density < -0.22 && rand() < 0.55) continue;
+    const s = 0.85 + rand() * 0.72;
 
     if (biome === 'frost') {
       if (rand() < 0.58) addPineTree(x, z, s, true);
@@ -3237,11 +3562,9 @@ function addMageCottage(x, z, rotY = -0.52) {
     }
   }
 
-  // Scattered wildflower / glowing grass tufts
-  for (let i = 0; i < 120; i++) {
-    const a = rand() * Math.PI * 2;
-    const d = 11 + rand() * 72;
-    const x = Math.cos(a) * d, z = Math.sin(a) * d;
+  // Poisson-disc scattered wildflowers & meadow blooms
+  const flowerPts = poissonScatter(-78, 78, -78, 78, 6.2, 12, (x, z) => Math.hypot(x, z) > 10.5 && Math.hypot(x, z) < 76);
+  for (const [x, z] of flowerPts) {
     const h = getTerrainHeight(x, z);
     if (h < WATER_LEVEL + 0.4 || getBiomeInfo(x, z).id === 'frost' || getBiomeInfo(x, z).id === 'cinder') continue;
     const col = rand() < 0.5 ? [0.98, 0.86, 0.34] : rand() < 0.75 ? [0.96, 0.58, 0.68] : [0.55, 0.88, 0.98];
@@ -3259,37 +3582,38 @@ function addMageCottage(x, z, rotY = -0.52) {
     const py = Math.max(y, WATER_LEVEL) + 1.55;
     SHARDS.push({ id: idx, x, y: py, z, collected: false, phase: idx * 0.7 });
   });
+  window._poissonScatter = poissonScatter;
 })();
 
 const staticWorldMesh = staticBuilder.build();
 const foliageMesh = foliageBuilder.build();
 const emissiveWorldMesh = emissiveBuilder.build();
 
-// Lush wind-swaying 3D grass blade tufts across meadows & hills
+// Lush Poisson-disc scattered 3D grass blade tufts with base-locked wind flex (aNor len=2 at tips)
 const grassMesh = (() => {
   const gb = new MeshBuilder();
-  for (let i = 0; i < 340; i++) {
-    const a = rand() * Math.PI * 2;
-    const d = 10.5 + Math.pow(rand(), 0.78) * 68;
-    const x = Math.cos(a) * d, z = Math.sin(a) * d;
+  const gPts = window._poissonScatter(-74, 74, -74, 74, 4.4, 12, (x, z) => Math.hypot(x, z) > 10.2 && Math.hypot(x, z) < 74);
+  for (const [x, z] of gPts) {
     const h = getTerrainHeight(x, z);
     if (h < WATER_LEVEL + 0.5) continue;
     const bId = getBiomeInfo(x, z).id;
     if (bId === 'frost' || bId === 'cinder') continue;
     const gCol = bId === 'grove' ? [0.22, 0.56, 0.30] : bId === 'spire' ? [0.64, 0.62, 0.34] : [0.34, 0.68, 0.30];
     const tipCol = bId === 'grove' ? [0.34, 0.72, 0.38] : bId === 'spire' ? [0.78, 0.74, 0.42] : [0.54, 0.80, 0.36];
-    const count = 3;
+    const baseA = rand() * Math.PI * 2;
+    const count = 4;
     for (let k = 0; k < count; k++) {
-      const ang = a + k * 2.1 + rand() * 0.4;
+      const ang = baseA + k * (Math.PI * 2 / count) + rand() * 0.4;
       const bw = 0.14 + rand() * 0.08;
-      const bh = 0.55 + rand() * 0.48;
-      const ox = x + Math.cos(ang) * 0.16, oz = z + Math.sin(ang) * 0.16;
+      const bh = 0.58 + rand() * 0.52;
+      const ox = x + Math.cos(ang) * 0.22, oz = z + Math.sin(ang) * 0.22;
       const dx = -Math.sin(ang) * bw, dz = Math.cos(ang) * bw;
-      const p0 = [ox - dx, h - 0.06, oz - dz];
-      const p1 = [ox + dx, h - 0.06, oz + dz];
-      const p2 = [ox + Math.cos(ang) * 0.12, h + bh, oz + Math.sin(ang) * 0.12];
+      const p0 = [ox - dx, h - 0.08, oz - dz];
+      const p1 = [ox + dx, h - 0.08, oz + dz];
+      const p2 = [ox + Math.cos(ang) * 0.14, h + bh, oz + Math.sin(ang) * 0.14];
       gb.p.push(...p0, ...p1, ...p2);
-      gb.n.push(0, 1, 0,  0, 1, 0,  0, 1, 0);
+      // Base vertices have unit normal (0,1,0) => wind flex 0; tip has length 2.0 (0,2,0) => full wind sway!
+      gb.n.push(0, 1, 0,  0, 1, 0,  0, 2, 0);
       gb.c.push(...gCol, ...gCol, ...tipCol);
     }
   }
@@ -5202,35 +5526,84 @@ function drawGroundQuad(x, y, z, r, rgb, alpha, mode, rot = 0) {
   gl.drawArrays(gl.TRIANGLES, 0, 6);
 }
 
+// Analytical 3D 2-Bone Inverse Kinematics Solver (Law of Cosines)
+function solve2BoneIK(root, target, L1, L2, pole) {
+  const tx = target[0] - root[0], ty = target[1] - root[1], tz = target[2] - root[2];
+  const rawD = Math.hypot(tx, ty, tz) || 0.0001;
+  const maxD = (L1 + L2) * 0.992;
+  const minD = Math.max(0.05, Math.abs(L1 - L2) + 0.02);
+  const d = clamp(rawD, minD, maxD);
+  const dx = tx / rawD, dy = ty / rawD, dz = tz / rawD;
+  // Law of cosines for shoulder/hip angle toward pole plane
+  const cosA = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+  // Orthonormalize pole vector against bone direction
+  const pd = pole[0] * dx + pole[1] * dy + pole[2] * dz;
+  let bx = pole[0] - pd * dx, by = pole[1] - pd * dy, bz = pole[2] - pd * dz;
+  const bl = Math.hypot(bx, by, bz) || 0.0001;
+  bx /= bl; by /= bl; bz /= bl;
+  const mid = [
+    root[0] + (dx * cosA + bx * sinA) * L1,
+    root[1] + (dy * cosA + by * sinA) * L1,
+    root[2] + (dz * cosA + bz * sinA) * L1,
+  ];
+  const end = [root[0] + dx * d, root[1] + dy * d, root[2] + dz * d];
+  return { mid, end };
+}
+
+function drawBoneSeg(a, b, sx, sz, col, hf, outThick = 0.024, emb = 0.03) {
+  const mx = (a[0] + b[0]) * 0.5, my = (a[1] + b[1]) * 0.5, mz = (a[2] + b[2]) * 0.5;
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+  const len = Math.hypot(dx, dy, dz) || 0.05;
+  const pYaw = Math.atan2(dx, dz);
+  const pPitch = Math.atan2(Math.hypot(dx, dz), dy);
+  m4.trs(modelMat, mx, my, mz, pPitch, pYaw, 0, sx, len * 1.08, sz);
+  drawMesh(MESH.box, modelMat, col, emb, hf, 1, 0, 3, 0.34, outThick);
+}
+
 function drawPlayer(activeEl) {
   const of = OUTFITS.find(o => o.id === heroOutfitId) || OUTFITS[0];
   const hair = HAIRS.find(h => h.id === heroHairId) || HAIRS[0];
   const spd = Math.hypot(player.vx, player.vz);
-  const bob = player.grounded ? Math.abs(Math.sin(player.walkTime)) * 0.12 : Math.sin(simTime * 3) * 0.07;
+  const bob = player.grounded ? Math.abs(Math.sin(player.walkTime)) * 0.11 : Math.sin(simTime * 3) * 0.07;
   const lean = player.dashTimer > 0 ? 0.34 : (spd * 0.017);
-  const px = player.x, py = player.y + bob, pz = player.z, yaw = player.yaw;
+  const px = player.x, pz = player.z, yaw = player.yaw;
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const hf = player.hitFlash;
   const swing = player.grounded ? Math.sin(player.walkTime) * Math.min(0.68, spd * 0.075) : 0.24;
-  const pt = (r, u, f) => [px + cy * r + sy * f, py + u, pz - sy * r + cy * f];
   const castRaise = player.castAnim > 0 ? Math.sin(player.castAnim / 0.35 * Math.PI) * 0.78 : (charging ? chargeLevel * 0.38 : 0);
 
-  // 1. Articulated Legs & Cuffed Leather Boots
-  for (const sgn of [-1, 1]) {
-    const legAng = player.grounded ? (-swing * sgn * 0.78) : (sgn === -1 ? 0.25 : -0.35);
-    const hipX = px + cy * (0.18 * sgn), hipZ = pz - sy * (0.18 * sgn);
-    const fOff = Math.sin(legAng) * 0.24;
-    const uLift = player.grounded ? Math.max(0, Math.sin(legAng) * 0.08) : (sgn === -1 ? 0.08 : 0.16);
-    // Trouser thigh
-    m4.trs(modelMat, hipX + sy * fOff * 0.5, py + 0.44 + uLift * 0.4, hipZ + cy * fOff * 0.5, legAng * 0.55, yaw, 0, 0.17, 0.38, 0.18);
-    drawMesh(MESH.box, modelMat, of.coatDark, 0.02, hf, 1, 0, 3, 0.35, 0.024);
-    // Leather boot shaft & bronze shin cuff
-    m4.trs(modelMat, hipX + sy * fOff, py + 0.21 + uLift, hipZ + cy * fOff, legAng * 0.45, yaw, 0, 0.19, 0.32, 0.21);
-    drawMesh(MESH.box, modelMat, of.boots, 0.02, hf, 1, 0, 3, 0.32, 0.026);
-    m4.trs(modelMat, hipX + sy * fOff, py + 0.36 + uLift, hipZ + cy * fOff, legAng * 0.45, yaw, 0, 0.21, 0.06, 0.22);
+  // Compute IK foot world targets snapped directly onto terrain height + natural pelvis slope drop
+  const strideAmp = player.grounded ? Math.min(0.32, spd * 0.038) : 0.18;
+  const legL1 = 0.36, legL2 = 0.36;
+  const footTargets = [-1, 1].map(sgn => {
+    const ph = player.walkTime + (sgn === 1 ? Math.PI : 0);
+    const fOff = player.grounded ? Math.sin(ph) * strideAmp : (sgn === -1 ? 0.18 : -0.22);
+    const lift = player.grounded ? Math.max(0, Math.cos(ph)) * Math.min(0.24, spd * 0.028) : (sgn === -1 ? 0.14 : 0.24);
+    const fx = px + cy * (0.18 * sgn) + sy * fOff;
+    const fz = pz - sy * (0.18 * sgn) + cy * fOff;
+    const groundY = player.grounded ? getTerrainHeight(fx, fz) : player.y;
+    return { x: fx, y: groundY + 0.10 + lift, z: fz, gY: groundY, sgn, nor: getTerrainNormal(fx, fz) };
+  });
+  const minFootY = Math.min(footTargets[0].y, footTargets[1].y);
+  const ikDrop = player.grounded ? clamp((player.y + 0.08) - minFootY, 0, 0.26) : 0;
+  const py = player.y + bob - ikDrop;
+  const pt = (r, u, f) => [px + cy * r + sy * f, py + u, pz - sy * r + cy * f];
+
+  // 1. Real 2-Bone IK Articulated Legs & Terrain-Aligned Cuffed Leather Boots
+  for (const ft of footTargets) {
+    const hip = [px + cy * (0.18 * ft.sgn), py + 0.72, pz - sy * (0.18 * ft.sgn)];
+    const kneePole = [sy * 0.95 + cy * 0.15 * ft.sgn, 0.15, cy * 0.95 - sy * 0.15 * ft.sgn];
+    const ik = solve2BoneIK(hip, [ft.x, ft.y, ft.z], legL1, legL2, kneePole);
+    drawBoneSeg(hip, ik.mid, 0.17, 0.18, of.coatDark, hf, 0.024, 0.02);
+    drawBoneSeg(ik.mid, ik.end, 0.19, 0.20, of.boots, hf, 0.026, 0.02);
+    // Bronze shin cuff near knee
+    const cuff = [lerp(ik.mid[0], ik.end[0], 0.28), lerp(ik.mid[1], ik.end[1], 0.28), lerp(ik.mid[2], ik.end[2], 0.28)];
+    m4.trs(modelMat, cuff[0], cuff[1], cuff[2], 0, yaw, 0, 0.22, 0.06, 0.23);
     drawMesh(MESH.box, modelMat, of.trim, 0.12, hf, 1, 0, 3, 0.2, 0);
-    // Boot toe cap & dark sole
-    m4.trs(modelMat, hipX + sy * (fOff + 0.08), py + 0.08 + uLift, hipZ + cy * (fOff + 0.08), 0, yaw, 0, 0.20, 0.14, 0.28);
+    // Boot toe cap & sole aligned to terrain slope!
+    const slopePitch = clamp(-(ft.nor[0] * sy + ft.nor[2] * cy) * 0.9, -0.42, 0.42);
+    m4.trs(modelMat, ik.end[0] + sy * 0.08, ik.end[1] - 0.03, ik.end[2] + cy * 0.08, slopePitch, yaw, 0, 0.20, 0.13, 0.29);
     drawMesh(MESH.box, modelMat, [of.boots[0]*0.78, of.boots[1]*0.78, of.boots[2]*0.78], 0, hf, 1, 0, 3, 0.25, 0.02);
   }
 
@@ -5298,11 +5671,14 @@ function drawPlayer(activeEl) {
     drawMesh(MESH.halo, modelMat, activeEl.rgb, 0.92, 0, 0.9, 0, 0, 0, 0);
   }
 
-  // Right Arm sleeve & leather glove gripping the staff
-  const rPitch = lean - swing * 0.22 - castRaise * 0.72;
-  m4.trs(modelMat, ...pt(0.49, 1.18 + castRaise * 0.16, 0.14 + castRaise * 0.22), rPitch, yaw, -0.16, 0.17, 0.42, 0.17);
-  drawMesh(MESH.box, modelMat, of.coat, 0.04, hf, 1, 0, 3, 0.35, 0.028);
-  m4.trs(modelMat, ...pt(0.56, 1.06 + castRaise * 0.24, 0.26 + castRaise * 0.34), rPitch, yaw, -0.12, 0.13, 0.14, 0.13);
+  // Right Arm 2-Bone IK locked directly to the Staff grip point!
+  const rShoulder = pt(0.38, 1.32, 0);
+  const stGrip = pt(0.60, 1.08 + castRaise * 0.28 + Math.sin(simTime * 2.2) * 0.02, 0.32 + castRaise * 0.42);
+  const armPole = [cy * 0.65 - sy * 0.72, -0.35, -sy * 0.65 - cy * 0.72];
+  const rIK = solve2BoneIK(rShoulder, stGrip, 0.32, 0.30, armPole);
+  drawBoneSeg(rShoulder, rIK.mid, 0.15, 0.16, of.coat, hf, 0.024, 0.04);
+  drawBoneSeg(rIK.mid, rIK.end, 0.14, 0.15, of.coatDark, hf, 0.022, 0.04);
+  m4.trs(modelMat, rIK.end[0], rIK.end[1], rIK.end[2], 0, yaw, 0, 0.13, 0.14, 0.13);
   drawMesh(MESH.sphere, modelMat, [0.28, 0.20, 0.16], 0, hf, 1, 0, 3, 0.25, 0.018);
 
   // 6. Real Verlet Cloth Physics Cape (with gold hem band!) & Elemental Scarf Ribbon
@@ -5603,7 +5979,13 @@ function render() {
   gl.clearColor(tm.fog[0], tm.fog[1], tm.fog[2], 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-  // 1. Sky Dome
+  // Re-bind terrain splat, water depth & Perlin noise maps (post-FX uses TEXTURE4/5)
+  gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, TEX.splat);
+  gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, TEX.depth);
+  gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, TEX.noise);
+  gl.activeTexture(gl.TEXTURE0);
+
+  // 1. Sky Dome (Rayleigh + Mie Atmospheric Scattering + Ray-Marched Volumetric Clouds)
   gl.depthMask(false);
   gl.disable(gl.CULL_FACE);
   gl.useProgram(progSky.p);
@@ -5615,6 +5997,7 @@ function render() {
   gl.uniform3fv(progSky.uniforms.uLightDir, tm.lightDir);
   gl.uniform1f(progSky.uniforms.uTime, simTime);
   gl.uniform1f(progSky.uniforms.uStarAmt, tm.star);
+  gl.uniform1f(progSky.uniforms.uCloudSteps, qualityLevel === 'low' ? 4.0 : qualityLevel === 'med' ? 6.0 : 10.0);
   gl.bindBuffer(gl.ARRAY_BUFFER, skyMesh.vBuf);
   gl.disableVertexAttribArray(1);
   gl.disableVertexAttribArray(2);
@@ -5646,7 +6029,7 @@ function render() {
   drawMesh(terrainMesh, modelMat, [1,1,1], 0, 0, 1, 0, 1, 0, 0);
   drawMesh(staticWorldMesh, modelMat, [1,1,1], 0, 0, 1, 0, 2, 0.22, 0);
   drawMesh(foliageMesh, modelMat, [1,1,1], 0, 0, 1, 0, 4, 0.20, 0);
-  drawMesh(grassMesh, modelMat, [1,1,1], 0.06, 0, 1, 0.24, 0, 0, 0);
+  drawMesh(grassMesh, modelMat, [1,1,1], 0.06, 0, 1, 0.36, 0, 0, 0);
   drawMesh(emissiveWorldMesh, modelMat, [1,1,1], 0.72, 0, 1, 0, 0, 0, 0);
 
   // Shrines floating core crystals + sky beacons
