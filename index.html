@@ -2744,8 +2744,8 @@ const WORLD_FS = `${FPREC}
   uniform float uTexMode; // 0=none, 1=terrain splat, 2=stone/props, 3=character cel, 4=foliage, 5=animated Fresnel energy/vortex
   uniform float uInkRim;
   uniform float uTime;
-  uniform vec4 uDynPos[4];
-  uniform vec3 uDynCol[4];
+  uniform vec4 uDynPos[6];
+  uniform vec3 uDynCol[6];
   void main() {
     vec3 n = normalize(vNor);
     vec3 base = vCol * uTint;
@@ -2807,35 +2807,42 @@ const WORLD_FS = `${FPREC}
 
     float rawNdl = dot(n, uLightDir);
     float ndl = max(rawNdl, 0.0);
-    // Stylized anime cel + soft wrap hybrid shading (3 crisp tonal bands with smooth anti-aliased edge)
-    float wrapDiff = smoothstep(-0.10, 0.75, rawNdl);
-    float celBand = mix(0.30, mix(0.70, 1.0, smoothstep(0.45, 0.56, rawNdl)), smoothstep(0.05, 0.15, rawNdl));
-    float diff = mix(wrapDiff, celBand, (uTexMode > 2.5) ? 0.58 : 0.34);
+    // Stylized anime cel + soft wrap hybrid shading (rich sunlit/shadow contrast)
+    float wrapDiff = smoothstep(-0.12, 0.72, rawNdl);
+    float celBand = mix(0.26, mix(0.68, 1.0, smoothstep(0.45, 0.56, rawNdl)), smoothstep(0.04, 0.15, rawNdl));
+    float diff = mix(wrapDiff, celBand, (uTexMode > 2.5) ? 0.56 : 0.36);
 
     float hemi = n.y * 0.5 + 0.5;
     vec3 amb = mix(uGroundColor, uSkyColor, hemi);
 
     float ndv = max(dot(n, viewDir), 0.0);
-    float rim = pow(max(1.0 - ndv, 0.0001), 2.75);
+    float rim = pow(max(1.0 - ndv, 0.0001), 2.8);
     vec3 halfV = normalize(uLightDir + viewDir);
-    float spec = smoothstep(0.58, 0.72, pow(max(dot(n, halfV), 0.0001), 22.0)) * 0.26 * ndl;
+    float spec = smoothstep(0.56, 0.72, pow(max(dot(n, halfV), 0.0001), 26.0)) * 0.30 * ndl;
 
-    vec3 lit = base * (amb * 0.58 + uSunColor * (0.14 + diff * 0.68)) + uSunColor * spec;
-    // Live Dynamic Magic Point Lights (colored bounce + soft rim sheen on ground & characters!)
-    for (int li = 0; li < 4; li++) {
+    vec3 lit = base * (amb * 0.50 + uSunColor * (0.12 + diff * 0.78)) + uSunColor * spec;
+
+    // Backlit foliage subsurface translucency when leaves catch the sun!
+    if (uTexMode > 3.5) {
+      float backSun = pow(max(dot(-viewDir, uLightDir), 0.0001), 3.0);
+      lit += base * uSunColor * (backSun * 0.36);
+    }
+
+    // 6 Live Dynamic Magic & Sanctuary Point Lights (spells, beams, braziers, campfires, shrines, boat!)
+    for (int li = 0; li < 6; li++) {
       vec3 ld = uDynPos[li].xyz - vWorldPos;
       float ld2 = dot(ld, ld);
-      float att = uDynPos[li].w / (1.0 + ld2 * 0.068);
+      float att = uDynPos[li].w / (1.0 + ld2 * 0.095);
       if (att > 0.01) {
         vec3 lDir = ld * inversesqrt(max(ld2, 0.001));
-        float lndl = max(dot(n, lDir), 0.22);
+        float lndl = max(dot(n, lDir), 0.18);
         vec3 lh = normalize(lDir + viewDir);
-        float lSpec = pow(max(dot(n, lh), 0.0001), 16.0) * 0.34 * step(0.4, uTexMode);
-        lit += base * uDynCol[li] * (att * lndl * 1.48) + uDynCol[li] * (att * (lSpec + rim * 0.28));
+        float lSpec = pow(max(dot(n, lh), 0.0001), 20.0) * 0.32 * step(0.4, uTexMode);
+        lit += base * uDynCol[li] * (att * lndl * 1.38) + uDynCol[li] * (att * (lSpec + rim * 0.24));
       }
     }
     // Crisp sunlit rim highlight
-    lit += mix(uSkyColor, uSunColor, 0.45) * smoothstep(0.30, 0.65, rim) * 0.24;
+    lit += mix(uSkyColor, uSunColor, 0.52) * smoothstep(0.32, 0.68, rim) * 0.26;
 
     // Subtle dark-ink contour crease on silhouettes (anime cel polish)
     if (uInkRim > 0.01 && uEmissive < 0.5) {
@@ -2843,13 +2850,13 @@ const WORLD_FS = `${FPREC}
       lit = mix(lit, base * 0.22 + vec3(0.04, 0.05, 0.08), inkEdge * uInkRim);
     }
 
-    lit = mix(lit, base * 1.38, uEmissive);
+    lit = mix(lit, base * 1.32, uEmissive);
     lit = mix(lit, vec3(1.0, 0.96, 0.88), uHitFlash);
 
-    // Gentle filmic highlight rolloff + slight vibrance
-    lit = lit / (lit + vec3(0.95)) * 1.62;
+    // Balanced filmic highlight rolloff + crisp saturation
+    lit = lit / (lit + vec3(1.02)) * 1.66;
     float luma = dot(lit, vec3(0.299, 0.587, 0.114));
-    lit = mix(vec3(luma), lit, 1.12);
+    lit = mix(vec3(luma), lit, 1.15);
 
     // Directional Atmospheric Scattering Aerial Perspective (warm toward sun, cool Rayleigh blue away!)
     vec3 ray = vWorldPos - uCamPos;
@@ -4637,9 +4644,9 @@ const grassMesh = (() => {
 // 7. GAME STATE & ENTITIES
 // ============================================================
 const TIME_MODES = [
-  { name: 'Morning', icon: '☀', lightDir: [0.55, 0.72, 0.42], sun: [1.0, 0.95, 0.84], sky: [0.54, 0.76, 0.95], ground: [0.32, 0.38, 0.28], zenith: [0.24, 0.54, 0.88], horizon: [0.76, 0.88, 0.95], fog: [0.72, 0.85, 0.93], star: 0.0 },
-  { name: 'Sunset',  icon: '◐', lightDir: [0.78, 0.30, -0.52], sun: [1.0, 0.68, 0.42], sky: [0.85, 0.60, 0.52], ground: [0.32, 0.24, 0.22], zenith: [0.22, 0.30, 0.58], horizon: [0.98, 0.64, 0.42], fog: [0.88, 0.64, 0.49], star: 0.25 },
-  { name: 'Starlit', icon: '☾', lightDir: [-0.4, 0.78, 0.45], sun: [0.72, 0.82, 1.0], sky: [0.26, 0.38, 0.58], ground: [0.14, 0.18, 0.24], zenith: [0.06, 0.10, 0.22], horizon: [0.20, 0.32, 0.50], fog: [0.16, 0.25, 0.40], star: 1.0 },
+  { name: 'Morning', icon: '☀', lightDir: [0.58, 0.68, 0.44], sun: [1.0, 0.94, 0.80], sky: [0.46, 0.72, 0.96], ground: [0.24, 0.30, 0.22], zenith: [0.16, 0.44, 0.84], horizon: [0.74, 0.88, 0.98], fog: [0.68, 0.83, 0.94], star: 0.0 },
+  { name: 'Sunset',  icon: '◐', lightDir: [0.80, 0.26, -0.54], sun: [1.0, 0.62, 0.34], sky: [0.80, 0.50, 0.56], ground: [0.24, 0.18, 0.20], zenith: [0.16, 0.22, 0.52], horizon: [1.0, 0.58, 0.36], fog: [0.86, 0.58, 0.46], star: 0.30 },
+  { name: 'Starlit', icon: '☾', lightDir: [-0.4, 0.76, 0.48], sun: [0.68, 0.80, 1.0], sky: [0.22, 0.34, 0.56], ground: [0.10, 0.13, 0.20], zenith: [0.04, 0.08, 0.20], horizon: [0.16, 0.28, 0.48], fog: [0.12, 0.21, 0.36], star: 1.0 },
 ];
 let timeModeIdx = 0;
 
@@ -4799,11 +4806,12 @@ let chargeLevel = 0;
 let charging = false;
 let chargeSlot = 0;
 
-// Dynamic Point Lights (up to 4 nearest active magic sources)
+// Dynamic Point Lights (up to 6 nearest active magic & sanctuary light sources)
 const dynLights = [];
-const dynPosArr = new Float32Array(16);
-const dynColArr = new Float32Array(12);
+const dynPosArr = new Float32Array(24);
+const dynColArr = new Float32Array(18);
 const waterRippleArr = new Float32Array(16);
+const boatState = { x: -1.75, z: 24.4, roll: 0, pitch: 0, vRoll: 0, vPitch: 0, heave: 0, vHeave: 0 };
 
 // GPU Point-Sprite Particle Pool (1,200 pooled particles in 1 draw call!)
 const GPU_MAX = 1200;
@@ -5521,6 +5529,46 @@ function applyRadialImpulse(x, y, z, radius, impulse, dmg = 0, elId = 'wind', li
       bn.vx += (dx / (d || 1)) * f; bn.vz += (dz / (d || 1)) * f;
     }
   }
+  // Vertical knockback & air-launch physics on enemies!
+  for (const e of enemies) {
+    if (e.dead || e.type === 'dummy') continue;
+    const dx = e.x - x, dz = e.z - z;
+    const d = Math.hypot(dx, dz);
+    if (d < radius + e.rad) {
+      const falloff = 1.0 - (d / (radius + e.rad)) * 0.65;
+      const nx = dx / (d || 1), nz = dz / (d || 1);
+      const mass = e.type === 'golem' ? 2.6 : e.type === 'storm' ? 1.6 : 1.0;
+      const j = (impulse * falloff * 0.52) / mass;
+      e.vx += nx * j;
+      e.vz += nz * j;
+      e.vy = Math.min(18, (e.vy || 0) + (lift * falloff * 0.92) / Math.sqrt(mass));
+      e.airY = (e.airY || 0) + 0.05;
+    }
+  }
+  // Rock the moored wooden rowboat on nearby blasts & waves!
+  {
+    const bdx = boatState.x - x, bdz = boatState.z - z;
+    const bd = Math.hypot(bdx, bdz);
+    if (bd < radius + 9.0) {
+      const bf = (1 - bd / (radius + 9.0)) * clamp(impulse * 0.06, 0.2, 2.2);
+      boatState.vRoll += (bdx / (bd || 1)) * bf * 1.4;
+      boatState.vPitch += (bdz / (bd || 1)) * bf * 1.1;
+      boatState.vHeave += bf * 1.25;
+      addWaterRipple(boatState.x, boatState.z, Math.min(1.3, bf * 0.85));
+    }
+  }
+  // Campfires & Sanctuary braziers burst embers (or steam when hit by water/frost!)
+  const reactFire = (fx, fy, fz) => {
+    const fd = Math.hypot(fx - x, fz - z);
+    if (fd > radius + 3.0) return;
+    if (elId === 'water' || elId === 'frost') {
+      spawnGPUBurst(fx, fy + 0.4, fz, [0.90, 0.94, 0.98], 10, 4.5, 48, 0.95, -2.5, 3.2);
+    } else {
+      spawnGPUBurst(fx, fy + 0.3, fz, [1.0, 0.62, 0.14], 14, 7.5, 34, 0.72, -1.8, 4.5);
+    }
+  };
+  for (const br of BRAZIERS) reactFire(br.x, br.y, br.z);
+  for (const cf of CAMPFIRES) reactFire(cf.x, cf.y, cf.z);
   for (const pt of PETALS) {
     const dx = pt.x - x, dz = pt.z - z;
     const d = Math.hypot(dx, dz);
@@ -6160,9 +6208,21 @@ function update(dt) {
       }
     }
 
-    // Ground & gentle swimming height
+    // Ground & gentle swimming height (+ landing dust & shallow-water ripples!)
+    const wasAir = !player.grounded && player.vy < -3.0;
     const groundY = Math.max(getTerrainHeight(player.x, player.z), WATER_LEVEL - 0.85);
     if (player.y <= groundY) {
+      const inWater = getTerrainHeight(player.x, player.z) < WATER_LEVEL - 0.05;
+      if (wasAir) {
+        if (inWater) {
+          addWaterRipple(player.x, player.z, 1.0);
+          spawnGPUBurst(player.x, WATER_LEVEL + 0.15, player.z, [0.80, 0.94, 1.0], 12, 6, 32, 0.45, 11, 4.2);
+        } else {
+          spawnGPUBurst(player.x, groundY + 0.1, player.z, [0.84, 0.80, 0.68], 8, 4.2, 28, 0.36, 2.5, 1.2);
+        }
+      } else if (inWater && Math.hypot(player.vx, player.vz) > 2.2 && Math.random() < 0.08) {
+        addWaterRipple(player.x, player.z, 0.38);
+      }
       player.y = groundY;
       player.vy = 0;
       player.grounded = true;
@@ -6301,7 +6361,22 @@ function update(dt) {
     e.x = clamp(e.x + e.vx * dt, -100, 100);
     e.z = clamp(e.z + e.vz * dt, -100, 100);
     const baseH = getTerrainHeight(e.x, e.z);
-    e.y = baseH + (e.floats ? 1.55 + Math.sin(simTime * 2.5 + e.phase) * 0.45 : e.scale * 0.65);
+    if ((e.airY || 0) > 0 || (e.vy || 0) > 0) {
+      e.vy = (e.vy || 0) - 24.0 * dt;
+      e.airY = (e.airY || 0) + e.vy * dt;
+      if (e.airY <= 0) {
+        if (e.vy < -5.5) {
+          spawnGPUBurst(e.x, baseH + 0.15, e.z, [0.85, 0.80, 0.68], 6, 4.0, 26, 0.35, 3, 1.2);
+          if (baseH < WATER_LEVEL) addWaterRipple(e.x, e.z, 0.65);
+          e.vy = -e.vy * 0.24;
+          e.airY = 0.02;
+        } else {
+          e.airY = 0;
+          e.vy = 0;
+        }
+      }
+    }
+    e.y = baseH + (e.floats ? 1.55 + Math.sin(simTime * 2.5 + e.phase) * 0.45 : e.scale * 0.65) + (e.airY || 0);
   }
 
   // Update Projectiles (Movement Paths, Ribbon Trails, Rigid-Body Hits & Spell-to-Spell Fusion!)
@@ -6377,6 +6452,20 @@ function update(dt) {
       if (p.y < WATER_LEVEL + 1.8 && getTerrainHeight(p.x, p.z) < WATER_LEVEL && rand() < 0.25) addWaterRipple(p.x, p.z, 0.45);
     } else if (Math.random() < 0.78) {
       spawnGPUBurst(p.x, p.y, p.z, rand() < 0.5 ? (p.rgb || p.el.rgb) : c2, 1, 1.6, p.scale * 42, 0.28, 0, 0);
+    }
+    // Slipstream wake: flying spells gently whip nearby lanterns, banners & petals!
+    for (const sl of SWING_LANTERNS) {
+      const sd = Math.hypot(sl.x - p.x, sl.z - p.z);
+      if (sd < 4.2 && Math.abs(sl.y - p.y) < 3.5) { sl.vx += p.vx * 0.04 * dt * 8; sl.vz += p.vz * 0.04 * dt * 8; }
+    }
+    for (const bn of BANNERS) {
+      const bd = Math.hypot(bn.x - p.x, bn.z - p.z);
+      if (bd < 4.8 && Math.abs(bn.y - p.y) < 4.0) { bn.vx += p.vx * 0.05 * dt * 8; bn.vz += p.vz * 0.05 * dt * 8; }
+    }
+    for (let pi = 0; pi < PETALS.length; pi++) {
+      const pt = PETALS[pi];
+      const pd = Math.hypot(pt.x - p.x, pt.z - p.z);
+      if (pd < 4.2 && Math.abs(pt.y - p.y) < 3.2) { pt.vx += p.vx * 0.14 * dt * 4; pt.vz += p.vz * 0.14 * dt * 4; pt.vy += 6.0 * dt; }
     }
 
     // Spell-to-Spell Mid-Air Collision & Live Fusion!
@@ -6832,6 +6921,8 @@ function update(dt) {
         spawnGPUBurst(hitX, hitY + 0.6, hitZ, leafCol, 28, 7.5, 42, 0.92, 4, 3.5);
         spawnGPUBurst(hitX, hitY + 0.3, hitZ, [0.58, 0.48, 0.34], 14, 5.5, 46, 0.85, 2, 2.5);
         deformGroundCrater(hitX, hitZ, 2.5, 0.22, 'wind', [0.52, 0.44, 0.30]);
+        // Domino tree-fall impact pushes barrels, crates, enemies, lanterns & nearby trees!
+        applyRadialImpulse(hitX, hitY + 0.4, hitZ, 5.2, 20, 26, tr.burnTimer > 0 ? 'ember' : 'earth', 6.5);
       }
       continue;
     }
@@ -6909,6 +7000,19 @@ function update(dt) {
     bn.vz = (bn.vz + (wz - bn.swingZ * 16.0) * dt) * damp;
     bn.swingX = clamp(bn.swingX + bn.vx * dt, -0.68, 0.68);
     bn.swingZ = clamp(bn.swingZ + bn.vz * dt, -0.68, 0.68);
+  }
+  // Moored Wooden Rowboat spring-damped buoyancy & spell wake physics!
+  {
+    const bdamp = Math.exp(-2.2 * dt);
+    const targetRoll = Math.sin(simTime * 1.35) * 0.07 + windGust.x * 0.025;
+    const targetPitch = Math.cos(simTime * 1.1) * 0.04 + windGust.z * 0.02;
+    const targetHeave = Math.sin(simTime * 1.7) * 0.06;
+    boatState.vRoll = (boatState.vRoll + (targetRoll - boatState.roll) * 14.0 * dt) * bdamp;
+    boatState.vPitch = (boatState.vPitch + (targetPitch - boatState.pitch) * 14.0 * dt) * bdamp;
+    boatState.vHeave = (boatState.vHeave + (targetHeave - boatState.heave) * 18.0 * dt) * bdamp;
+    boatState.roll = clamp(boatState.roll + boatState.vRoll * dt, -0.45, 0.45);
+    boatState.pitch = clamp(boatState.pitch + boatState.vPitch * dt, -0.35, 0.35);
+    boatState.heave = clamp(boatState.heave + boatState.vHeave * dt, -0.25, 0.35);
   }
   // Ambient Blossom Petals, Leaves & Golden Pollen Physics (swirled into Tornados & Black Holes!)
   for (const pt of PETALS) {
@@ -8314,12 +8418,12 @@ function render() {
     drawMesh(MESH.crystal, modelMat, [0.45, 0.92, 1.0], 0.95, 0, 1, 0, 0, 0, 0.035);
   }
 
-  // Curved Sculpted Wooden Rowboat moored beside Azure Basin dock
+  // Curved Sculpted Wooden Rowboat moored beside Azure Basin dock (live spell wake physics!)
   {
-    const bx = -1.75, bz = 24.4;
-    const by = WATER_LEVEL + 0.02 + Math.sin(simTime * 1.7) * 0.06;
-    const roll = Math.sin(simTime * 1.35) * 0.07;
-    const pitch = Math.cos(simTime * 1.1) * 0.04;
+    const bx = boatState.x, bz = boatState.z;
+    const by = WATER_LEVEL + 0.02 + boatState.heave;
+    const roll = boatState.roll;
+    const pitch = boatState.pitch;
     const yaw = 0.22;
     gl.disable(gl.CULL_FACE);
     m4.trs(modelMat, bx, by, bz, pitch, yaw, roll, 1.05, 1.12, 1.05);
@@ -8781,7 +8885,7 @@ function render() {
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, bloomFBO2.tex);
     gl.uniform1i(progPost.uniforms.uScene, 4);
     gl.uniform1i(progPost.uniforms.uBloom, 5);
-    gl.uniform1f(progPost.uniforms.uBloomAmt, qualityLevel === 'high' ? 0.64 : 0.42);
+    gl.uniform1f(progPost.uniforms.uBloomAmt, qualityLevel === 'high' ? 0.54 : 0.36);
     gl.uniform1f(progPost.uniforms.uChroma, chromaPulse);
     gl.uniform1f(progPost.uniforms.uImpact, impactFlash);
 
