@@ -4945,6 +4945,7 @@ const player = {
   gliding: false,
   dashTimer: 0, dashCd: 0, dashDirX: 0, dashDirZ: 0,
   walkTime: 0, castAnim: 0, hitFlash: 0,
+  landSquash: 0, bankRoll: 0, lastYaw: Math.PI, airTime: 0,
   hp: 100, maxHp: 100,
   mp: 100, maxMp: 100,
   xp: 0, nextXp: 100, level: 1,
@@ -6348,6 +6349,15 @@ function update(dt) {
     player.castElapsed = 0;
   }
   player.hitFlash = Math.max(0, player.hitFlash - dt * 4.0);
+  player.landSquash = Math.max(0, (player.landSquash || 0) - dt * 4.2);
+  let dYaw = player.yaw - (player.lastYaw !== undefined ? player.lastYaw : player.yaw);
+  while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+  while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+  const spdNow = Math.hypot(player.vx, player.vz);
+  const targetBank = clamp(dYaw / Math.max(dt, 0.008) * 0.032 * Math.min(1, spdNow / 4), -0.22, 0.22);
+  player.bankRoll = lerp(player.bankRoll || 0, targetBank, Math.min(1, dt * 10));
+  player.lastYaw = player.yaw;
+  player.airTime = player.grounded ? 0 : (player.airTime || 0) + dt;
   player.mp = Math.min(player.maxMp, player.mp + dt * (11.5 + player.level * 1.2));
   player.hp = Math.min(player.maxHp, player.hp + dt * 1.2);
 
@@ -6429,6 +6439,7 @@ function update(dt) {
     if (player.y <= groundY) {
       const inWater = getTerrainHeight(player.x, player.z) < WATER_LEVEL - 0.05;
       if (wasAir) {
+        player.landSquash = clamp(Math.abs(player.vy) / 11.0, 0.35, 1.0);
         if (inWater) {
           addWaterRipple(player.x, player.z, 1.0);
           spawnGPUBurst(player.x, WATER_LEVEL + 0.15, player.z, [0.80, 0.94, 1.0], 12, 6, 32, 0.45, 11, 4.2);
@@ -7703,6 +7714,7 @@ function computeCastPose(t, cType, isCharging, chargeLv, runePts, timeNow) {
     gripR: 0.56, gripU: 1.12, gripF: 0.30,
     leftR: -0.46, leftU: 0.98, leftF: 0.14,
     lean: 0, crouch: 0, clothLift: 0, hairWhip: 0, showSigil: false,
+    bodyTwist: 0, headPitch: 0,
   };
   if (t <= 0 && !isCharging) return pose;
   pose.active = true;
@@ -7713,6 +7725,8 @@ function computeCastPose(t, cType, isCharging, chargeLv, runePts, timeNow) {
     const pulse = Math.sin(timeNow * 5.0) * 0.03;
     pose.crouch = 0.06 + lv * 0.12;
     pose.lean = 0.08 + lv * 0.10;
+    pose.bodyTwist = -0.14 - lv * 0.10 + Math.sin(timeNow * 3.4) * 0.025;
+    pose.headPitch = -0.06 + lv * 0.08;
     pose.staffOffR = 0.66; pose.staffOffU = 0.32 + lv * 0.16; pose.staffOffF = 0.42 + lv * 0.14;
     pose.staffPitch = 0.22 + lv * 0.24;
     pose.gripR = 0.58; pose.gripU = 1.20 + lv * 0.14 + pulse; pose.gripF = 0.38 + lv * 0.16;
@@ -7745,23 +7759,26 @@ function computeCastPose(t, cType, isCharging, chargeLv, runePts, timeNow) {
     wThrust = 1 - smoothStep01((p - 0.80) / 0.20);
   }
 
+  // Snappy release recoil right after thrust apex
+  const recoil = (p > 0.68 && p < 0.86) ? Math.sin(((p - 0.68) / 0.18) * Math.PI) * 0.09 : 0;
+
   // Shape-specific apex targets (distinct poses for orb, beam, nova, meteor!)
   const shapes = {
     orb: {
-      gather: { sR: 0.62, sU: 0.56, sF: 0.24, sp: 0.25, gR: 0.50, gU: 1.48, gF: 0.20, lR: -0.44, lU: 1.42, lF: 0.46, lean: -0.06, crouch: 0.10 },
-      thrust: { sR: 0.48, sU: 0.34, sF: 0.82, sp: 0.82, gR: 0.36, gU: 1.24, gF: 0.72, lR: -0.34, lU: 1.28, lF: 0.76, lean: 0.28,  crouch: 0.08 },
+      gather: { sR: 0.62, sU: 0.56, sF: 0.24, sp: 0.25, gR: 0.50, gU: 1.48, gF: 0.20, lR: -0.44, lU: 1.42, lF: 0.46, lean: -0.06, crouch: 0.10, twist: -0.24, hPitch: -0.08 },
+      thrust: { sR: 0.48, sU: 0.34, sF: 0.82, sp: 0.82, gR: 0.36, gU: 1.24, gF: 0.72, lR: -0.34, lU: 1.28, lF: 0.76, lean: 0.28,  crouch: 0.08, twist: 0.20,  hPitch: 0.10 },
     },
     beam: {
-      gather: { sR: 0.72, sU: 0.40, sF: 0.28, sp: 0.42, gR: 0.56, gU: 1.28, gF: 0.28, lR: -0.18, lU: 1.32, lF: 0.48, lean: 0.04,  crouch: 0.12 },
-      thrust: { sR: 0.34, sU: 0.48, sF: 0.92, sp: 1.42, gR: 0.26, gU: 1.32, gF: 0.68, lR: 0.12,  lU: 1.28, lF: 0.62, lean: 0.24,  crouch: 0.16 },
+      gather: { sR: 0.72, sU: 0.40, sF: 0.28, sp: 0.42, gR: 0.56, gU: 1.28, gF: 0.28, lR: -0.18, lU: 1.32, lF: 0.48, lean: 0.04,  crouch: 0.12, twist: -0.28, hPitch: -0.02 },
+      thrust: { sR: 0.34, sU: 0.48, sF: 0.92, sp: 1.42, gR: 0.26, gU: 1.32, gF: 0.68, lR: 0.12,  lU: 1.28, lF: 0.62, lean: 0.24,  crouch: 0.16, twist: 0.12,  hPitch: 0.08 },
     },
     nova: {
-      gather: { sR: 0.42, sU: 0.18, sF: 0.32, sp: -0.15, gR: 0.34, gU: 1.05, gF: 0.30, lR: -0.26, lU: 1.02, lF: 0.34, lean: 0.22, crouch: 0.28 },
-      thrust: { sR: 0.88, sU: 0.72, sF: 0.22, sp: -0.28, gR: 0.72, gU: 1.56, gF: 0.26, lR: -0.78, lU: 1.62, lF: 0.24, lean: -0.16, crouch: -0.06 },
+      gather: { sR: 0.42, sU: 0.18, sF: 0.32, sp: -0.15, gR: 0.34, gU: 1.05, gF: 0.30, lR: -0.26, lU: 1.02, lF: 0.34, lean: 0.22, crouch: 0.28, twist: 0.0,   hPitch: 0.18 },
+      thrust: { sR: 0.88, sU: 0.72, sF: 0.22, sp: -0.28, gR: 0.72, gU: 1.56, gF: 0.26, lR: -0.78, lU: 1.62, lF: 0.24, lean: -0.16, crouch: -0.06, twist: 0.0, hPitch: -0.18 },
     },
     meteor: {
-      gather: { sR: 0.52, sU: 1.02, sF: 0.14, sp: -0.35, gR: 0.44, gU: 1.82, gF: 0.16, lR: -0.52, lU: 1.84, lF: 0.20, lean: -0.26, crouch: -0.05 },
-      thrust: { sR: 0.54, sU: 0.08, sF: 0.78, sp: 1.18,  gR: 0.44, gU: 0.98, gF: 0.68, lR: -0.46, lU: 1.18, lF: 0.66, lean: 0.36,  crouch: 0.22 },
+      gather: { sR: 0.52, sU: 1.02, sF: 0.14, sp: -0.35, gR: 0.44, gU: 1.82, gF: 0.16, lR: -0.52, lU: 1.84, lF: 0.20, lean: -0.26, crouch: -0.05, twist: -0.18, hPitch: -0.32 },
+      thrust: { sR: 0.54, sU: 0.08, sF: 0.78, sp: 1.18,  gR: 0.44, gU: 0.98, gF: 0.68, lR: -0.46, lU: 1.18, lF: 0.66, lean: 0.36,  crouch: 0.22,  twist: 0.22,  hPitch: 0.18 },
     },
   };
   const sh = shapes[cType] || shapes.orb;
@@ -7791,6 +7808,7 @@ function computeCastPose(t, cType, isCharging, chargeLv, runePts, timeNow) {
     pose.leftR = lerp(pose.leftR, rx, wDraw);
     pose.leftU = lerp(pose.leftU, ry, wDraw);
     pose.leftF = lerp(pose.leftF, 0.64, wDraw);
+    pose.bodyTwist = lerp(pose.bodyTwist, Math.sin(du * Math.PI * 2) * 0.10, wDraw);
     pose.clothLift = Math.max(pose.clothLift, 0.12 * wDraw);
     pose.showSigil = true;
   }
@@ -7810,6 +7828,8 @@ function computeCastPose(t, cType, isCharging, chargeLv, runePts, timeNow) {
     pose.leftF = lerp(pose.leftF, g.lF, wGather);
     pose.lean = lerp(pose.lean, g.lean, wGather);
     pose.crouch = lerp(pose.crouch, g.crouch, wGather);
+    pose.bodyTwist = lerp(pose.bodyTwist, g.twist || 0, wGather);
+    pose.headPitch = lerp(pose.headPitch, g.hPitch || 0, wGather);
     pose.clothLift = Math.max(pose.clothLift, 0.24 * wGather);
     pose.hairWhip = Math.max(pose.hairWhip, 0.28 * wGather);
     pose.showSigil = true;
@@ -7820,16 +7840,18 @@ function computeCastPose(t, cType, isCharging, chargeLv, runePts, timeNow) {
     const th = sh.thrust;
     pose.staffOffR = lerp(pose.staffOffR, th.sR, wThrust);
     pose.staffOffU = lerp(pose.staffOffU, th.sU, wThrust);
-    pose.staffOffF = lerp(pose.staffOffF, th.sF, wThrust);
-    pose.staffPitch = lerp(pose.staffPitch, th.sp, wThrust);
+    pose.staffOffF = lerp(pose.staffOffF, th.sF - recoil * 0.4, wThrust);
+    pose.staffPitch = lerp(pose.staffPitch, th.sp - recoil * 0.5, wThrust);
     pose.gripR = lerp(pose.gripR, th.gR, wThrust);
     pose.gripU = lerp(pose.gripU, th.gU, wThrust);
-    pose.gripF = lerp(pose.gripF, th.gF, wThrust);
+    pose.gripF = lerp(pose.gripF, th.gF - recoil * 0.35, wThrust);
     pose.leftR = lerp(pose.leftR, th.lR, wThrust);
     pose.leftU = lerp(pose.leftU, th.lU, wThrust);
     pose.leftF = lerp(pose.leftF, th.lF, wThrust);
-    pose.lean = lerp(pose.lean, th.lean, wThrust);
-    pose.crouch = lerp(pose.crouch, th.crouch, wThrust);
+    pose.lean = lerp(pose.lean, th.lean - recoil, wThrust);
+    pose.crouch = lerp(pose.crouch, th.crouch + recoil * 0.25, wThrust);
+    pose.bodyTwist = lerp(pose.bodyTwist, th.twist || 0, wThrust);
+    pose.headPitch = lerp(pose.headPitch, th.hPitch || 0, wThrust);
     pose.clothLift = Math.max(pose.clothLift, (cType === 'nova' ? 0.48 : 0.34) * wThrust);
     pose.hairWhip = Math.max(pose.hairWhip, 0.46 * wThrust);
     pose.showSigil = wThrust > 0.25;
@@ -7842,7 +7864,9 @@ function drawPlayer(activeEl) {
   const hair = HAIRS.find(h => h.id === heroHairId) || HAIRS[0];
   const skin = SKINS.find(s => s.id === heroSkinId) || SKINS[1];
   const spd = Math.hypot(player.vx, player.vz);
-  const breathe = Math.sin(simTime * 2.4) * 0.018;
+  const breathePhase = Math.sin(simTime * 2.4);
+  const breathe = breathePhase * 0.022;
+  const chestExp = 1.0 + breathePhase * 0.022;
   const activeSpell = spellSlots[player.activeSlot] || {};
   const stCharge = charStudioOpen && studioPose === 'charge';
   const stCast = charStudioOpen && studioPose === 'cast';
@@ -7852,21 +7876,35 @@ function drawPlayer(activeEl) {
   const cRune = stCast ? (activeSpell.runePts || null) : (player.castRunePts || activeSpell.runePts || null);
   const castPose = computeCastPose(cNorm, cType, charging || stCharge, stCharge ? (0.6 + Math.sin(simTime * 4) * 0.2) : chargeLevel, cRune, simTime);
   const castRaise = castPose.active ? 0.85 : 0;
-  const bob = (player.grounded ? (spd > 0.35 ? Math.abs(Math.sin(player.walkTime)) * 0.11 : breathe) : Math.sin(simTime * 3) * 0.07) - castPose.crouch;
-  const lean = (player.dashTimer > 0 ? 0.34 : (spd * 0.016)) + castPose.lean;
+  const landSq = player.landSquash || 0;
+  const squashDrop = landSq * 0.14;
+  const bob = (player.grounded ? (spd > 0.35 ? Math.abs(Math.sin(player.walkTime)) * 0.125 : breathe) : Math.sin(simTime * 3) * 0.06) - castPose.crouch - squashDrop;
+  const lean = (player.dashTimer > 0 ? 0.38 : (spd * 0.019)) + castPose.lean + landSq * 0.14;
+  const isIdle = player.grounded && spd < 0.35;
+  const walkTwist = (player.grounded && spd > 0.35) ? Math.sin(player.walkTime) * Math.min(0.14, spd * 0.016) : 0;
+  const bodyTwist = walkTwist + (castPose.bodyTwist || 0);
+  const bankRoll = player.bankRoll || 0;
+  const torsoYaw = player.yaw + bodyTwist;
+  const idleSwayR = isIdle ? Math.sin(simTime * 1.15) * 0.028 : 0;
+  // Natural eye blink (~every 3.8s, crisp 0.14s close)
+  const blinkCycle = simTime % 3.8;
+  const blinkAmt = (blinkCycle > 3.62 && blinkCycle < 3.78) ? Math.sin(((blinkCycle - 3.62) / 0.16) * Math.PI) : 0;
+  const eyeScaleY = Math.max(0.12, 1.0 - blinkAmt * 0.92);
   const px = player.x, pz = player.z, yaw = player.yaw;
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const hf = player.hitFlash;
-  const swing = player.grounded ? Math.sin(player.walkTime) * Math.min(0.66, spd * 0.07) : 0.24;
+  const swing = player.grounded ? Math.sin(player.walkTime) * Math.min(0.68, spd * 0.072) : 0.24;
 
-  // Subtle heroic contrapposto stance when standing still (looks awesome on Character Design screen!)
-  const isIdle = player.grounded && spd < 0.35;
-  const strideAmp = player.grounded ? Math.min(0.32, spd * 0.038) : 0.18;
+  // Subtle heroic contrapposto stance when standing still + dynamic airborne tuck/fall spread
+  const strideAmp = player.grounded ? Math.min(0.34, spd * 0.04) : 0.20;
   const legL1 = 0.40, legL2 = 0.40;
+  const airRising = !player.grounded && player.vy > 0.8;
+  const airFalling = !player.grounded && player.vy < -1.0;
   const footTargets = [-1, 1].map(sgn => {
     const ph = player.walkTime + (sgn === 1 ? Math.PI : 0);
-    const fOff = isIdle ? (sgn === -1 ? 0.09 : -0.07) : (player.grounded ? Math.sin(ph) * strideAmp : (sgn === -1 ? 0.18 : -0.22));
-    const lift = isIdle ? 0 : (player.grounded ? Math.max(0, Math.cos(ph)) * Math.min(0.24, spd * 0.028) : (sgn === -1 ? 0.14 : 0.24));
+    const fOff = isIdle ? (sgn === -1 ? 0.09 : -0.07) : (player.grounded ? Math.sin(ph) * strideAmp : (airRising ? (sgn === -1 ? 0.22 : -0.14) : (sgn === -1 ? 0.12 : -0.26)));
+    const airLift = airRising ? (sgn === -1 ? 0.30 : 0.12) : (airFalling ? (sgn === -1 ? 0.18 : 0.28) : (sgn === -1 ? 0.14 : 0.22));
+    const lift = isIdle ? 0 : (player.grounded ? Math.max(0, Math.cos(ph)) * Math.min(0.25, spd * 0.030) : airLift);
     const stanceX = isIdle ? 0.21 * sgn : 0.18 * sgn;
     const fx = px + cy * stanceX + sy * fOff;
     const fz = pz - sy * stanceX + cy * fOff;
@@ -7876,7 +7914,7 @@ function drawPlayer(activeEl) {
   const minFootY = Math.min(footTargets[0].y, footTargets[1].y);
   const ikDrop = player.grounded ? clamp((player.y + 0.08) - minFootY, 0, 0.24) : 0;
   const py = player.y + bob - ikDrop;
-  const pt = (r, u, f) => [px + cy * r + sy * f, py + u, pz - sy * r + cy * f];
+  const pt = (r, u, f) => [px + cy * (r + idleSwayR) + sy * f, py + u, pz - sy * (r + idleSwayR) + cy * f];
 
   // 1. Taller 2-Bone IK Articulated Legs + Knee Guards + Cuffed Leather Boots
   for (const ft of footTargets) {
@@ -7901,8 +7939,9 @@ function drawPlayer(activeEl) {
     drawMesh(MESH.sphere, modelMat, [0.10, 0.09, 0.09], 0, hf, 1, 0, 0, 0, 0);
   }
 
-  // 2. Smooth Flared Open-Front Coat Tails (organic rounded silhouettes + cast flare!)
-  const skirtSway = (isIdle ? Math.sin(simTime * 2.1) * 0.035 : Math.min(0.28, spd * 0.025)) + castPose.clothLift * (0.85 + Math.sin(simTime * 16) * 0.15);
+  // 2. Smooth Flared Open-Front Coat Tails (organic rounded silhouettes + cast & fall flare!)
+  const airFlare = !player.grounded ? clamp(-player.vy * 0.032, -0.05, 0.34) : 0;
+  const skirtSway = (isIdle ? Math.sin(simTime * 2.1) * 0.042 : Math.min(0.32, spd * 0.028)) + airFlare + castPose.clothLift * (0.85 + Math.sin(simTime * 16) * 0.15) + landSq * 0.18;
   for (const sgn of [-1, 1]) {
     m4.trs(modelMat, ...pt(0.23 * sgn, 0.62, 0.03 - skirtSway * 0.2), lean * 0.3 + 0.04 + skirtSway * 0.5, yaw + 0.22 * sgn, 0.18 * sgn, 0.24, 0.56, 0.24);
     drawMesh(MESH.capsule, modelMat, of.coat, 0.04, hf, 1, 0, 3, 0.45, 0.024);
@@ -7948,45 +7987,45 @@ function drawPlayer(activeEl) {
   drawMesh(MESH.box, modelMat, [0.36, 0.24, 0.15], 0.02, hf, 1, 0, 3, 0.25, 0.012);
 
   // Tapered Waist + Sculpted Chest Vest
-  m4.trs(modelMat, ...pt(0, 0.94, 0), lean, yaw, 0, 0.54, 0.58, 0.44);
+  m4.trs(modelMat, ...pt(0, 0.94, 0), lean, torsoYaw, bankRoll, 0.54 * chestExp, 0.58 * (1 - landSq * 0.06), 0.44 * chestExp);
   drawMesh(MESH.torso, modelMat, of.tunic, 0.04, hf, 1, 0, 3, 0.38, 0.026);
   // Tailored outer coat chest lapels (left & right framing cream shirt!)
   for (const sgn of [-1, 1]) {
-    m4.trs(modelMat, ...pt(0.18 * sgn, 1.18, 0.06), lean, yaw, 0.14 * sgn, 0.18, 0.44, 0.32);
+    m4.trs(modelMat, ...pt(0.18 * sgn, 1.18, 0.06), lean, torsoYaw, 0.14 * sgn + bankRoll, 0.18, 0.44, 0.32);
     drawMesh(MESH.box, modelMat, of.coat, 0.04, hf, 1, 0, 3, 0.44, 0.022);
-    m4.trs(modelMat, ...pt(0.10 * sgn, 1.24, 0.21), lean, yaw, 0.22 * sgn, 0.045, 0.32, 0.04);
+    m4.trs(modelMat, ...pt(0.10 * sgn, 1.24, 0.21), lean, torsoYaw, 0.22 * sgn + bankRoll, 0.045, 0.32, 0.04);
     drawMesh(MESH.box, modelMat, of.trim, 0.20, hf, 1, 0, 0, 0, 0);
   }
   // Diagonal leather baldric strap across chest
-  m4.trs(modelMat, ...pt(0, 1.16, 0.22), lean, yaw, -0.58, 0.065, 0.56, 0.035);
+  m4.trs(modelMat, ...pt(0, 1.16, 0.22), lean, torsoYaw, -0.58 + bankRoll, 0.065, 0.56, 0.035);
   drawMesh(MESH.box, modelMat, [0.30, 0.19, 0.13], 0.02, hf, 1, 0, 3, 0.2, 0);
   // High ornate standing collar + sculpted shoulder mantle & twin pauldrons
-  m4.trs(modelMat, ...pt(0, 1.37, -0.01), lean, yaw, 0, 0.50, 0.18, 0.42);
+  m4.trs(modelMat, ...pt(0, 1.37, -0.01), lean, torsoYaw, bankRoll, 0.50 * chestExp, 0.18, 0.42);
   drawMesh(MESH.robe, modelMat, of.coat, 0.05, hf, 1, 0, 3, 0.45, 0.028);
-  m4.trs(modelMat, ...pt(0, 1.46, -0.02), lean, yaw, 0, 0.24, 0.16, 0.22);
+  m4.trs(modelMat, ...pt(0, 1.46, -0.02), lean, torsoYaw, bankRoll, 0.24, 0.16, 0.22);
   drawMesh(MESH.ring, modelMat, of.coatDark, 0.04, hf, 1, 0, 3, 0.35, 0.016);
   for (const sgn of [-1, 1]) {
-    m4.trs(modelMat, ...pt(0.36 * sgn, 1.39, 0), lean, yaw, -0.26 * sgn, 0.21, 0.135, 0.23);
+    m4.trs(modelMat, ...pt(0.36 * sgn, 1.39 + breathe * 0.5, 0), lean, torsoYaw, -0.26 * sgn + bankRoll, 0.21, 0.135, 0.23);
     drawMesh(MESH.sphere, modelMat, of.coatDark, 0.05, hf, 1, 0, 3, 0.4, 0.024);
-    m4.trs(modelMat, ...pt(0.39 * sgn, 1.36, 0), lean, yaw, -0.26 * sgn, 0.195, 0.045, 0.22);
+    m4.trs(modelMat, ...pt(0.39 * sgn, 1.36 + breathe * 0.5, 0), lean, torsoYaw, -0.26 * sgn + bankRoll, 0.195, 0.045, 0.22);
     drawMesh(MESH.sphere, modelMat, of.trim, 0.24, 0, 1, 0, 0, 0, 0);
     // Gold shoulder epaulet fringe tassels
     for (const tz of [-0.07, 0.0, 0.07]) {
-      m4.trs(modelMat, ...pt(0.45 * sgn, 1.29, tz), lean, yaw, -0.14 * sgn, 0.024, 0.11, 0.024);
+      m4.trs(modelMat, ...pt(0.45 * sgn, 1.29 + breathe * 0.5, tz), lean, torsoYaw, -0.14 * sgn + bankRoll, 0.024, 0.11, 0.024);
       drawMesh(MESH.capsule, modelMat, of.trim, 0.26, 0, 1, 0, 0, 0, 0);
     }
   }
   // Glowing elemental chest brooch + double-layer collar cravat ribbon
-  m4.trs(modelMat, ...pt(0, 1.34, 0.275), lean, yaw, 0, 0.095, 0.115, 0.055);
+  m4.trs(modelMat, ...pt(0, 1.34 + breathe * 0.5, 0.275), lean, torsoYaw, bankRoll, 0.095, 0.115, 0.055);
   drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.94, 0, 1, 0, 0, 0, 0);
-  m4.trs(modelMat, ...pt(0, 1.34, 0.245), lean, yaw, 0, 0.088, 0.088, 0.036);
+  m4.trs(modelMat, ...pt(0, 1.34 + breathe * 0.5, 0.245), lean, torsoYaw, bankRoll, 0.088, 0.088, 0.036);
   drawMesh(MESH.sphere, modelMat, of.trim, 0.28, 0, 1, 0, 0, 0, 0);
-  m4.trs(modelMat, ...pt(-0.07, 1.22, 0.25), lean + 0.12, yaw, 0.18, 0.055, 0.22, 0.025);
+  m4.trs(modelMat, ...pt(-0.07, 1.22, 0.25), lean + 0.12 + skirtSway * 0.25, torsoYaw, 0.18 + bankRoll, 0.055, 0.22, 0.025);
   drawMesh(MESH.box, modelMat, of.cape, 0.06, hf, 1, 0, 3, 0.2, 0);
-  m4.trs(modelMat, ...pt(0.07, 1.24, 0.25), lean + 0.12, yaw, -0.18, 0.055, 0.19, 0.025);
+  m4.trs(modelMat, ...pt(0.07, 1.24, 0.25), lean + 0.12 + skirtSway * 0.25, torsoYaw, -0.18 + bankRoll, 0.055, 0.19, 0.025);
   drawMesh(MESH.box, modelMat, activeEl.rgb, 0.42, 0, 1, 0, 0, 0, 0);
-  // Hanging Waist Rune Lantern on left hip belt (glows softly with active element!)
-  const lSway = Math.sin(simTime * 3.1) * 0.08;
+  // Hanging Waist Rune Lantern on left hip belt (reacts to speed, stride & casts!)
+  const lSway = Math.sin(simTime * 3.1) * 0.08 + swing * 0.22 + castPose.clothLift * 0.32 + landSq * 0.16;
   m4.trs(modelMat, ...pt(-0.28, 0.62, 0.20), lean + lSway, yaw, 0.15, 0.024, 0.22, 0.024);
   drawMesh(MESH.box, modelMat, of.trim, 0.2, 0, 1, 0, 0, 0, 0);
   m4.trs(modelMat, ...pt(-0.29, 0.49, 0.21 + lSway * 0.2), lean + lSway, yaw, 0, 0.075, 0.095, 0.075);
@@ -7998,10 +8037,12 @@ function drawPlayer(activeEl) {
 
   // 4. Dual 2-Bone IK Arms (5-phase cast choreography: raise -> draw rune -> gather -> thrust -> recover!)
   const spCols = computeSpellStats(activeSpell.element ? activeSpell : spellSlots[0]);
-  const lShoulder = pt(-0.34, 1.36, 0);
+  const lShoulder = pt(-0.34, 1.36 + breathe * 0.5, 0);
+  const airArmFlare = !player.grounded ? 0.18 : 0;
+  const airArmUp = !player.grounded ? (airRising ? 0.24 : 0.18) : 0;
   const lTarget = castPose.active
     ? pt(castPose.leftR, castPose.leftU, castPose.leftF)
-    : pt(-0.46, isIdle ? 0.98 + breathe : 1.00, isIdle ? 0.14 : -swing * 0.34);
+    : pt(-0.46 - airArmFlare, isIdle ? 0.98 + breathe : 1.00 + airArmUp + Math.abs(swing) * 0.08, isIdle ? 0.14 : -swing * 0.42);
   const lPole = [-cy * 0.72 - sy * 0.65, -0.25, sy * 0.72 - cy * 0.65];
   const lIK = solve2BoneIK(lShoulder, lTarget, 0.30, 0.28, lPole);
   drawBoneSeg(lShoulder, lIK.mid, 0.135, 0.145, of.coat, hf, 0.022, 0.04);
@@ -8019,10 +8060,12 @@ function drawPlayer(activeEl) {
     drawMesh(MESH.sphere, modelMat, spCols.rgb2, 0.98, 0, 1, 0, 0, 0, 0);
   }
 
-  const rShoulder = pt(0.34, 1.36, 0);
+  const rShoulder = pt(0.34, 1.36 + breathe * 0.5, 0);
+  const runArmBob = isIdle ? Math.sin(simTime * 2.2) * 0.024 : (Math.abs(swing) * 0.06 + airArmUp * 0.5);
+  const runArmF = isIdle ? 0.30 : (0.30 + swing * 0.22);
   const stGrip = castPose.active
     ? pt(castPose.gripR, castPose.gripU, castPose.gripF)
-    : pt(0.56, 1.12 + Math.sin(simTime * 2.2) * 0.02, 0.30);
+    : pt(0.56 + airArmFlare * 0.6, 1.12 + runArmBob, runArmF);
   const armPole = [cy * 0.68 - sy * 0.70, -0.30, -sy * 0.68 - cy * 0.70];
   const rIK = solve2BoneIK(rShoulder, stGrip, 0.30, 0.28, armPole);
   drawBoneSeg(rShoulder, rIK.mid, 0.135, 0.145, of.coat, hf, 0.022, 0.04);
@@ -8069,12 +8112,12 @@ function drawPlayer(activeEl) {
     drawMesh(MESH.wing, modelMat, activeEl.rgb, 0.82, 0, 0.88, 0, 0, 0, 0);
   }
 
-  // 6. Slender Neck + Expressive Sculpted Anime Face (3-layer eyes, brows, blush, smile!)
-  const headTilt = isIdle ? Math.sin(simTime * 1.3) * 0.03 : 0;
-  m4.trs(modelMat, ...pt(0, 1.50, 0.01), 0, yaw, 0, 0.11, 0.18, 0.11);
+  // 6. Slender Neck + Expressive Sculpted Anime Face (3-layer eyes, blinking, brows, blush, smile!)
+  const headTilt = (isIdle ? Math.sin(simTime * 1.3) * 0.032 : (lean * 0.18)) + (castPose.headPitch || 0);
+  m4.trs(modelMat, ...pt(0, 1.50, 0.01), headTilt * 0.35, torsoYaw, bankRoll * 0.4, 0.11, 0.18, 0.11);
   drawMesh(MESH.torso, modelMat, skin.rgb, 0.02, hf, 1, 0, 3, 0.25, 0.016);
   // Head oval + cute peeking ears
-  m4.trs(modelMat, ...pt(0, 1.76, 0.01), headTilt, yaw, 0, 0.295, 0.315, 0.285);
+  m4.trs(modelMat, ...pt(0, 1.76, 0.01), headTilt, yaw, bankRoll * 0.35, 0.295, 0.315, 0.285);
   drawMesh(MESH.sphere, modelMat, skin.rgb, 0.04, hf, 1, 0, 3, 0.34, 0.032);
   for (const sgn of [-1, 1]) {
     m4.trs(modelMat, ...pt(0.285 * sgn, 1.74, -0.02), 0, yaw, 0.2 * sgn, 0.055, 0.072, 0.036);
@@ -8083,27 +8126,29 @@ function drawPlayer(activeEl) {
     m4.trs(modelMat, ...pt(0.305 * sgn, 1.69, -0.01), 0, yaw, 0, 0.022, 0.022, 0.022);
     drawMesh(MESH.sphere, modelMat, of.trim, 0.35, 0, 1, 0, 0, 0, 0);
   }
-  // 4-layer anime eyes (lash, iris, dark pupil, twin catchlights) + brows + blush
+  // 4-layer anime eyes (lash, iris, dark pupil, twin catchlights) + natural blink + brows + blush
   for (const sgn of [-1, 1]) {
     // Upper dark lash & eye socket
-    m4.trs(modelMat, ...pt(0.105 * sgn, 1.77, 0.258), 0, yaw, 0, 0.056, 0.072, 0.028);
+    m4.trs(modelMat, ...pt(0.105 * sgn, 1.77 - blinkAmt * 0.018, 0.258), 0, yaw, 0, 0.056, 0.072 * eyeScaleY, 0.028);
     drawMesh(MESH.sphere, modelMat, [0.09, 0.11, 0.17], 0.04, 0, 1, 0, 0, 0, 0);
     // Swept outer upper eyelash flick
-    m4.trs(modelMat, ...pt(0.145 * sgn, 1.815, 0.258), 0, yaw, 0.32 * sgn, 0.048, 0.016, 0.022);
+    m4.trs(modelMat, ...pt(0.145 * sgn, 1.815 - blinkAmt * 0.048, 0.258), 0, yaw, 0.32 * sgn * (1 - blinkAmt * 0.7), 0.048, 0.016, 0.022);
     drawMesh(MESH.box, modelMat, [0.08, 0.09, 0.14], 0.02, 0, 1, 0, 0, 0, 0);
-    // Vivid elemental iris
-    m4.trs(modelMat, ...pt(0.105 * sgn, 1.76, 0.273), 0, yaw, 0, 0.041, 0.051, 0.022);
-    drawMesh(MESH.sphere, modelMat, activeEl.rgb, 0.48, 0, 1, 0, 0, 0, 0);
-    // Crisp dark inner pupil dot
-    m4.trs(modelMat, ...pt(0.105 * sgn, 1.762, 0.281), 0, yaw, 0, 0.020, 0.026, 0.014);
-    drawMesh(MESH.sphere, modelMat, [0.05, 0.06, 0.11], 0.02, 0, 1, 0, 0, 0, 0);
-    // Crisp primary & secondary catchlights
-    m4.trs(modelMat, ...pt(0.105 * sgn + 0.017, 1.792, 0.288), 0, yaw, 0, 0.017, 0.019, 0.012);
-    drawMesh(MESH.sphere, modelMat, [1, 1, 1], 0.96, 0, 1, 0, 0, 0, 0);
-    m4.trs(modelMat, ...pt(0.105 * sgn - 0.014, 1.738, 0.288), 0, yaw, 0, 0.009, 0.009, 0.009);
-    drawMesh(MESH.sphere, modelMat, [1, 0.98, 0.92], 0.85, 0, 1, 0, 0, 0, 0);
+    if (blinkAmt < 0.72) {
+      // Vivid elemental iris
+      m4.trs(modelMat, ...pt(0.105 * sgn, 1.76, 0.273), 0, yaw, 0, 0.041, 0.051 * eyeScaleY, 0.022);
+      drawMesh(MESH.sphere, modelMat, activeEl.rgb, 0.48, 0, 1, 0, 0, 0, 0);
+      // Crisp dark inner pupil dot
+      m4.trs(modelMat, ...pt(0.105 * sgn, 1.762, 0.281), 0, yaw, 0, 0.020, 0.026 * eyeScaleY, 0.014);
+      drawMesh(MESH.sphere, modelMat, [0.05, 0.06, 0.11], 0.02, 0, 1, 0, 0, 0, 0);
+      // Crisp primary & secondary catchlights
+      m4.trs(modelMat, ...pt(0.105 * sgn + 0.017, 1.792, 0.288), 0, yaw, 0, 0.017, 0.019 * eyeScaleY, 0.012);
+      drawMesh(MESH.sphere, modelMat, [1, 1, 1], 0.96, 0, 1, 0, 0, 0, 0);
+      m4.trs(modelMat, ...pt(0.105 * sgn - 0.014, 1.738, 0.288), 0, yaw, 0, 0.009, 0.009 * eyeScaleY, 0.009);
+      drawMesh(MESH.sphere, modelMat, [1, 0.98, 0.92], 0.85, 0, 1, 0, 0, 0, 0);
+    }
     // Expressive eyebrow matching hair tone
-    m4.trs(modelMat, ...pt(0.108 * sgn, 1.855, 0.252), 0, yaw, -0.14 * sgn, 0.088, 0.016, 0.02);
+    m4.trs(modelMat, ...pt(0.108 * sgn, 1.855 - blinkAmt * 0.018 + (castPose.phase === 'thrust' ? -0.014 : 0), 0.252), 0, yaw, -0.14 * sgn, 0.088, 0.016, 0.02);
     drawMesh(MESH.box, modelMat, hair.rgb, 0.02, 0, 1, 0, 0, 0, 0);
     // Soft rosy cheek blush
     m4.trs(modelMat, ...pt(0.168 * sgn, 1.70, 0.238), 0, yaw, 0, 0.044, 0.021, 0.014);
@@ -8115,8 +8160,8 @@ function drawPlayer(activeEl) {
   m4.trs(modelMat, ...pt(0, 1.656, 0.278), 0.1, yaw, 0, 0.058, 0.012, 0.016);
   drawMesh(MESH.box, modelMat, [0.72, 0.34, 0.34], 0.05, 0, 1, 0, 0, 0, 0);
 
-  // 7. Layered Sculpted Hair (4 selectable styles + dynamic cast whip!)
-  const ptSway = Math.sin(simTime * 3.4 + player.walkTime * 0.5) * 0.07 + Math.min(0.42, spd * 0.032) + castPose.hairWhip * (0.85 + Math.sin(simTime * 14) * 0.15);
+  // 7. Layered Sculpted Hair (4 selectable styles + dynamic cast & airborne whip!)
+  const ptSway = Math.sin(simTime * 3.4 + player.walkTime * 0.5) * 0.075 + Math.min(0.46, spd * 0.036) + airFlare * 0.9 + landSq * 0.22 + castPose.hairWhip * (0.85 + Math.sin(simTime * 14) * 0.15);
   // Base crown volume
   m4.trs(modelMat, ...pt(0, 1.84, -0.035), -0.08, yaw, 0, 0.325, 0.265, 0.325);
   drawMesh(MESH.sphere, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.36, 0.026);
@@ -8259,92 +8304,104 @@ function drawEnemy(e) {
   const cy = Math.cos(faceYaw), sy = Math.sin(faceYaw);
   const hf = e.hitFlash;
   const t = simTime;
-  const bob = e.floats ? 0 : Math.abs(Math.sin(t * 4.5 + e.phase)) * 0.12;
+  const hitRecoil = hf > 0 ? Math.sin(hf * Math.PI) * 0.28 : 0;
+  const airPitch = (e.airY > 0.08 || Math.abs(e.vy || 0) > 0.8) ? clamp((e.vy || 0) * -0.055, -0.45, 0.45) : 0;
+  const bob = e.floats ? Math.sin(t * 2.6 + e.phase) * 0.10 : Math.abs(Math.sin(t * 4.5 + e.phase)) * 0.12;
   const ey = e.y + bob;
+  const ex = e.x + (e.floats ? Math.sin(t * 1.9 + e.phase) * 0.08 : 0);
+  const ez = e.z + (e.floats ? Math.cos(t * 1.5 + e.phase) * 0.08 : 0);
+  const eSqY = 1.0 - hitRecoil * 0.35;
+  const eSqXZ = 1.0 + hitRecoil * 0.18;
 
   if (e.type === 'dummy') {
-    // Sculpted Runic Target Monolith + twin counter-rotating golden rings
+    // Sculpted Runic Target Monolith + twin counter-rotating golden rings (wobbles when struck!)
     const gy = getTerrainHeight(e.x, e.z);
+    const wobble = hitRecoil * Math.sin(t * 34 + e.phase) * 0.9;
     m4.trs(modelMat, e.x, gy + 0.32, e.z, 0, e.phase, 0, 1.35, 0.65, 1.35);
     drawMesh(MESH.cylinder || MESH.robe, modelMat, [0.64, 0.60, 0.52], 0, hf, 1, 0, 2, 0.35, 0.04);
-    m4.trs(modelMat, e.x, ey, e.z, 0.08, t * 1.2 + e.phase, 0, 0.92, 1.32, 0.92);
+    m4.trs(modelMat, e.x, ey, e.z, 0.08 + wobble, t * 1.2 + e.phase, wobble * 0.6, 0.92 * eSqXZ, 1.32 * eSqY, 0.92 * eSqXZ);
     drawMesh(MESH.crystal, modelMat, [0.98, 0.82, 0.32], 0.72, hf, 1, 0, 0, 0.3, 0.055);
-    m4.trs(modelMat, e.x, ey, e.z, 0.55, t * 1.6 + e.phase, 0.3, 1.15, 1.15, 1.15);
+    m4.trs(modelMat, e.x, ey, e.z, 0.55 + wobble * 0.5, t * (1.6 + hf * 4.5) + e.phase, 0.3, 1.15, 1.15, 1.15);
     drawMesh(MESH.halo, modelMat, [0.98, 0.80, 0.30], 0.72, hf, 1, 0, 0, 0, 0);
-    m4.trs(modelMat, e.x, ey, e.z, -0.45, -t * 1.3 + e.phase, 0.9, 0.86, 0.86, 0.86);
+    m4.trs(modelMat, e.x, ey, e.z, -0.45 - wobble * 0.5, -t * (1.3 + hf * 4.0) + e.phase, 0.9, 0.86, 0.86, 0.86);
     drawMesh(MESH.halo, modelMat, [0.42, 0.88, 1.0], 0.78, hf, 1, 0, 0, 0, 0);
   } else if (e.type === 'sprite') {
     // Bramble Sprite: mossy body, glowing amber eyes, leafy crown, fluttering 4 leaf wings
-    const flap = Math.sin(t * 11 + e.phase) * 0.48;
-    m4.trs(modelMat, e.x, ey, e.z, 0, faceYaw, 0, 0.62, 0.72, 0.56);
+    const flap = Math.sin(t * (11 + hf * 9) + e.phase) * 0.52;
+    const tilt = 0.08 + airPitch - hitRecoil;
+    m4.trs(modelMat, ex, ey, ez, tilt, faceYaw, Math.sin(t * 2.2 + e.phase) * 0.08, 0.62 * eSqXZ, 0.72 * eSqY, 0.56 * eSqXZ);
     drawMesh(MESH.sphere, modelMat, [0.22, 0.64, 0.34], 0.12, hf, 1, 0, 3, 0.5, 0.06);
     // Leafy crown cap
-    m4.trs(modelMat, e.x, ey + 0.54, e.z, 0, faceYaw, 0, 0.72, 0.58, 0.72);
+    m4.trs(modelMat, ex, ey + 0.54 * eSqY, ez, tilt * 0.8, faceYaw, 0, 0.72, 0.58, 0.72);
     drawMesh(MESH.cone, modelMat, [0.14, 0.48, 0.24], 0.08, hf, 1, 0, 3, 0.5, 0.045);
     // Twin glowing amber eyes
     for (const sgn of [-1, 1]) {
-      m4.trs(modelMat, e.x + sy*0.48 + cy*0.20*sgn, ey + 0.12, e.z + cy*0.48 - sy*0.20*sgn, 0, faceYaw, 0, 0.11, 0.13, 0.06);
+      m4.trs(modelMat, ex + sy*0.48 + cy*0.20*sgn, ey + 0.12, ez + cy*0.48 - sy*0.20*sgn, 0, faceYaw, 0, 0.11, 0.13, 0.06);
       drawMesh(MESH.sphere, modelMat, [1.0, 0.86, 0.28], 0.98, 0);
     }
     // 4 fluttering emerald leaf wings
     for (const sgn of [-1, 1]) {
-      m4.trs(modelMat, e.x + cy*0.34*sgn - sy*0.2, ey + 0.2, e.z - sy*0.34*sgn - cy*0.2, 0.25, faceYaw + (sgn>0 ? 0.3 : Math.PI-0.3), flap * sgn, 0.92, 1.0, 0.95);
+      m4.trs(modelMat, ex + cy*0.34*sgn - sy*0.2, ey + 0.2, ez - sy*0.34*sgn - cy*0.2, 0.25, faceYaw + (sgn>0 ? 0.3 : Math.PI-0.3), flap * sgn, 0.92, 1.0, 0.95);
       drawMesh(MESH.wing, modelMat, [0.42, 0.90, 0.52], 0.32, hf, 1, 0, 0, 0.3, 0.035);
-      m4.trs(modelMat, e.x + cy*0.28*sgn - sy*0.2, ey - 0.12, e.z - sy*0.28*sgn - cy*0.2, -0.15, faceYaw + (sgn>0 ? 0.5 : Math.PI-0.5), -flap * 0.8 * sgn, 0.65, 0.85, 0.8);
+      m4.trs(modelMat, ex + cy*0.28*sgn - sy*0.2, ey - 0.12, ez - sy*0.28*sgn - cy*0.2, -0.15, faceYaw + (sgn>0 ? 0.5 : Math.PI-0.5), -flap * 0.8 * sgn, 0.65, 0.85, 0.8);
       drawMesh(MESH.wing, modelMat, [0.68, 0.96, 0.46], 0.35, hf, 1, 0, 0, 0, 0);
     }
   } else if (e.type === 'cinder') {
     // Cinder Imp: fiery torso, curved obsidian horns, magma eyes, floating clawed fists, flame tail
-    const punch = Math.sin(t * 7 + e.phase) * 0.22;
-    m4.trs(modelMat, e.x, ey, e.z, 0.15, faceYaw, 0, 0.68, 0.78, 0.62);
+    const punch = Math.sin(t * 7 + e.phase) * 0.26;
+    const tilt = 0.15 + airPitch - hitRecoil;
+    m4.trs(modelMat, ex, ey, ez, tilt, faceYaw, Math.sin(t * 4.2 + e.phase) * 0.09, 0.68 * eSqXZ, 0.78 * eSqY, 0.62 * eSqXZ);
     drawMesh(MESH.sphere, modelMat, [0.96, 0.34, 0.14], 0.35, hf, 1, 0, 3, 0.5, 0.06);
     // Obsidian curved horns
     for (const sgn of [-1, 1]) {
-      m4.trs(modelMat, e.x + cy*0.34*sgn, ey + 0.54, e.z - sy*0.34*sgn, -0.35, faceYaw, -0.52 * sgn, 0.75, 0.95, 0.75);
+      m4.trs(modelMat, ex + cy*0.34*sgn, ey + 0.54 * eSqY, ez - sy*0.34*sgn, -0.35 + tilt * 0.5, faceYaw, -0.52 * sgn, 0.75, 0.95, 0.75);
       drawMesh(MESH.horn, modelMat, [0.22, 0.16, 0.18], 0.05, hf, 1, 0, 2, 0.4, 0.05);
     }
     // Glowing magma eyes
     for (const sgn of [-1, 1]) {
-      m4.trs(modelMat, e.x + sy*0.56 + cy*0.22*sgn, ey + 0.14, e.z + cy*0.56 - sy*0.22*sgn, 0, faceYaw, 0.25*sgn, 0.14, 0.09, 0.06);
+      m4.trs(modelMat, ex + sy*0.56 + cy*0.22*sgn, ey + 0.14, ez + cy*0.56 - sy*0.22*sgn, 0, faceYaw, 0.25*sgn, 0.14, 0.09, 0.06);
       drawMesh(MESH.box, modelMat, [1.0, 0.92, 0.32], 1.0, 0);
     }
     // Floating clawed ember fists
     for (const sgn of [-1, 1]) {
-      m4.trs(modelMat, e.x + cy*0.95*sgn + sy*(0.32 + punch*sgn), ey - 0.1 + Math.cos(t*6 + sgn)*0.12, e.z - sy*0.95*sgn + cy*(0.32 + punch*sgn), 0.3, faceYaw, 0, 0.32, 0.36, 0.32);
+      m4.trs(modelMat, ex + cy*0.95*sgn + sy*(0.32 + punch*sgn), ey - 0.1 + Math.cos(t*6 + sgn)*0.15, ez - sy*0.95*sgn + cy*(0.32 + punch*sgn), 0.3 + punch * 0.6 * sgn, faceYaw, 0, 0.32, 0.36, 0.32);
       drawMesh(MESH.crystal, modelMat, [1.0, 0.58, 0.18], 0.78, hf, 1, 0, 0, 0.3, 0.06);
     }
     // Flickering flame crest & tail
-    m4.trs(modelMat, e.x - sy*0.62, ey - 0.22, e.z - cy*0.62, -0.9, faceYaw, Math.sin(t*12)*0.25, 0.42, 0.85, 0.42);
+    m4.trs(modelMat, ex - sy*0.62, ey - 0.22, ez - cy*0.62, -0.9, faceYaw, Math.sin(t*13 + e.phase)*0.32, 0.42, 0.85, 0.42);
     drawMesh(MESH.cone, modelMat, [1.0, 0.72, 0.22], 0.9, 0);
   } else if (e.type === 'golem') {
     // Towering Basalt Golem: stone legs, armored chest with magma core, wide pauldrons, visor head, swinging fists!
-    const stomp = Math.sin(t * 4.5 + e.phase) * 0.28;
+    const stomp = Math.sin(t * 4.5 + e.phase) * 0.30;
+    const golemYaw = faceYaw + Math.sin(t * 4.5 + e.phase) * 0.12;
+    const gTilt = 0.06 + airPitch - hitRecoil * 0.75;
     // Heavy legs
     for (const sgn of [-1, 1]) {
-      m4.trs(modelMat, e.x + cy*0.65*sgn, ey - 0.55 + Math.max(0, stomp*sgn), e.z - sy*0.65*sgn, stomp*sgn*0.4, faceYaw, 0, 0.72, 1.15, 0.78);
+      m4.trs(modelMat, e.x + cy*0.65*sgn, ey - 0.55 + Math.max(0, stomp*sgn), e.z - sy*0.65*sgn, stomp*sgn*0.42, faceYaw, 0, 0.72, 1.15, 0.78);
       drawMesh(MESH.box, modelMat, [0.34, 0.26, 0.26], 0.03, hf, 1, 0, 2, 0.55, 0.045);
     }
     // Armored textured stone torso
-    m4.trs(modelMat, e.x, ey + 0.75, e.z, 0.06, faceYaw, 0, 1.85, 1.72, 1.28);
+    m4.trs(modelMat, e.x, ey + 0.75 * eSqY, e.z, gTilt, golemYaw, 0, 1.85 * eSqXZ, 1.72 * eSqY, 1.28);
     drawMesh(MESH.box, modelMat, [0.40, 0.29, 0.27], 0.04, hf, 1, 0, 2, 0.6, 0.048);
     // Glowing cracked magma heart core!
-    m4.trs(modelMat, e.x + sy*0.62, ey + 0.78, e.z + cy*0.62, t*1.2, faceYaw, t*0.8, 0.58, 0.58, 0.42);
+    const pulseCore = 1.0 + Math.sin(t * 5.2 + e.phase) * 0.08 + hf * 0.2;
+    m4.trs(modelMat, e.x + sy*0.62, ey + 0.78 * eSqY, e.z + cy*0.62, t*1.2, golemYaw, t*0.8, 0.58 * pulseCore, 0.58 * pulseCore, 0.42);
     drawMesh(MESH.crystal, modelMat, [1.0, 0.44, 0.12], 0.95, 0);
     // Broad shoulder pauldrons
     for (const sgn of [-1, 1]) {
-      m4.trs(modelMat, e.x + cy*1.32*sgn, ey + 1.38, e.z - sy*1.32*sgn, 0, faceYaw, -0.24*sgn, 0.92, 0.78, 0.95);
+      m4.trs(modelMat, e.x + cy*1.32*sgn, ey + 1.38 * eSqY, e.z - sy*1.32*sgn, gTilt, golemYaw, -0.24*sgn, 0.92, 0.78, 0.95);
       drawMesh(MESH.box, modelMat, [0.30, 0.22, 0.22], 0.04, hf, 1, 0, 2, 0.5, 0.045);
       // Heavy articulated swinging boulder arms
-      m4.trs(modelMat, e.x + cy*1.48*sgn + sy*0.18, ey + 0.35, e.z - sy*1.48*sgn + cy*0.18, -stomp*sgn*0.55, faceYaw, 0.1*sgn, 0.74, 1.48, 0.76);
+      m4.trs(modelMat, e.x + cy*1.48*sgn + sy*0.18, ey + 0.35, e.z - sy*1.48*sgn + cy*0.18, -stomp*sgn*0.62 + gTilt, golemYaw, 0.1*sgn, 0.74, 1.48, 0.76);
       drawMesh(MESH.box, modelMat, [0.36, 0.26, 0.24], 0.04, hf, 1, 0, 2, 0.5, 0.045);
       // Glowing magma knuckles
-      m4.trs(modelMat, e.x + cy*1.52*sgn + sy*0.35, ey - 0.42, e.z - sy*1.52*sgn + cy*0.35, 0, faceYaw, 0, 0.44, 0.38, 0.44);
+      m4.trs(modelMat, e.x + cy*1.52*sgn + sy*0.35, ey - 0.42, e.z - sy*1.52*sgn + cy*0.35, -stomp*sgn*0.4, golemYaw, 0, 0.44, 0.38, 0.44);
       drawMesh(MESH.crystal, modelMat, [1.0, 0.52, 0.14], 0.8, hf);
     }
     // Head + glowing visor eyes
-    m4.trs(modelMat, e.x + sy*0.1, ey + 1.88, e.z + cy*0.1, 0, faceYaw, 0, 0.92, 0.72, 0.88);
+    m4.trs(modelMat, e.x + sy*0.1, ey + 1.88 * eSqY, e.z + cy*0.1, gTilt, faceYaw, 0, 0.92, 0.72, 0.88);
     drawMesh(MESH.box, modelMat, [0.34, 0.25, 0.24], 0.04, hf, 1, 0, 2, 0.55, 0.045);
-    m4.trs(modelMat, e.x + sy*0.56, ey + 1.9, e.z + cy*0.56, 0, faceYaw, 0, 0.62, 0.16, 0.1);
+    m4.trs(modelMat, e.x + sy*0.56, ey + 1.9 * eSqY, e.z + cy*0.56, gTilt, faceYaw, 0, 0.62, 0.16, 0.1);
     drawMesh(MESH.box, modelMat, [1.0, 0.72, 0.18], 1.0, 0);
   } else if (e.type === 'frost') {
     // Frost Wisp: diamond glacial core, 3-point ice crown, glowing sapphire eyes, 3 orbiting shield shards!
