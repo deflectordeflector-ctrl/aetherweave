@@ -2101,9 +2101,87 @@ class AudioFX {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.master = null;
+    this.comp = null;
+    this.reverb = null;
+    this.reverbSend = null;
     this.noiseBuf = null;
-    this.chargeOsc = null;
-    this.chargeGain = null;
+    this.pinkBuf = null;
+    this.softClipCurve = null;
+    this.chargeNodes = null;
+    this.ambGain = null;
+    this.ambFilter = null;
+    this.ambSrc = null;
+    this.lastImpactTime = 0;
+  }
+  _makeImpulse(ctx, seconds = 1.75, decay = 2.6) {
+    const rate = ctx.sampleRate;
+    const len = Math.floor(rate * seconds);
+    const buf = ctx.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const env = Math.pow(1 - i / len, decay);
+        const w = (Math.random() * 2 - 1);
+        lp = lp * 0.62 + w * 0.38; // soft warm hall tail
+        d[i] = lp * env;
+      }
+    }
+    return buf;
+  }
+  _makePinkNoise(ctx, seconds = 1.8) {
+    const len = Math.floor(ctx.sampleRate * seconds);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.96900 * b2 + white * 0.1538520;
+      b3 = 0.86650 * b3 + white * 0.3104856;
+      b4 = 0.55000 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.0168980;
+      d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.14;
+      b6 = white * 0.115926;
+    }
+    return buf;
+  }
+  _makeClipCurve(amount = 2.4) {
+    const n = 256;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1;
+      curve[i] = Math.tanh(x * amount) / Math.tanh(amount);
+    }
+    return curve;
+  }
+  _startAmbience() {
+    if (!this.ctx || !this.pinkBuf || this.ambSrc) return;
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.pinkBuf;
+      src.loop = true;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.value = 340;
+      filt.Q.value = 0.9;
+      const lfo = this.ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.14;
+      const lfoG = this.ctx.createGain();
+      lfoG.gain.value = 180;
+      lfo.connect(lfoG).connect(filt.frequency);
+      const g = this.ctx.createGain();
+      g.gain.value = this.muted ? 0.0001 : 0.022;
+      src.connect(filt).connect(g).connect(this.master);
+      src.start();
+      lfo.start();
+      this.ambSrc = src;
+      this.ambFilter = filt;
+      this.ambGain = g;
+    } catch (_) {}
   }
   unlock() {
     if (this.muted) return;
@@ -2112,10 +2190,33 @@ class AudioFX {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
         this.ctx = new AC();
-        const len = this.ctx.sampleRate * 0.7;
+        this.master = this.ctx.createGain();
+        this.master.gain.value = 0.80;
+        if (this.ctx.createDynamicsCompressor) {
+          this.comp = this.ctx.createDynamicsCompressor();
+          this.comp.threshold.value = -14;
+          this.comp.knee.value = 18;
+          this.comp.ratio.value = 4.5;
+          this.comp.attack.value = 0.004;
+          this.comp.release.value = 0.16;
+          this.master.connect(this.comp).connect(this.ctx.destination);
+        } else {
+          this.master.connect(this.ctx.destination);
+        }
+        if (this.ctx.createConvolver) {
+          this.reverb = this.ctx.createConvolver();
+          this.reverb.buffer = this._makeImpulse(this.ctx, 1.7, 2.5);
+          this.reverbSend = this.ctx.createGain();
+          this.reverbSend.gain.value = 0.28;
+          this.reverbSend.connect(this.reverb).connect(this.master);
+        }
+        const len = Math.floor(this.ctx.sampleRate * 1.1);
         this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
         const d = this.noiseBuf.getChannelData(0);
         for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        this.pinkBuf = this._makePinkNoise(this.ctx, 1.8);
+        this.softClipCurve = this._makeClipCurve(2.2);
+        this._startAmbience();
       } catch (_) {
         this.ctx = null;
         return;
@@ -2125,159 +2226,273 @@ class AudioFX {
   }
   toggleMute() {
     this.muted = !this.muted;
-    if (this.muted) this.updateCharge(0);
+    if (this.muted) {
+      this.updateCharge(0);
+      if (this.ambGain && this.ctx) this.ambGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.08);
+    } else {
+      this.unlock();
+      if (this.ambGain && this.ctx) this.ambGain.gain.setTargetAtTime(0.022, this.ctx.currentTime, 0.15);
+    }
     return this.muted;
   }
-  spatialConnect(node, wx, wy, wz, baseGain = 1.0) {
+  _dest() { return this.master || this.ctx.destination; }
+  spatialConnect(node, wx, wy, wz, baseGain = 1.0, wetAmt = 0.24) {
     const g = this.ctx.createGain();
     let panVal = 0, distMul = 1.0;
     if (typeof cam !== 'undefined' && typeof wx === 'number') {
       const dx = wx - cam.x, dz = wz - cam.z;
-      const dist = Math.hypot(dx, wy - cam.y, dz);
-      distMul = clamp(1.0 / (1.0 + dist * 0.045), 0.12, 1.0);
-      // Project onto camera right vector
+      const dist = Math.hypot(dx, (wy || 0) - cam.y, dz);
+      distMul = clamp(1.0 / (1.0 + dist * 0.038), 0.10, 1.0);
       const rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
       panVal = clamp((dx * rx + dz * rz) / Math.max(4, dist), -0.92, 0.92);
     }
     g.gain.value = baseGain * distMul;
     node.connect(g);
+    let out = g;
     if (this.ctx.createStereoPanner) {
       const pan = this.ctx.createStereoPanner();
       pan.pan.value = panVal;
-      g.connect(pan).connect(this.ctx.destination);
-    } else {
-      g.connect(this.ctx.destination);
+      g.connect(pan);
+      out = pan;
+    }
+    out.connect(this._dest());
+    if (this.reverbSend && wetAmt > 0.01) {
+      const wg = this.ctx.createGain();
+      wg.gain.value = wetAmt;
+      out.connect(wg).connect(this.reverbSend);
     }
     return g;
   }
+  _noiseBurst(buf, t, dur, type, freqStart, freqEnd, q, gainPeak, wx, wy, wz, wet = 0.26) {
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = type;
+    filt.Q.value = q;
+    filt.frequency.setValueAtTime(Math.max(40, freqStart), t);
+    if (freqEnd && freqEnd !== freqStart) {
+      filt.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), t + dur);
+    }
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gainPeak, t + Math.min(0.025, dur * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(filt).connect(g);
+    this.spatialConnect(g, wx, wy, wz, 1.0, wet);
+    src.start(t);
+    src.stop(t + dur + 0.03);
+  }
+  _tone(type, t, dur, f0, f1, peak, wx, wy, wz, wet = 0.26, attack = 0.012) {
+    const osc = this.ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(24, f0), t);
+    if (f1 && f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(24, f1), t + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g);
+    this.spatialConnect(g, wx, wy, wz, 1.0, wet);
+    osc.start(t);
+    osc.stop(t + dur + 0.03);
+  }
   updateCharge(level) {
     if (this.muted || !this.ctx || this.ctx.state !== 'running' || level <= 0.01) {
-      if (this.chargeGain && this.ctx) {
-        this.chargeGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.04);
+      if (this.chargeNodes && this.ctx) {
+        const t = this.ctx.currentTime;
+        this.chargeNodes.g.gain.setTargetAtTime(0.0001, t, 0.05);
+        this.chargeNodes.ng.gain.setTargetAtTime(0.0001, t, 0.05);
       }
       return;
     }
-    if (!this.chargeOsc) {
-      this.chargeOsc = this.ctx.createOscillator();
-      this.chargeOsc.type = 'sine';
-      this.chargeGain = this.ctx.createGain();
-      this.chargeGain.gain.value = 0.0001;
-      this.chargeOsc.connect(this.chargeGain).connect(this.ctx.destination);
-      this.chargeOsc.start();
+    if (!this.chargeNodes) {
+      const o1 = this.ctx.createOscillator(); o1.type = 'triangle';
+      const o2 = this.ctx.createOscillator(); o2.type = 'sine';
+      const filt = this.ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.Q.value = 3.2;
+      const g = this.ctx.createGain(); g.gain.value = 0.0001;
+      o1.connect(filt); o2.connect(filt);
+      filt.connect(g).connect(this._dest());
+      if (this.reverbSend) g.connect(this.reverbSend);
+      o1.start(); o2.start();
+      const ns = this.ctx.createBufferSource();
+      ns.buffer = this.pinkBuf || this.noiseBuf; ns.loop = true;
+      const nf = this.ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.Q.value = 2.6;
+      const ng = this.ctx.createGain(); ng.gain.value = 0.0001;
+      ns.connect(nf).connect(ng).connect(this._dest());
+      ns.start();
+      this.chargeNodes = { o1, o2, filt, g, ns, nf, ng };
     }
     const t = this.ctx.currentTime;
-    this.chargeOsc.frequency.setTargetAtTime(160 + level * 420, t, 0.03);
-    this.chargeGain.gain.setTargetAtTime(0.025 + level * 0.055, t, 0.04);
+    const base = 135 + level * 290;
+    this.chargeNodes.o1.frequency.setTargetAtTime(base, t, 0.04);
+    this.chargeNodes.o2.frequency.setTargetAtTime(base * 1.498, t, 0.04); // lush fifth shimmer
+    this.chargeNodes.filt.frequency.setTargetAtTime(320 + level * 1850, t, 0.05);
+    this.chargeNodes.g.gain.setTargetAtTime(0.02 + level * 0.055, t, 0.04);
+    this.chargeNodes.nf.frequency.setTargetAtTime(260 + level * 1650, t, 0.05);
+    this.chargeNodes.ng.gain.setTargetAtTime(0.014 + level * 0.045, t, 0.05);
   }
   playCast(elId, formId, wx = player.x, wy = player.y, wz = player.z, charge = 0) {
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
-    const freqs = { ember: 220, frost: 680, tempest: 520, wind: 340, water: 300, earth: 120, light: 640, darkness: 140, gravity: 95, space: 480 };
-    const baseFreq = (freqs[elId] || 400) * (1 + charge * 0.25);
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = (elId === 'tempest' || elId === 'darkness') ? 'sawtooth' : (elId === 'frost' || elId === 'light') ? 'triangle' : (elId === 'gravity' || elId === 'earth') ? 'sine' : 'triangle';
-    const dur = formId === 'meteor' ? 0.62 : formId === 'nova' ? 0.48 : 0.26;
-    osc.frequency.setValueAtTime(baseFreq * (formId === 'beam' ? 1.45 : 1.0), t);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(40, baseFreq * (elId === 'gravity' ? 0.42 : 0.52)), t + dur);
-    g.gain.setValueAtTime(0.001, t);
-    g.gain.linearRampToValueAtTime(0.11 + charge * 0.05, t + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    osc.connect(g);
-    this.spatialConnect(g, wx, wy, wz, 1.0);
-    osc.start(t); osc.stop(t + dur + 0.03);
+    const boost = 1 + clamp(charge, 0, 1) * 0.35;
+    const scale = formId === 'meteor' ? 1.3 : formId === 'nova' ? 1.18 : formId === 'beam' ? 1.12 : 1.0;
 
-    if (this.noiseBuf) {
-      const n = this.ctx.createBufferSource();
-      n.buffer = this.noiseBuf;
-      const f = this.ctx.createBiquadFilter();
-      f.type = (elId === 'frost' || elId === 'wind') ? 'highpass' : 'bandpass';
-      f.frequency.setValueAtTime(elId === 'ember' ? 680 : elId === 'wind' ? 1400 : elId === 'frost' ? 2400 : 1050, t);
-      const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(0.075, t);
-      ng.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.92);
-      n.connect(f).connect(ng);
-      this.spatialConnect(ng, wx, wy, wz, 1.0);
-      n.start(t); n.stop(t + dur);
+    if (elId === 'ember') {
+      this._noiseBurst(this.pinkBuf, t, 0.42 * scale, 'bandpass', 280, 1450, 1.4, 0.24 * boost, wx, wy, wz, 0.30);
+      this._tone('triangle', t, 0.24 * scale, 165, 58, 0.14 * boost, wx, wy, wz, 0.22);
+      this._noiseBurst(this.noiseBuf, t + 0.03, 0.18, 'highpass', 2200, 900, 0.8, 0.06 * boost, wx, wy, wz, 0.18);
+    } else if (elId === 'frost') {
+      this._tone('sine', t, 0.44 * scale, 1320 * boost, 1180, 0.09, wx, wy, wz, 0.46, 0.006);
+      this._tone('triangle', t + 0.025, 0.38 * scale, 1980 * boost, 1760, 0.065, wx, wy, wz, 0.48, 0.006);
+      this._tone('sine', t + 0.05, 0.32 * scale, 2640, 2240, 0.04, wx, wy, wz, 0.50, 0.005);
+      this._noiseBurst(this.noiseBuf, t, 0.30 * scale, 'highpass', 3200, 5600, 1.2, 0.09 * boost, wx, wy, wz, 0.38);
+    } else if (elId === 'tempest') {
+      this._noiseBurst(this.noiseBuf, t, 0.14, 'bandpass', 4200, 980, 1.8, 0.24 * boost, wx, wy, wz, 0.34);
+      this._tone('sawtooth', t, 0.11, 780, 140, 0.08 * boost, wx, wy, wz, 0.28, 0.004);
+      this._noiseBurst(this.pinkBuf, t + 0.04, 0.48 * scale, 'lowpass', 920, 140, 0.9, 0.18 * boost, wx, wy, wz, 0.42);
+    } else if (elId === 'wind') {
+      this._noiseBurst(this.pinkBuf, t, 0.46 * scale, 'bandpass', 420, 1950, 2.8, 0.24 * boost, wx, wy, wz, 0.38);
+      this._noiseBurst(this.noiseBuf, t + 0.05, 0.34 * scale, 'bandpass', 1800, 620, 2.2, 0.08 * boost, wx, wy, wz, 0.34);
+      this._tone('sine', t, 0.26, 290, 520, 0.055, wx, wy, wz, 0.32);
+    } else if (elId === 'water') {
+      this._noiseBurst(this.pinkBuf, t, 0.36 * scale, 'bandpass', 420, 1650, 2.4, 0.20 * boost, wx, wy, wz, 0.36);
+      this._tone('sine', t, 0.16, 260, 620, 0.085, wx, wy, wz, 0.32, 0.008);
+      this._tone('sine', t + 0.05, 0.14, 380, 820, 0.06, wx, wy, wz, 0.35, 0.008);
+    } else if (elId === 'earth') {
+      this._tone('sine', t, 0.34 * scale, 118, 42, 0.22 * boost, wx, wy, wz, 0.22);
+      this._noiseBurst(this.pinkBuf, t, 0.32 * scale, 'lowpass', 580, 140, 1.1, 0.22 * boost, wx, wy, wz, 0.24);
+    } else if (elId === 'light') {
+      this._tone('triangle', t, 0.46 * scale, 587, 880, 0.09, wx, wy, wz, 0.50);
+      this._tone('sine', t + 0.03, 0.52 * scale, 880, 1175, 0.075, wx, wy, wz, 0.52);
+      this._noiseBurst(this.noiseBuf, t, 0.28, 'highpass', 3600, 2200, 0.7, 0.06, wx, wy, wz, 0.42);
+    } else {
+      // Darkness / Gravity / Space cosmic warp
+      this._tone('sawtooth', t, 0.42 * scale, 110, 52, 0.075 * boost, wx, wy, wz, 0.44);
+      this._tone('sine', t, 0.46 * scale, 164, 72, 0.14 * boost, wx, wy, wz, 0.44);
+      this._noiseBurst(this.pinkBuf, t, 0.38 * scale, 'bandpass', 1200, 220, 3.2, 0.14 * boost, wx, wy, wz, 0.40);
+    }
+    if (formId === 'beam') {
+      this._tone('triangle', t, 0.34, 420, 190, 0.08 * boost, wx, wy, wz, 0.32, 0.008);
+    } else if (formId === 'meteor') {
+      this._noiseBurst(this.pinkBuf, t + 0.08, 0.65, 'lowpass', 1600, 220, 1.0, 0.16 * boost, wx, wy, wz, 0.42);
+    }
+  }
+  playElementImpact(elId, wx = player.x, wy = player.y, wz = player.z, power = 1.0) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    if (t - this.lastImpactTime < 0.04) return;
+    this.lastImpactTime = t;
+    const p = clamp(power, 0.5, 1.5);
+    if (elId === 'frost') {
+      this._tone('sine', t, 0.28, 1760, 1280, 0.07 * p, wx, wy, wz, 0.42, 0.004);
+      this._tone('triangle', t + 0.02, 0.22, 2480, 1880, 0.05 * p, wx, wy, wz, 0.42, 0.004);
+      this._noiseBurst(this.noiseBuf, t, 0.18, 'highpass', 3000, 4800, 1.0, 0.10 * p, wx, wy, wz, 0.30);
+    } else if (elId === 'tempest') {
+      this._noiseBurst(this.noiseBuf, t, 0.12, 'bandpass', 3400, 750, 2.0, 0.18 * p, wx, wy, wz, 0.34);
+      this._noiseBurst(this.pinkBuf, t + 0.03, 0.38, 'lowpass', 720, 110, 0.8, 0.15 * p, wx, wy, wz, 0.40);
+    } else if (elId === 'water') {
+      this.playSplash(p, wx, wy, wz);
+    } else if (elId === 'wind') {
+      this._noiseBurst(this.pinkBuf, t, 0.32, 'bandpass', 600, 1700, 2.5, 0.16 * p, wx, wy, wz, 0.32);
+    } else if (elId === 'ember') {
+      this._noiseBurst(this.pinkBuf, t, 0.28, 'lowpass', 1200, 190, 1.0, 0.16 * p, wx, wy, wz, 0.28);
+      this._tone('sine', t, 0.22, 130, 44, 0.12 * p, wx, wy, wz, 0.24);
     }
   }
   playHit(isReaction = false, wx = player.x, wy = player.y, wz = player.z) {
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = isReaction ? 'sawtooth' : 'sine';
-    osc.frequency.setValueAtTime(isReaction ? 280 : 185, t);
-    osc.frequency.exponentialRampToValueAtTime(isReaction ? 48 : 62, t + (isReaction ? 0.42 : 0.16));
-    g.gain.setValueAtTime(isReaction ? 0.18 : 0.09, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + (isReaction ? 0.45 : 0.17));
-    osc.connect(g);
-    this.spatialConnect(g, wx, wy, wz, 1.0);
-    osc.start(t); osc.stop(t + 0.48);
+    this._tone('triangle', t, isReaction ? 0.34 : 0.13, isReaction ? 220 : 170, isReaction ? 46 : 58, isReaction ? 0.18 : 0.10, wx, wy, wz, 0.26, 0.005);
+    this._noiseBurst(this.noiseBuf, t, isReaction ? 0.16 : 0.06, 'bandpass', isReaction ? 1800 : 1200, 420, 1.3, isReaction ? 0.14 : 0.07, wx, wy, wz, 0.22);
+    if (isReaction) {
+      this._tone('sine', t + 0.015, 0.38, 660, 990, 0.07, wx, wy, wz, 0.44, 0.008);
+      this._tone('sine', t + 0.04, 0.36, 990, 1320, 0.05, wx, wy, wz, 0.46, 0.008);
+    }
   }
   playExplosion(wx, wy, wz, power = 1.0) {
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
-    const dur = 0.55 + power * 0.25;
+    const p = clamp(power, 0.45, 1.5);
+    const dur = 0.58 + p * 0.28;
+    // Deep punchy sub-bass drop with soft saturation
     const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(115, t);
-    osc.frequency.exponentialRampToValueAtTime(28, t + dur);
-    g.gain.setValueAtTime(0.24 * clamp(power, 0.5, 1.5), t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    osc.connect(g); this.spatialConnect(g, wx, wy, wz, 1.0);
-    osc.start(t); osc.stop(t + dur + 0.04);
-
-    if (this.noiseBuf) {
-      const n = this.ctx.createBufferSource(); n.buffer = this.noiseBuf;
-      const f = this.ctx.createBiquadFilter(); f.type = 'lowpass';
-      f.frequency.setValueAtTime(1800, t); f.frequency.exponentialRampToValueAtTime(160, t + dur);
-      const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(0.18 * clamp(power, 0.5, 1.4), t);
-      ng.gain.exponentialRampToValueAtTime(0.001, t + dur);
-      n.connect(f).connect(ng); this.spatialConnect(ng, wx, wy, wz, 1.0);
-      n.start(t); n.stop(t + dur);
+    osc.frequency.setValueAtTime(128, t);
+    osc.frequency.exponentialRampToValueAtTime(26, t + dur * 0.85);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.28 * p, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    if (this.softClipCurve && this.ctx.createWaveShaper) {
+      const ws = this.ctx.createWaveShaper();
+      ws.curve = this.softClipCurve;
+      osc.connect(ws).connect(g);
+    } else {
+      osc.connect(g);
     }
+    this.spatialConnect(g, wx, wy, wz, 1.0, 0.36);
+    osc.start(t); osc.stop(t + dur + 0.04);
+    // Warm pink-noise rumble body + crisp shockwave crack
+    this._noiseBurst(this.pinkBuf || this.noiseBuf, t, dur, 'lowpass', 1500, 110, 0.8, 0.24 * p, wx, wy, wz, 0.40);
+    this._noiseBurst(this.noiseBuf, t, 0.14, 'bandpass', 2200, 520, 1.2, 0.14 * p, wx, wy, wz, 0.24);
   }
   playCrack(wx, wy, wz) {
-    if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.noiseBuf) return;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
-    const n = this.ctx.createBufferSource(); n.buffer = this.noiseBuf;
-    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1400;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.14, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-    n.connect(f).connect(g); this.spatialConnect(g, wx, wy, wz, 1.0);
-    n.start(t); n.stop(t + 0.18);
+    // Multi-tap wood/stone splinter crack!
+    this._noiseBurst(this.noiseBuf, t, 0.09, 'bandpass', 1600, 620, 1.8, 0.16, wx, wy, wz, 0.22);
+    this._noiseBurst(this.noiseBuf, t + 0.045, 0.07, 'bandpass', 2400, 900, 2.2, 0.11, wx, wy, wz, 0.24);
+    this._tone('triangle', t, 0.10, 185, 68, 0.10, wx, wy, wz, 0.18, 0.004);
+  }
+  playSplash(power = 1.0, wx = player.x, wy = WATER_LEVEL, wz = player.z) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const p = clamp(power, 0.4, 1.4);
+    this._noiseBurst(this.pinkBuf || this.noiseBuf, t, 0.34, 'bandpass', 580, 2200, 1.6, 0.16 * p, wx, wy, wz, 0.34);
+    this._noiseBurst(this.noiseBuf, t + 0.03, 0.22, 'highpass', 1800, 3800, 0.8, 0.08 * p, wx, wy, wz, 0.30);
+    this._tone('sine', t, 0.12, 240, 520, 0.055 * p, wx, wy, wz, 0.28, 0.006);
+  }
+  playLand(power = 0.8) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const p = clamp(power, 0.3, 1.2);
+    this._tone('sine', t, 0.12, 115, 48, 0.10 * p, player.x, player.y, player.z, 0.12, 0.004);
+    this._noiseBurst(this.pinkBuf, t, 0.11, 'lowpass', 480, 160, 0.9, 0.08 * p, player.x, player.y, player.z, 0.12);
+  }
+  playDash() {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    this._noiseBurst(this.pinkBuf || this.noiseBuf, t, 0.24, 'bandpass', 360, 1950, 2.2, 0.16, player.x, player.y, player.z, 0.28);
+    this._tone('sine', t, 0.18, 220, 480, 0.055, player.x, player.y, player.z, 0.26, 0.01);
   }
   playChime(notes = [523, 659, 784]) {
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
     notes.forEach((freq, i) => {
-      const osc = this.ctx.createOscillator();
+      const nt = t + i * 0.075;
+      // Lush celesta/harp layer: warm triangle + soft octave shimmer into reverb!
+      const o1 = this.ctx.createOscillator(); o1.type = 'triangle';
+      const o2 = this.ctx.createOscillator(); o2.type = 'sine';
+      o1.frequency.setValueAtTime(freq, nt);
+      o2.frequency.setValueAtTime(freq * 2.0, nt);
       const g = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, t + i * 0.08);
-      g.gain.setValueAtTime(0.001, t + i * 0.08);
-      g.gain.linearRampToValueAtTime(0.11, t + i * 0.08 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.08 + 0.55);
-      osc.connect(g).connect(this.ctx.destination);
-      osc.start(t + i * 0.08);
-      osc.stop(t + i * 0.08 + 0.6);
+      g.gain.setValueAtTime(0.0001, nt);
+      g.gain.linearRampToValueAtTime(0.085, nt + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0001, nt + 0.62);
+      const g2 = this.ctx.createGain(); g2.gain.value = 0.26;
+      o1.connect(g); o2.connect(g2).connect(g);
+      g.connect(this._dest());
+      if (this.reverbSend) g.connect(this.reverbSend);
+      o1.start(nt); o2.start(nt);
+      o1.stop(nt + 0.66); o2.stop(nt + 0.66);
     });
   }
   playJump() {
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(160, t);
-    osc.frequency.exponentialRampToValueAtTime(320, t + 0.12);
-    g.gain.setValueAtTime(0.06, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-    osc.connect(g).connect(this.ctx.destination);
-    osc.start(t); osc.stop(t + 0.15);
+    this._tone('triangle', t, 0.14, 155, 310, 0.065, player.x, player.y, player.z, 0.18, 0.008);
+    this._noiseBurst(this.pinkBuf || this.noiseBuf, t, 0.13, 'bandpass', 420, 1100, 1.6, 0.055, player.x, player.y, player.z, 0.16);
   }
 }
 const audio = new AudioFX();
@@ -5980,7 +6195,7 @@ function triggerDash() {
   player.dashCd = 0.95;
   const el = byId(ELEMENTS, spellSlots[player.activeSlot].element);
   spawnBurst(player.x, player.y + 1.0, player.z, el.rgb, 12, 7, 0.45, 0.32);
-  audio.playCast(el.id, 'bolt');
+  audio.playDash();
 }
 
 // Mouse / Touch camera drag on canvas
@@ -6217,8 +6432,10 @@ function update(dt) {
         if (inWater) {
           addWaterRipple(player.x, player.z, 1.0);
           spawnGPUBurst(player.x, WATER_LEVEL + 0.15, player.z, [0.80, 0.94, 1.0], 12, 6, 32, 0.45, 11, 4.2);
+          audio.playSplash(clamp(Math.abs(player.vy) / 11, 0.55, 1.15), player.x, WATER_LEVEL, player.z);
         } else {
           spawnGPUBurst(player.x, groundY + 0.1, player.z, [0.84, 0.80, 0.68], 8, 4.2, 28, 0.36, 2.5, 1.2);
+          audio.playLand(clamp(Math.abs(player.vy) / 14, 0.35, 1.1));
         }
       } else if (inWater && Math.hypot(player.vx, player.vz) > 2.2 && Math.random() < 0.08) {
         addWaterRipple(player.x, player.z, 0.38);
@@ -6491,6 +6708,7 @@ function update(dt) {
     if (p.y <= WATER_LEVEL + 0.15 && gh < WATER_LEVEL) {
       addWaterRipple(p.x, p.z, 1.15);
       spawnGPUBurst(p.x, WATER_LEVEL + 0.2, p.z, [0.75, 0.94, 1.0], 14, 7, 38, 0.48, 12, 5);
+      audio.playSplash(p.isOrb ? 1.15 : 0.78, p.x, WATER_LEVEL, p.z);
       if (p.el.id === 'tempest') triggerFusionEffect('electrocution', p.x, WATER_LEVEL, p.z, 9.5, 1.0, p.dmg, 16);
       if (p.el.id === 'ember') triggerFusionEffect('steam_explosion', p.x, WATER_LEVEL, p.z, 9.5, 1.0, p.dmg, 22);
       explodeProjectile(p);
@@ -7181,6 +7399,7 @@ function triggerImpactEffect(impactMode, x, y, z, radius, duration, dmg, imp, el
   const gy = Math.max(getTerrainHeight(x, z), WATER_LEVEL);
   const dur = clamp(duration || 1.0, 0.5, 2.0);
   const c2 = rgb2 || rgb;
+  audio.playElementImpact(elId, x, gy, z, clamp((radius || 4) / 6, 0.6, 1.3));
   if (impactMode === 'shockwave') {
     spawnShockwave(x, gy + 0.25, z, rgb, radius * 1.45, 0.52);
     spawnShockwave(x, gy + 0.35, z, c2, radius * 1.15, 0.38);
@@ -7264,8 +7483,12 @@ function explodeProjectile(p) {
     });
   }
   applyRadialImpulse(p.x, p.y, p.z, p.radius, (p.impulse || 16) * (p.isOrb ? 1.25 : 0.8), p.dmg * 0.7, p.el.id, p.mod.id === 'tornado' ? 11 : 6);
-  if (heavy) screenShake = Math.max(screenShake, 0.22);
-  else screenShake = Math.max(screenShake, 0.09);
+  if (heavy) {
+    screenShake = Math.max(screenShake, 0.22);
+    audio.playExplosion(p.x, p.y, p.z, 0.72);
+  } else {
+    screenShake = Math.max(screenShake, 0.09);
+  }
   triggerImpactEffect(p.impactMode || 'default', p.x, p.y, p.z, p.radius, p.duration || 1.0, p.dmg, p.impulse || 16, p.el.id, rgb, rgb2);
   if (p.fusionId) {
     triggerFusionEffect(p.fusionId, p.x, p.y, p.z, p.radius, p.duration || 1.0, p.dmg, p.impulse || 20);
