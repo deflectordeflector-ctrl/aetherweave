@@ -3226,7 +3226,7 @@ const POST_FS = `${FPREC}
     }
     vec2 clamped = clamp(uv, 0.001, 0.999);
     // Chromatic Aberration pulse on heavy impacts / Black Holes / Eclipse
-    vec2 dirC = (clamped - 0.5) * uChroma * 0.016;
+    vec2 dirC = (clamped - 0.5) * clamp(uChroma, 0.0, 2.0) * 0.016;
     float r = texture2D(uScene, clamp(clamped + dirC, 0.001, 0.999)).r;
     float g = texture2D(uScene, clamped).g;
     float b = texture2D(uScene, clamp(clamped - dirC, 0.001, 0.999)).b;
@@ -3255,7 +3255,7 @@ const POST_FS = `${FPREC}
     if (uImpact > 0.01) {
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
       vec3 poster = mix(vec3(0.08, 0.10, 0.18), vec3(1.0, 0.96, 0.86), smoothstep(0.32, 0.55, lum));
-      col = mix(col, poster, uImpact * 0.65);
+      col = mix(col, poster, clamp(uImpact * 0.65, 0.0, 0.72));
     }
     gl_FragColor = vec4(col, 1.0);
   }
@@ -9910,9 +9910,10 @@ renderCharStudio();
 updateSpellBar();
 updateHud();
 
-let lastTs = performance.now();
+let lastTs = null;
 function frame(ts) {
-  const rawDt = Math.min((ts - lastTs) / 1000, 0.05);
+  if (lastTs === null) lastTs = ts - 16.67;
+  const rawDt = clamp((ts - lastTs) / 1000, 0.001, 0.05);
   lastTs = ts;
 
   // Adaptive quality FPS monitor (scales down AND recovers back up from LOW with hysteresis!)
