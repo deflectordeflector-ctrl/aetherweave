@@ -516,17 +516,18 @@
     position: fixed;
     left: calc(12px + var(--safe-left));
     bottom: calc(12px + var(--safe-bottom));
-    font-size: 11px;
+    max-width: 235px;
+    font-size: 9.5px;
     font-weight: 600;
-    color: rgba(255, 252, 240, 0.92);
+    color: rgba(255, 252, 240, 0.90);
     text-shadow: 0 1px 4px rgba(0,0,0,0.55);
-    background: rgba(20, 30, 42, 0.36);
-    padding: 5px 10px;
+    background: rgba(20, 30, 42, 0.38);
+    padding: 5px 8px;
     border-radius: 10px;
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
     pointer-events: none;
-    line-height: 1.45;
+    line-height: 1.38;
   }
 
   /* Mobile Touch Controls */
@@ -2110,6 +2111,12 @@ const craterMarks = [];
 const groundDecals = [];
 const domeWaves = [];
 const TREES = [];
+const SWING_LANTERNS = [];
+const BANNERS = [];
+const PETALS = [];
+const CAMPFIRES = [];
+const SUN_SHAFTS = [];
+const windGust = { x: 0.85, z: 0.52, str: 1.0 };
 function getTerrainHeight(x, z) {
   const r = Math.hypot(x, z);
   // Multi-octave Perlin fBM rolling hills + gentle ridge undulation
@@ -2373,13 +2380,29 @@ const WORLD_FS = `${FPREC}
   uniform sampler2D uTexStone;
   uniform sampler2D uTexSplat;
   uniform sampler2D uTexNoise;
-  uniform float uTexMode; // 0=none, 1=terrain splat, 2=stone/props, 3=character cel, 4=foliage
+  uniform float uTexMode; // 0=none, 1=terrain splat, 2=stone/props, 3=character cel, 4=foliage, 5=animated Fresnel energy/vortex
   uniform float uInkRim;
+  uniform float uTime;
   uniform vec4 uDynPos[4];
   uniform vec3 uDynCol[4];
   void main() {
     vec3 n = normalize(vNor);
     vec3 base = vCol * uTint;
+    vec3 viewDir = normalize(uCamPos - vWorldPos);
+
+    // Mode 5: Animated Fresnel Volumetric Plasma / Fire Vortex / Shield Energy!
+    if (uTexMode > 4.5) {
+      float ndvE = abs(dot(n, viewDir));
+      float fres = pow(max(1.0 - ndvE, 0.0001), 2.1);
+      float swirlA = texture2D(uTexNoise, vec2(vWorldPos.x * 0.22 + vWorldPos.z * 0.22 - uTime * 0.58, vWorldPos.y * 0.26 - uTime * 1.25)).r;
+      float swirlB = texture2D(uTexNoise, vec2(vWorldPos.x * 0.42 - vWorldPos.z * 0.36 + uTime * 0.78, vWorldPos.y * 0.44 - uTime * 1.85)).g;
+      float bands = smoothstep(0.28, 0.76, swirlA * 0.60 + swirlB * 0.56);
+      float coreHot = pow(max(bands, 0.0001), 2.4);
+      vec3 eCol = mix(base * (0.48 + 0.62 * bands), mix(base, vec3(1.0, 0.94, 0.80), 0.42), clamp(coreHot * 0.38 + fres * 0.42, 0.0, 1.0));
+      float eAlpha = clamp(uAlpha * (0.18 + 0.64 * fres + 0.48 * coreHot), 0.0, 0.92);
+      gl_FragColor = vec4(eCol * (0.72 + uEmissive * 0.28), eAlpha);
+      return;
+    }
 
     // Seamless world-space procedural textures & 4-Layer RGBA Splat Mapping!
     if (uTexMode > 0.5 && uTexMode < 1.5) {
@@ -2404,34 +2427,36 @@ const WORLD_FS = `${FPREC}
       vec3 detail = gTex * splat.r + rTex * splat.g + cTex * splat.b + sTex * splat.a;
       base *= mix(vec3(1.0), detail * 1.12, 0.76);
     } else if (uTexMode > 1.5 && uTexMode < 2.5) {
-      // Props, stone arches, pillars, boulders, golems: triplanar stone grain
+      // Props, stone arches, pillars, boulders, golems: triplanar stone grain + soft moss/weathering
       vec3 aw = abs(n);
       vec2 uv = (aw.y > aw.x && aw.y > aw.z) ? vWorldPos.xz : (aw.x > aw.z ? vWorldPos.zy : vWorldPos.xy);
       vec3 sTex = texture2D(uTexStone, uv * 0.24).rgb;
+      float moss = smoothstep(0.55, 0.92, n.y) * texture2D(uTexNoise, vWorldPos.xz * 0.18).r * 0.16;
       base *= mix(vec3(1.0), sTex * 1.08, 0.62);
+      base = mix(base, vec3(0.28, 0.44, 0.24), moss * (1.0 - step(0.1, uEmissive)));
     } else if (uTexMode > 3.5) {
-      // Trees & foliage: soft painterly organic grass/leaf stipple
+      // Trees & foliage: soft painterly organic grass/leaf stipple + dappled noise variation
       vec3 aw = abs(n);
       vec2 uv = (aw.y > aw.x && aw.y > aw.z) ? vWorldPos.xz : (aw.x > aw.z ? vWorldPos.zy : vWorldPos.xy);
       vec3 fTex = texture2D(uTexGrass, uv * 0.26).rgb;
-      base *= mix(vec3(1.0), fTex * 1.06, 0.48);
+      float dapple = mix(0.88, 1.14, texture2D(uTexNoise, vWorldPos.xz * 0.22 + vWorldPos.y * 0.15).g);
+      base *= mix(vec3(1.0), fTex * 1.06, 0.48) * dapple;
     }
 
     float rawNdl = dot(n, uLightDir);
     float ndl = max(rawNdl, 0.0);
     // Stylized anime cel + soft wrap hybrid shading (3 crisp tonal bands with smooth anti-aliased edge)
     float wrapDiff = smoothstep(-0.10, 0.75, rawNdl);
-    float celBand = mix(0.28, mix(0.68, 1.0, smoothstep(0.46, 0.56, rawNdl)), smoothstep(0.06, 0.16, rawNdl));
-    float diff = mix(wrapDiff, celBand, (uTexMode > 2.5) ? 0.62 : 0.34);
+    float celBand = mix(0.30, mix(0.70, 1.0, smoothstep(0.45, 0.56, rawNdl)), smoothstep(0.05, 0.15, rawNdl));
+    float diff = mix(wrapDiff, celBand, (uTexMode > 2.5) ? 0.58 : 0.34);
 
     float hemi = n.y * 0.5 + 0.5;
     vec3 amb = mix(uGroundColor, uSkyColor, hemi);
 
-    vec3 viewDir = normalize(uCamPos - vWorldPos);
     float ndv = max(dot(n, viewDir), 0.0);
-    float rim = pow(max(1.0 - ndv, 0.0001), 3.0);
+    float rim = pow(max(1.0 - ndv, 0.0001), 2.75);
     vec3 halfV = normalize(uLightDir + viewDir);
-    float spec = smoothstep(0.62, 0.74, pow(max(dot(n, halfV), 0.0001), 22.0)) * 0.22 * ndl;
+    float spec = smoothstep(0.58, 0.72, pow(max(dot(n, halfV), 0.0001), 22.0)) * 0.26 * ndl;
 
     vec3 lit = base * (amb * 0.58 + uSunColor * (0.14 + diff * 0.68)) + uSunColor * spec;
     // Live Dynamic Magic Point Lights (4 nearest active spells / lava / lightning / shrines)
@@ -2441,25 +2466,25 @@ const WORLD_FS = `${FPREC}
       float att = uDynPos[li].w / (1.0 + ld2 * 0.085);
       if (att > 0.01) {
         float lndl = max(dot(n, normalize(ld)), 0.18);
-        lit += base * uDynCol[li] * (att * lndl * 1.15);
+        lit += base * uDynCol[li] * (att * lndl * 1.25);
       }
     }
     // Crisp sunlit rim highlight
-    lit += mix(uSkyColor, uSunColor, 0.4) * smoothstep(0.32, 0.65, rim) * 0.18;
+    lit += mix(uSkyColor, uSunColor, 0.45) * smoothstep(0.30, 0.65, rim) * 0.24;
 
     // Subtle dark-ink contour crease on silhouettes (anime cel polish)
     if (uInkRim > 0.01 && uEmissive < 0.5) {
-      float inkEdge = 1.0 - smoothstep(0.14, 0.29, ndv);
+      float inkEdge = 1.0 - smoothstep(0.14, 0.28, ndv);
       lit = mix(lit, base * 0.22 + vec3(0.04, 0.05, 0.08), inkEdge * uInkRim);
     }
 
-    lit = mix(lit, base * 1.32, uEmissive);
+    lit = mix(lit, base * 1.38, uEmissive);
     lit = mix(lit, vec3(1.0, 0.96, 0.88), uHitFlash);
 
     // Gentle filmic highlight rolloff + slight vibrance
     lit = lit / (lit + vec3(0.95)) * 1.62;
     float luma = dot(lit, vec3(0.299, 0.587, 0.114));
-    lit = mix(vec3(luma), lit, 1.08);
+    lit = mix(vec3(luma), lit, 1.12);
 
     // Directional Atmospheric Scattering Aerial Perspective (warm toward sun, cool Rayleigh blue away!)
     vec3 ray = vWorldPos - uCamPos;
@@ -3379,6 +3404,94 @@ const MESH = {};
     }
   }
   MESH.dome = mb17.build();
+  // Smooth organic perturbed rock boulder (replaces sharp pyramids & cubes!)
+  const mb18 = new MeshBuilder();
+  const rLat = 6, rLon = 10;
+  const rockPt = (i, j) => {
+    const th = (i / rLat) * Math.PI, ph = (j / rLon) * Math.PI * 2;
+    const dx = Math.sin(th)*Math.cos(ph), dy = Math.cos(th), dz = Math.sin(th)*Math.sin(ph);
+    const bump = 1.0 + 0.16 * Math.sin(dx * 3.1 + dy * 2.4) * Math.cos(dz * 2.8) + 0.08 * Math.cos(dy * 4.5 + ph * 2.0);
+    return { p: [dx * 0.85 * bump, dy * 0.64 * bump, dz * 0.78 * bump], n: [dx, dy, dz] };
+  };
+  for (let i = 0; i < rLat; i++) for (let j = 0; j < rLon; j++) {
+    const a = rockPt(i, j), b = rockPt(i+1, j), c = rockPt(i+1, j+1), d = rockPt(i, j+1);
+    const cShade = 0.88 + 0.18 * (a.n[1] * 0.5 + 0.5);
+    mb18.pushTri(a.p, b.p, c.p, a.n, b.n, c.n, [cShade, cShade, cShade]);
+    mb18.pushTri(a.p, c.p, d.p, a.n, c.n, d.n, [cShade, cShade, cShade]);
+  }
+  MESH.boulder = mb18.build();
+  // Coopered bulging wooden barrel with dual dark iron hoops (for explosive arcane barrels!)
+  const mb19 = new MeshBuilder();
+  mb19.addCylinder(0, -0.52, 0, 0.44, 0.54, 0.52, 12, [0.96, 0.86, 0.74], true);
+  mb19.addCylinder(0,  0.00, 0, 0.54, 0.44, 0.52, 12, [0.96, 0.86, 0.74], true);
+  mb19.addCylinder(0, -0.28, 0, 0.51, 0.53, 0.10, 12, [0.24, 0.24, 0.28], false);
+  mb19.addCylinder(0,  0.20, 0, 0.53, 0.50, 0.10, 12, [0.24, 0.24, 0.28], false);
+  MESH.barrel = mb19.build();
+  // Ribbed beveled wooden crate (replaces bare cube boxes!)
+  const mb20 = new MeshBuilder();
+  mb20.addBox(0, 0, 0, 0.88, 0.88, 0.88, [0.88, 0.76, 0.58]);
+  for (const sy of [-0.40, 0.40]) {
+    mb20.addBox(0, sy, 0, 0.98, 0.14, 0.98, [0.64, 0.46, 0.30]);
+  }
+  for (const sx of [-0.40, 0.40]) for (const sz of [-0.40, 0.40]) {
+    mb20.addBox(sx, 0, sz, 0.15, 0.96, 0.15, [0.60, 0.42, 0.26]);
+  }
+  MESH.roundCrate = mb20.build();
+  // Sculpted jagged crystal/stone shard (replaces cube debris!)
+  const mb21 = new MeshBuilder();
+  mb21.addCone(0, -0.1, 0, 0.45, 0.85, 5, [1,1,1]);
+  mb21.addCone(0, -0.1, 0, 0.45, -0.42, 5, [0.86,0.88,0.92]);
+  MESH.shard = mb21.build();
+  // Flared hyperboloid tornado/blizzard vortex funnel shell (used with uTexMode=5!)
+  const mb22 = new MeshBuilder();
+  const vRows = 7, vSegs = 20;
+  for (let i = 0; i < vRows; i++) {
+    const t0 = i / vRows, t1 = (i + 1) / vRows;
+    const y0 = t0 * 8.2, y1 = t1 * 8.2;
+    const r0 = 0.65 + Math.pow(t0, 1.45) * 4.4;
+    const r1 = 0.65 + Math.pow(t1, 1.45) * 4.4;
+    for (let j = 0; j < vSegs; j++) {
+      const a0 = (j / vSegs) * Math.PI * 2, a1 = ((j + 1) / vSegs) * Math.PI * 2;
+      const p0 = [Math.cos(a0)*r0, y0, Math.sin(a0)*r0], p1 = [Math.cos(a1)*r0, y0, Math.sin(a1)*r0];
+      const p2 = [Math.cos(a1)*r1, y1, Math.sin(a1)*r1], p3 = [Math.cos(a0)*r1, y1, Math.sin(a0)*r1];
+      const n0 = [Math.cos(a0), -0.25, Math.sin(a0)], n1 = [Math.cos(a1), -0.25, Math.sin(a1)];
+      mb22.pushTri(p0, p1, p2, n0, n1, n1, [1,1,1]);
+      mb22.pushTri(p0, p2, p3, n0, n1, n0, [1,1,1]);
+    }
+  }
+  MESH.vortexFunnel = mb22.build();
+  // Tapered swallowtail royal cloth banner pennant (pivot at top bar y=0!)
+  const mb23 = new MeshBuilder();
+  mb23.pushQuad([-0.42, 0, 0], [0.42, 0, 0], [0.36, -1.75, 0], [-0.36, -1.75, 0], [0, 0, 1], [1,1,1]);
+  mb23.pushTri([-0.36, -1.75, 0], [0, -1.35, 0], [-0.30, -2.35, 0], [0, 0, 1], [0, 0, 1], [0, 0, 1], [0.92,0.92,0.95]);
+  mb23.pushTri([0, -1.35, 0], [0.36, -1.75, 0], [0.30, -2.35, 0], [0, 0, 1], [0, 0, 1], [0, 0, 1], [0.92,0.92,0.95]);
+  mb23.pushQuad([0.42, 0, 0], [-0.42, 0, 0], [-0.36, -1.75, 0], [0.36, -1.75, 0], [0, 0, -1], [0.86,0.86,0.9]);
+  mb23.pushTri([0, -1.35, 0], [-0.36, -1.75, 0], [-0.30, -2.35, 0], [0, 0, -1], [0, 0, -1], [0, 0, -1], [0.84,0.84,0.88]);
+  mb23.pushTri([0.36, -1.75, 0], [0, -1.35, 0], [0.30, -2.35, 0], [0, 0, -1], [0, 0, -1], [0, 0, -1], [0.84,0.84,0.88]);
+  MESH.banner = mb23.build();
+  // Curved sculpted wooden rowboat hull with tapered bow & stern
+  const mb24 = new MeshBuilder();
+  const hSeg = 10;
+  for (let i = 0; i < hSeg; i++) {
+    const t0 = i / hSeg * 2 - 1, t1 = (i + 1) / hSeg * 2 - 1;
+    const z0 = t0 * 1.95, z1 = t1 * 1.95;
+    const w0 = Math.max(0.06, Math.cos(t0 * 1.48) * 0.88), w1 = Math.max(0.06, Math.cos(t1 * 1.48) * 0.88);
+    const bot0 = 0.08 + t0 * t0 * 0.24, bot1 = 0.08 + t1 * t1 * 0.24;
+    const top0 = 0.48 + t0 * t0 * 0.22, top1 = 0.48 + t1 * t1 * 0.22;
+    for (const sgn of [-1, 1]) {
+      const a = [sgn*w0*0.65, bot0, z0], b = [sgn*w1*0.65, bot1, z1];
+      const c = [sgn*w1, top1, z1], d = [sgn*w0, top0, z0];
+      mb24.pushQuad(a, b, c, d, [sgn*0.9, 0.2, 0], [1,1,1]);
+      mb24.pushQuad(d, c, b, a, [-sgn*0.9, 0.2, 0], [0.68,0.62,0.58]);
+    }
+    mb24.pushQuad([-w0*0.65, bot0, z0], [w0*0.65, bot0, z0], [w1*0.65, bot1, z1], [-w1*0.65, bot1, z1], [0, -1, 0], [0.75,0.7,0.65]);
+    mb24.pushQuad([w0*0.65, bot0, z0], [-w0*0.65, bot0, z0], [-w1*0.65, bot1, z1], [w1*0.65, bot1, z1], [0, 1, 0], [0.65,0.58,0.52]);
+  }
+  MESH.boatHull = mb24.build();
+  // Soft flared volumetric sunbeam god-ray cone
+  const mb25 = new MeshBuilder();
+  mb25.addCylinder(0, 0, 0, 3.8, 1.15, 24.0, 12, [1, 0.96, 0.80], false);
+  MESH.sunShaft = mb25.build();
 })();
 
 // Sky cube / sphere buffer
@@ -3652,56 +3765,114 @@ function addWillowTree(x, z, scale) {
   addCollider(x, z, 0.62 * scale);
 }
 
-function addBoulder(x, z, scale, col = [0.54, 0.53, 0.50]) {
-  const y = getTerrainHeight(x, z) - 0.2 * scale;
-  staticBuilder.addOcta(x, y + 0.6*scale, z, 1.35*scale, 0.95*scale, 1.15*scale, col);
-  staticBuilder.addOcta(x + 0.75*scale, y + 0.32*scale, z - 0.55*scale, 0.62*scale, 0.45*scale, 0.56*scale, [col[0]*0.9, col[1]*0.92, col[2]*0.9]);
-  addCollider(x, z, 1.1 * scale, y + 1.1 * scale);
+function addBoulder(x, z, scale, col = [0.56, 0.55, 0.52]) {
+  const y = getTerrainHeight(x, z) - 0.16 * scale;
+  staticBuilder.addSphere(x, y + 0.52*scale, z, 1.32*scale, 0.86*scale, 1.12*scale, 6, 9, col);
+  staticBuilder.addSphere(x + 0.72*scale, y + 0.34*scale, z - 0.48*scale, 0.72*scale, 0.52*scale, 0.65*scale, 5, 8, [col[0]*0.92, col[1]*0.94, col[2]*0.9]);
+  staticBuilder.addSphere(x - 0.62*scale, y + 0.25*scale, z + 0.54*scale, 0.54*scale, 0.38*scale, 0.48*scale, 4, 7, [col[0]*0.86, col[1]*0.89, col[2]*0.85]);
+  addCollider(x, z, 1.1 * scale, y + 1.0 * scale);
 }
 
-function addArch(x, z, rotY, col = [0.84, 0.80, 0.72]) {
+function addSakuraTree(x, z, scale) {
+  const y = getTerrainHeight(x, z) - 0.18;
+  const col = { x, z, r: 0.62 * scale, topY: 999 };
+  COLLIDERS.push(col);
+  TREES.push({
+    kind: 'sakura', x, y, z, scale, snow: false,
+    hp: 75, maxHp: 75, hitFlash: 0,
+    swayX: 0, swayZ: 0, swayVx: 0, swayVz: 0,
+    burnTimer: 0, freezeTimer: 0,
+    falling: false, fallAngle: 0, fallVel: 0, fallDirX: 1, fallDirZ: 0,
+    dead: false, respawnTimer: 0, regrowScale: 1.0, col,
+    phase: rand() * 6.28,
+  });
+}
+
+function addMushroomCluster(x, z, glowCol = [0.46, 0.88, 1.0]) {
+  const y = getTerrainHeight(x, z) - 0.04;
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2.1 + rand() * 0.6;
+    const d = i === 0 ? 0 : 0.38 + rand() * 0.25;
+    const sc = i === 0 ? 1.0 : 0.55 + rand() * 0.28;
+    const mx = x + Math.cos(a) * d, mz = z + Math.sin(a) * d;
+    staticBuilder.addCylinder(mx, y, mz, 0.08 * sc, 0.055 * sc, 0.34 * sc, 6, [0.92, 0.88, 0.78]);
+    emissiveBuilder.addSphere(mx, y + 0.34 * sc, mz, 0.24 * sc, 0.14 * sc, 0.24 * sc, 4, 7, glowCol);
+  }
+}
+
+function addCampfire(x, z) {
+  const y = getTerrainHeight(x, z) - 0.04;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    staticBuilder.addSphere(x + Math.cos(a)*0.82, y + 0.12, z + Math.sin(a)*0.82, 0.22, 0.14, 0.20, 4, 6, [0.48, 0.46, 0.43]);
+  }
+  for (let i = 0; i < 3; i++) {
+    const a = i * Math.PI / 3;
+    staticBuilder.addBox(x, y + 0.16, z, 1.15, 0.16, 0.18, [0.34, 0.20, 0.12], a);
+  }
+  emissiveBuilder.addSphere(x, y + 0.26, z, 0.34, 0.22, 0.34, 4, 7, [1.0, 0.45, 0.10]);
+  CAMPFIRES.push({ x, y: y + 0.35, z });
+  addCollider(x, z, 0.72, y + 0.8);
+}
+
+function addArch(x, z, rotY, col = [0.85, 0.81, 0.73]) {
   const y = getTerrainHeight(x, z) - 0.2;
-  const dx = Math.cos(rotY) * 2.9, dz = -Math.sin(rotY) * 2.9;
-  const trim = [0.93, 0.88, 0.77];
-  const bronze = [0.54, 0.42, 0.26];
-  // Stepped stone plinth bases
-  staticBuilder.addBox(x - dx, y + 0.32, z - dz, 1.75, 0.65, 1.75, [0.68, 0.64, 0.56], rotY);
-  staticBuilder.addBox(x + dx, y + 0.32, z + dz, 1.75, 0.65, 1.75, [0.68, 0.64, 0.56], rotY);
-  // Main carved pillars
-  staticBuilder.addBox(x - dx, y + 2.85, z - dz, 1.12, 4.9, 1.12, col, rotY);
-  staticBuilder.addBox(x + dx, y + 2.85, z + dz, 1.12, 4.9, 1.12, col, rotY);
-  // Column capitals
-  staticBuilder.addBox(x - dx, y + 5.15, z - dz, 1.56, 0.38, 1.56, trim, rotY);
-  staticBuilder.addBox(x + dx, y + 5.15, z + dz, 1.56, 0.38, 1.56, trim, rotY);
-  // Crossbeam lintel + cornice + central keystone crest
-  staticBuilder.addBox(x, y + 5.75, z, 7.6, 1.12, 1.38, col, rotY);
-  staticBuilder.addBox(x, y + 6.42, z, 6.2, 0.48, 1.62, trim, rotY);
-  staticBuilder.addBox(x, y + 6.22, z, 1.35, 1.42, 1.72, [0.96, 0.90, 0.74], rotY);
-  emissiveBuilder.addOcta(x, y + 6.22, z, 0.24, 0.36, 0.92, [0.58, 0.88, 1.0]);
-  // Hanging crystal lantern suspended beneath crossbeam
-  staticBuilder.addCylinder(x, y + 4.35, z, 0.045, 0.045, 0.92, 5, bronze);
-  staticBuilder.addBox(x, y + 4.32, z, 0.44, 0.1, 0.44, bronze, rotY);
-  emissiveBuilder.addOcta(x, y + 3.98, z, 0.24, 0.34, 0.24, [1.0, 0.86, 0.44]);
-  staticBuilder.addBox(x, y + 3.66, z, 0.38, 0.08, 0.38, bronze, rotY);
-  addCollider(x - dx, z - dz, 0.85);
-  addCollider(x + dx, z + dz, 0.85);
+  const cx = Math.cos(rotY), sz = -Math.sin(rotY);
+  const dx = cx * 3.05, dz = sz * 3.05;
+  const trim = [0.94, 0.89, 0.78];
+  const darkS = [0.68, 0.64, 0.56];
+  // Sculpted cylindrical fluted columns on octagonal stone bases!
+  for (const sgn of [-1, 1]) {
+    const px = x + dx * sgn, pz = z + dz * sgn;
+    staticBuilder.addCylinder(px, y, pz, 1.05, 0.90, 0.56, 8, darkS);
+    staticBuilder.addCylinder(px, y + 0.52, pz, 0.72, 0.60, 3.65, 10, col);
+    staticBuilder.addCylinder(px, y + 4.10, pz, 0.76, 0.88, 0.34, 10, trim);
+    // Side vertical torch banner pole + live fluttering royal cloth banner!
+    const bx = x + dx * sgn * 1.12, bz = z + dz * sgn * 1.12;
+    staticBuilder.addCylinder(bx, y + 4.35, bz, 0.06, 0.05, 0.6, 5, [0.44, 0.34, 0.20]);
+    BANNERS.push({
+      x: bx, y: y + 4.35, z: bz, yaw: rotY,
+      col: sgn < 0 ? [0.16, 0.42, 0.76] : [0.76, 0.24, 0.26],
+      swingX: 0, swingZ: 0, vx: 0, vz: 0, phase: rand() * 6.28,
+    });
+  }
+  // Real Curved Semicircular Stone Voussoir Arch (17 smoothly overlapping carved stones + keystone!)
+  const archR = 3.05, archCy = y + 4.15;
+  const segs = 17;
+  for (let i = 0; i < segs; i++) {
+    const a = (i / (segs - 1)) * Math.PI;
+    const isKey = i === 8;
+    const rr = archR;
+    const ox = Math.cos(a) * rr * cx, oz = Math.cos(a) * rr * sz;
+    const oy = Math.sin(a) * rr * 0.78;
+    const sCol = isKey ? [0.97, 0.91, 0.72] : (i % 2 === 0 ? col : trim);
+    staticBuilder.addSphere(x + ox, archCy + oy, z + oz, isKey ? 0.72 : 0.62, isKey ? 0.76 : 0.56, isKey ? 0.74 : 0.62, 6, 8, sCol);
+  }
+  emissiveBuilder.addOcta(x, archCy + archR * 0.76, z, 0.28, 0.42, 0.62, [0.54, 0.88, 1.0]);
+  // Live swinging pendulum lantern hanging from center of archway!
+  SWING_LANTERNS.push({
+    x, y: archCy + archR * 0.76 - 0.55, z, len: 1.45,
+    ax: 0, az: 0, vx: 0, vz: 0, phase: rand() * 6.28, col: [1.0, 0.86, 0.42],
+  });
+  addCollider(x - dx, z - dz, 0.9);
+  addCollider(x + dx, z + dz, 0.9);
 }
 
 function addPillar(x, z, h, col = [0.78, 0.74, 0.64]) {
   const y = getTerrainHeight(x, z) - 0.2;
   staticBuilder.addCylinder(x, y, z, 1.02, 0.90, 0.42, 8, [0.68, 0.64, 0.56]);
   staticBuilder.addCylinder(x, y + 0.38, z, 0.80, 0.68, h - 0.38, 8, col);
-  staticBuilder.addBox(x, y + h, z, 1.82, 0.44, 1.82, [0.90, 0.85, 0.75]);
+  staticBuilder.addCylinder(x, y + h, z, 0.95, 1.05, 0.38, 8, [0.90, 0.85, 0.75]);
   addCollider(x, z, 0.86);
 }
 
 function addLantern(x, z, glowCol = [1.0, 0.84, 0.42]) {
   const y = getTerrainHeight(x, z) - 0.1;
-  staticBuilder.addCylinder(x, y, z, 0.32, 0.20, 0.35, 6, [0.46, 0.42, 0.36]);
-  staticBuilder.addCylinder(x, y + 0.32, z, 0.16, 0.12, 1.78, 6, [0.34, 0.32, 0.30]);
-  staticBuilder.addBox(x, y + 2.1, z, 0.48, 0.1, 0.48, [0.30, 0.28, 0.26]);
-  emissiveBuilder.addOcta(x, y + 2.40, z, 0.24, 0.31, 0.24, glowCol);
-  staticBuilder.addBox(x, y + 2.72, z, 0.64, 0.14, 0.64, [0.28, 0.26, 0.24]);
+  staticBuilder.addCylinder(x, y, z, 0.38, 0.26, 0.38, 8, [0.48, 0.44, 0.38]);
+  staticBuilder.addCylinder(x, y + 0.34, z, 0.16, 0.12, 1.72, 8, [0.38, 0.36, 0.33]);
+  staticBuilder.addCylinder(x, y + 2.02, z, 0.24, 0.38, 0.16, 8, [0.32, 0.30, 0.28]);
+  emissiveBuilder.addSphere(x, y + 2.38, z, 0.22, 0.28, 0.22, 5, 7, glowCol);
+  staticBuilder.addCone(x, y + 2.58, z, 0.56, 0.44, 8, [0.34, 0.32, 0.30]);
 }
 
 function addBrazier(x, z) {
@@ -3720,43 +3891,69 @@ function addMageCottage(x, z, rotY = -0.52) {
   const cy = Math.cos(rotY), sy = Math.sin(rotY);
   const loc = (lx, ly, lz) => [x + lx * cy + lz * sy, y + ly, z - lx * sy + lz * cy];
 
-  // Stone foundation & front porch step
+  // Stone foundation, porch step & curved stone flower planter beds
   staticBuilder.addBox(...loc(0, 0.45, 0), 6.8, 0.95, 5.8, [0.60, 0.58, 0.54], rotY);
   staticBuilder.addBox(...loc(0, 0.26, 3.4), 2.5, 0.48, 1.35, [0.68, 0.65, 0.58], rotY);
+  for (const fx of [-2.05, 2.05]) {
+    staticBuilder.addBox(...loc(fx, 1.58, 2.86), 1.45, 0.38, 0.52, [0.44, 0.28, 0.16], rotY);
+    foliageBuilder.addSphere(...loc(fx - 0.3, 1.9, 2.88), 0.34, 0.24, 0.28, 4, 6, [0.24, 0.62, 0.34]);
+    foliageBuilder.addSphere(...loc(fx + 0.3, 1.9, 2.88), 0.34, 0.24, 0.28, 4, 6, [0.28, 0.68, 0.36]);
+    emissiveBuilder.addSphere(...loc(fx, 2.04, 2.94), 0.14, 0.14, 0.14, 4, 5, [1.0, 0.58, 0.72]);
+  }
   // Warm cream plaster walls + dark oak corner timber beams
-  staticBuilder.addBox(...loc(0, 2.55, 0), 6.1, 3.4, 5.1, [0.91, 0.86, 0.75], rotY);
+  staticBuilder.addBox(...loc(0, 2.55, 0), 6.1, 3.4, 5.1, [0.92, 0.87, 0.77], rotY);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     staticBuilder.addBox(...loc(sx * 3.02, 2.55, sz * 2.52), 0.38, 3.6, 0.38, [0.34, 0.22, 0.14], rotY);
   }
-  staticBuilder.addBox(...loc(0, 4.28, 0), 6.45, 0.30, 5.45, [0.34, 0.22, 0.14], rotY);
-  // Solid cream attic gable fill so pitched roof sits completely flush with zero gap
-  staticBuilder.addBox(...loc(0, 4.78, 0), 6.02, 0.85, 4.15, [0.89, 0.83, 0.72], rotY);
-  staticBuilder.addBox(...loc(0, 5.38, 0), 5.95, 0.55, 2.35, [0.89, 0.83, 0.72], rotY);
-  // Pitched terracotta tiled roof (left & right slopes flush on eaves!)
-  staticBuilder.addBox(...loc(0, 4.62, -1.62), 7.15, 0.42, 3.65, [0.74, 0.30, 0.22], rotY);
-  staticBuilder.addBox(...loc(0, 4.62, 1.62), 7.15, 0.42, 3.65, [0.78, 0.34, 0.24], rotY);
-  // Central ridge beam & tiered roof cap
-  staticBuilder.addBox(...loc(0, 5.14, 0), 7.25, 0.86, 3.1, [0.68, 0.26, 0.19], rotY);
-  staticBuilder.addBox(...loc(0, 5.72, 0), 7.35, 0.56, 1.65, [0.62, 0.23, 0.17], rotY);
-  staticBuilder.addBox(...loc(0, 6.14, 0), 7.48, 0.28, 0.52, [0.46, 0.22, 0.16], rotY);
-  // Stone Chimney on side-back
-  staticBuilder.addBox(...loc(-2.35, 4.55, -1.45), 1.15, 5.3, 1.15, [0.56, 0.53, 0.48], rotY);
-  staticBuilder.addBox(...loc(-2.35, 7.28, -1.45), 1.42, 0.34, 1.42, [0.48, 0.45, 0.40], rotY);
-  const cp = loc(-2.35, 7.85, -1.45);
+  staticBuilder.addBox(...loc(0, 4.28, 0), 6.55, 0.28, 5.45, [0.34, 0.22, 0.14], rotY);
+
+  // Real Diagonal Pitched Triangular Gable Walls + Angled Terracotta Roof Slopes!
+  const rx = 3.72, ez = 3.05, ey = 4.18, ryTop = 6.55;
+  const gA = loc(-3.04, 4.25, -2.55), gB = loc(-3.04, 4.25, 2.55), gC = loc(-3.04, ryTop - 0.12, 0);
+  const gD = loc( 3.04, 4.25, -2.55), gE = loc( 3.04, 4.25, 2.55), gF = loc( 3.04, ryTop - 0.12, 0);
+  staticBuilder.pushTri(gA, gC, gB, [-cy, 0, sy], [-cy, 0, sy], [-cy, 0, sy], [0.90, 0.84, 0.74]);
+  staticBuilder.pushTri(gD, gE, gF, [ cy, 0, -sy], [ cy, 0, -sy], [ cy, 0, -sy], [0.90, 0.84, 0.74]);
+  // Two smooth angled terracotta roof slopes meeting flush at the ridge beam!
+  const rBack = [loc(-rx, ryTop, 0), loc(rx, ryTop, 0), loc(rx, ey, -ez), loc(-rx, ey, -ez)];
+  const rFrnt = [loc(-rx, ey, ez), loc(rx, ey, ez), loc(rx, ryTop, 0), loc(-rx, ryTop, 0)];
+  staticBuilder.pushQuad(rBack[0], rBack[1], rBack[2], rBack[3], [0, 0.76, -0.65], [0.72, 0.28, 0.20]);
+  staticBuilder.pushQuad(rBack[3], rBack[2], rBack[1], rBack[0], [0, -0.76, 0.65], [0.40, 0.22, 0.16]);
+  staticBuilder.pushQuad(rFrnt[0], rFrnt[1], rFrnt[2], rFrnt[3], [0, 0.76, 0.65], [0.80, 0.34, 0.23]);
+  staticBuilder.pushQuad(rFrnt[3], rFrnt[2], rFrnt[1], rFrnt[0], [0, -0.76, -0.65], [0.40, 0.22, 0.16]);
+  // Sculpted dark oak rounded ridge beam along the peak!
+  staticBuilder.addBox(...loc(0, ryTop + 0.06, 0), rx * 2.04, 0.28, 0.38, [0.42, 0.22, 0.14], rotY);
+  // Stone Chimney on side-back + chimney pot
+  staticBuilder.addBox(...loc(-2.35, 4.65, -1.45), 1.15, 5.4, 1.15, [0.56, 0.53, 0.48], rotY);
+  staticBuilder.addCylinder(...loc(-2.35, 7.35, -1.45), 0.44, 0.36, 0.52, 8, [0.46, 0.42, 0.38]);
+  const cp = loc(-2.35, 7.95, -1.45);
   CHIMNEY_POS = { x: cp[0], y: cp[1], z: cp[2] };
-  // Front wooden door + frame + warm porch lantern
-  staticBuilder.addBox(...loc(0, 2.02, 2.58), 1.38, 2.38, 0.16, [0.34, 0.20, 0.12], rotY);
-  staticBuilder.addBox(...loc(0, 1.95, 2.66), 1.06, 2.15, 0.12, [0.46, 0.29, 0.16], rotY);
-  emissiveBuilder.addSphere(...loc(0.36, 1.92, 2.74), 0.08, 0.08, 0.08, 4, 5, [0.96, 0.78, 0.32]);
-  emissiveBuilder.addOcta(...loc(1.05, 3.05, 2.95), 0.18, 0.26, 0.18, [1.0, 0.80, 0.38]);
-  // Warm amber glowing cottage windows (front left/right + side)
+  // Arched front doorway + warm oak door + swaying porch lantern!
+  staticBuilder.addBox(...loc(0, 1.98, 2.58), 1.46, 2.38, 0.16, [0.34, 0.20, 0.12], rotY);
+  staticBuilder.addBox(...loc(0, 1.92, 2.66), 1.12, 2.15, 0.12, [0.46, 0.29, 0.16], rotY);
+  staticBuilder.addSphere(...loc(0, 3.05, 2.62), 0.72, 0.42, 0.16, 4, 7, [0.34, 0.20, 0.12]);
+  emissiveBuilder.addSphere(...loc(0.36, 1.90, 2.74), 0.08, 0.08, 0.08, 4, 5, [0.96, 0.78, 0.32]);
+  const pl = loc(1.18, 3.45, 3.05);
+  SWING_LANTERNS.push({ x: pl[0], y: pl[1], z: pl[2], len: 0.72, ax: 0, az: 0, vx: 0, vz: 0, phase: 1.2, col: [1.0, 0.80, 0.36] });
+  // Warm amber glowing cottage windows (front left/right + side + attic circular window!)
   for (const wx of [-1.85, 1.85]) {
     staticBuilder.addBox(...loc(wx, 2.48, 2.58), 1.18, 1.18, 0.14, [0.32, 0.21, 0.13], rotY);
     emissiveBuilder.addBox(...loc(wx, 2.48, 2.64), 0.92, 0.92, 0.08, [1.0, 0.78, 0.38], rotY);
   }
+  emissiveBuilder.addSphere(...loc(3.08, 5.15, 0), 0.10, 0.48, 0.48, 5, 7, [1.0, 0.82, 0.40]);
   for (const sx of [-1, 1]) {
     staticBuilder.addBox(...loc(sx * 3.08, 2.48, 0.4), 0.14, 1.18, 1.18, [0.32, 0.21, 0.13], rotY);
     emissiveBuilder.addBox(...loc(sx * 3.14, 2.48, 0.4), 0.08, 0.92, 0.92, [1.0, 0.76, 0.36], rotY);
+  }
+  // Curved wooden picket fence & garden posts around cottage side!
+  for (let fi = 0; fi < 5; fi++) {
+    const fx = -5.2 + fi * 1.15, fz = 4.6;
+    const fp = loc(fx, 0.45, fz);
+    staticBuilder.addCylinder(fp[0], getTerrainHeight(fp[0], fp[2]) - 0.1, fp[2], 0.11, 0.09, 1.25, 6, [0.40, 0.27, 0.16]);
+    if (fi < 4) {
+      const rp = loc(fx + 0.58, 0.65, fz);
+      staticBuilder.addBox(rp[0], getTerrainHeight(rp[0], rp[2]) + 0.72, rp[2], 1.22, 0.11, 0.09, [0.48, 0.33, 0.20], rotY);
+      staticBuilder.addBox(rp[0], getTerrainHeight(rp[0], rp[2]) + 0.36, rp[2], 1.22, 0.11, 0.09, [0.46, 0.31, 0.18], rotY);
+    }
   }
   addCollider(x, z, 3.85, y + 7.2);
 }
@@ -3786,7 +3983,7 @@ function addMageCottage(x, z, rotY = -0.52) {
 
   // Arcane Lectern Stand holding an open glowing Grimoire beside the altar
   {
-    const lx = 3.25, lz = 1.95, ly = getTerrainHeight(lx, lz);
+    const lx = 6.4, lz = 2.2, ly = getTerrainHeight(lx, lz);
     staticBuilder.addCylinder(lx, ly, lz, 0.42, 0.34, 0.24, 6, [0.42, 0.30, 0.18]);
     staticBuilder.addCylinder(lx, ly + 0.22, lz, 0.14, 0.12, 1.05, 6, [0.36, 0.24, 0.14]);
     staticBuilder.addBox(lx, ly + 1.32, lz, 1.05, 0.12, 0.72, [0.40, 0.26, 0.15], -0.5);
@@ -3797,7 +3994,7 @@ function addMageCottage(x, z, rotY = -0.52) {
 
   // Cozy Wooden Sanctuary Bench overlooking the plaza
   {
-    const bx = -3.8, bz = 2.8, by = getTerrainHeight(bx, bz);
+    const bx = -6.8, bz = 2.0, by = getTerrainHeight(bx, bz);
     staticBuilder.addBox(bx, by + 0.48, bz, 2.25, 0.16, 0.68, [0.46, 0.30, 0.17], 0.55);
     staticBuilder.addBox(bx - 0.18, by + 0.96, bz - 0.22, 2.25, 0.55, 0.14, [0.42, 0.27, 0.15], 0.55);
     staticBuilder.addBox(bx - 0.72, by + 0.22, bz + 0.48, 0.22, 0.46, 0.58, [0.32, 0.28, 0.26], 0.55);
@@ -3817,9 +4014,44 @@ function addMageCottage(x, z, rotY = -0.52) {
 
   // Signature interactive destructible trees framing Sunmeadow Sanctuary!
   addPineTree(-14.8, -5.5, 1.05, false);
-  addWillowTree(14.8, 3.2, 0.96);
+  addSakuraTree(-9.6, -12.8, 1.08);
+  addSakuraTree(11.2, -16.8, 0.98);
+  addSakuraTree(14.8, 3.2, 1.02);
   addPineTree(-12.6, 12.8, 0.94, false);
   addWillowTree(12.8, 12.6, 0.92);
+
+  // Cozy crackling campfires & glowing forest mushroom clusters!
+  addCampfire(11.2, -8.8);
+  addCampfire(-8.4, 11.4);
+  for (const [mx, mz, col] of [
+    [-10.2, -4.5, [0.46, 0.90, 1.0]], [10.4, 5.4, [1.0, 0.62, 0.84]],
+    [-7.8, -11.2, [0.98, 0.72, 0.92]], [13.5, -9.8, [0.52, 0.94, 0.86]],
+    [6.8, 10.6, [0.48, 0.88, 1.0]], [-11.5, 9.2, [1.0, 0.78, 0.42]],
+  ]) addMushroomCluster(mx, mz, col);
+
+  // Volumetric tilted golden sunbeam god-ray shafts over Sanctuary & shrines!
+  SUN_SHAFTS.push(
+    { x: 0, y: getTerrainHeight(0, 0) - 0.5, z: -1.0, s: 1.15, tiltX: -0.34, tiltZ: 0.22 },
+    { x: 14.5, y: getTerrainHeight(14.5, -12.5) - 0.5, z: -12.5, s: 0.92, tiltX: -0.34, tiltZ: 0.22 },
+    { x: -12.0, y: getTerrainHeight(-12.0, 8.0) - 0.5, z: 8.0, s: 0.88, tiltX: -0.34, tiltZ: 0.22 },
+    { x: -4.0, y: WATER_LEVEL - 0.2, z: 24.0, s: 1.25, tiltX: -0.34, tiltZ: 0.22 }
+  );
+
+  // 85 Physics-driven Ambient Sakura Petals, Meadow Leaves & Golden Pollen!
+  for (let i = 0; i < 85; i++) {
+    const a = rand() * Math.PI * 2, d = rand() * 34;
+    const px = Math.cos(a) * d, pz = Math.sin(a) * d;
+    const isPetal = i < 42, isPollen = i >= 62;
+    PETALS.push({
+      x: px, y: getTerrainHeight(px, pz) + 0.8 + rand() * 9.5, z: pz,
+      vx: 0, vy: -0.35 - rand() * 0.45, vz: 0,
+      rot: rand() * 6.28, vrot: (rand() - 0.5) * 4.5,
+      size: isPollen ? 0.14 : (0.20 + rand() * 0.16),
+      col: isPetal ? [0.99, 0.68 + rand()*0.18, 0.82] : isPollen ? [1.0, 0.92, 0.54] : [0.42, 0.84, 0.44],
+      phase: rand() * 6.28,
+      kind: isPollen ? 'pollen' : 'leaf',
+    });
+  }
 
   // Wooden Dock / Pier reaching out into Azure Basin Lake
   {
@@ -4323,9 +4555,10 @@ let fpsSmooth = 60, fpsCheckTimer = 0;
 
 function spawnRigidBody(kind, x, z) {
   const defs = {
-    boulder: { rad: 0.95, mass: 3.4, hp: 160, col: [0.52, 0.50, 0.46], mesh: 'box', bounce: 0.32, destructible: true },
-    crate:   { rad: 0.72, mass: 1.2, hp: 50,  col: [0.68, 0.48, 0.28], mesh: 'box', bounce: 0.38, destructible: true },
-    urn:     { rad: 0.58, mass: 0.9, hp: 32,  col: [0.80, 0.62, 0.44], mesh: 'torso', bounce: 0.42, destructible: true },
+    boulder: { rad: 0.96, mass: 3.4, hp: 160, col: [0.55, 0.54, 0.50], mesh: 'boulder', bounce: 0.34, destructible: true },
+    crate:   { rad: 0.72, mass: 1.2, hp: 50,  col: [0.80, 0.62, 0.42], mesh: 'roundCrate', bounce: 0.38, destructible: true },
+    barrel:  { rad: 0.68, mass: 1.4, hp: 34,  col: [0.76, 0.28, 0.22], mesh: 'barrel', bounce: 0.36, destructible: true, glow: 0.22 },
+    urn:     { rad: 0.58, mass: 0.9, hp: 32,  col: [0.82, 0.64, 0.46], mesh: 'torso', bounce: 0.42, destructible: true },
     geode:   { rad: 0.78, mass: 2.0, hp: 65,  col: [0.38, 0.82, 0.96], mesh: 'crystal', bounce: 0.45, destructible: true, glow: 0.78 },
   };
   const d = defs[kind] || defs.crate;
@@ -4337,44 +4570,68 @@ function spawnRigidBody(kind, x, z) {
     rad: d.rad, mass: d.mass, hp: d.hp, maxHp: d.hp,
     col: d.col, mesh: d.mesh, bounce: d.bounce, glow: d.glow || 0,
     destructible: d.destructible, dead: false, respawnTimer: 0, homeX: x, homeZ: z,
-    hitFlash: 0, burning: 0,
+    hitFlash: 0, burning: 0, fuse: 0,
   });
 }
 
 function shatterBody(b, hitVx = 0, hitVy = 4, hitVz = 0) {
-  b.dead = true; b.respawnTimer = 35;
+  if (b.dead) return;
+  b.dead = true; b.respawnTimer = 35; b.fuse = 0;
   audio.playCrack(b.x, b.y, b.z);
   spawnGPUBurst(b.x, b.y, b.z, b.glow ? [0.45, 0.94, 1.0] : b.col, 24, 9.5, 42, 0.65, 9, 3.0);
-  // Spawn tumbling 3D debris fragments!
-  const fragCount = qualityLevel === 'low' ? 4 : 7;
+  // Spawn tumbling sculpted 3D shard debris fragments!
+  const fragCount = qualityLevel === 'low' ? 4 : 8;
   for (let i = 0; i < fragCount; i++) {
-    if (debris.length > 75) debris.shift();
+    if (debris.length > 90) debris.shift();
     debris.push({
       x: b.x + (rand()-0.5)*0.7, y: b.y + rand()*0.5, z: b.z + (rand()-0.5)*0.7,
-      vx: hitVx * 0.45 + (rand()-0.5)*11,
-      vy: Math.max(3.5, hitVy * 0.5) + rand()*7,
-      vz: hitVz * 0.45 + (rand()-0.5)*11,
+      vx: hitVx * 0.45 + (rand()-0.5)*12,
+      vy: Math.max(3.5, hitVy * 0.5) + rand()*8,
+      vz: hitVz * 0.45 + (rand()-0.5)*12,
       rx: rand()*6, ry: rand()*6, rz: rand()*6,
       vrx: (rand()-0.5)*14, vry: (rand()-0.5)*14, vrz: (rand()-0.5)*14,
       sx: 0.24 + rand()*0.26, sy: 0.20 + rand()*0.28, sz: 0.22 + rand()*0.26,
-      col: b.col, glow: b.glow || 0, life: 3.4 + rand()*1.6, maxLife: 5.0,
+      col: b.col, glow: b.kind === 'barrel' ? 0.65 : (b.glow || 0), life: 3.4 + rand()*1.6, maxLife: 5.0,
     });
   }
   if (b.kind === 'geode') {
     orbDrops.push({ x: b.x, y: b.y + 0.5, z: b.z, vy: 5, xp: 20, mp: 22, hp: 12, life: 22 });
     spawnShockwave(b.x, b.y, b.z, [0.4, 0.92, 1.0], 6.5, 0.36);
+  } else if (b.kind === 'barrel') {
+    // Chain-Reaction Arcane Barrel Detonation!
+    const bx = b.x, by = b.y, bz = b.z;
+    spawnFloat(bx, by + 2.2, bz, 'BOOM!', '#ff7b3b', 18);
+    spawnShockwave(bx, by + 0.15, bz, [1.0, 0.46, 0.14], 9.2, 0.52);
+    spawnDome(bx, getTerrainHeight(bx, bz), bz, [1.0, 0.42, 0.10], 8.6, 0.58);
+    deformGroundCrater(bx, bz, 4.4, 0.62, 'ember', [1.0, 0.44, 0.12]);
+    spawnGPUBurst(bx, by + 0.6, bz, [1.0, 0.52, 0.12], 52, 15, 58, 0.85, 6, 4);
+    triggerDistortion(bx, by + 0.5, bz, 1.15);
+    triggerHitStop(0.04, 0.45, 0.65);
+    audio.playExplosion(bx, by, bz, 1.1);
+    applyRadialImpulse(bx, by, bz, 9.2, 34, 48, 'ember', 9.5);
+    for (const o of rigidBodies) {
+      if (o.dead || o === b) continue;
+      if (o.kind === 'barrel' && o.fuse <= 0 && Math.hypot(o.x - bx, o.z - bz) < 9.5) {
+        o.fuse = 0.28 + rand() * 0.2;
+      }
+    }
+    for (const e of enemies) {
+      if (!e.dead && Math.hypot(e.x - bx, e.z - bz) < 8.5) {
+        applyDamage(e, 65, byId(ELEMENTS, 'ember'), { id: 'repel' }, { id: 'balanced' }, { x: bx, z: bz }, false);
+      }
+    }
   }
 }
 
-// Scatter 24 Interactive Rigid Body Physics Props around Sanctuary & Biomes!
+// Scatter 30 Interactive Rigid Body Physics Props (including Explosive Arcane Barrel Clusters!)
 (() => {
   const props = [
-    ['crate', 10.5, -2.5], ['crate', 11.4, -1.2], ['urn', 9.2, -4.0], ['geode', 12.6, 5.2],
-    ['boulder', -12.5, 6.2], ['crate', -10.8, -3.2], ['urn', -9.2, -4.6], ['geode', -13.2, -2.0],
-    ['boulder', 16.5, 11.0], ['boulder', -16.0, 12.5], ['urn', 6.5, 13.8], ['crate', -5.8, 13.5],
-    ['geode', 1.8, 22.0], ['boulder', 12.0, 26.0], ['crate', 22.0, -10.0], ['geode', 52.0, -6.0],
-    ['boulder', 58.0, -2.0], ['geode', -4.0, -52.0], ['crate', -44.0, -34.0], ['urn', -48.0, 38.0],
-    ['boulder', -18.0, -20.0], ['boulder', 18.0, -14.0], ['crate', 14.5, -18.0], ['geode', 24.0, 4.0],
+    ['crate', 10.5, -2.5], ['crate', 11.4, -1.2], ['barrel', 10.8, -4.2], ['urn', 9.2, -4.0], ['geode', 12.6, 5.2],
+    ['boulder', -12.5, 6.2], ['crate', -10.8, -3.2], ['barrel', -11.8, -1.8], ['urn', -9.2, -4.6], ['geode', -13.2, -2.0],
+    ['boulder', 16.5, 11.0], ['barrel', 14.8, 10.4], ['boulder', -16.0, 12.5], ['urn', 6.5, 13.8], ['crate', -5.8, 13.5],
+    ['geode', 1.8, 22.0], ['boulder', 12.0, 26.0], ['crate', 22.0, -10.0], ['barrel', 20.6, -11.2], ['geode', 52.0, -6.0],
+    ['boulder', 58.0, -2.0], ['geode', -4.0, -52.0], ['crate', -44.0, -34.0], ['barrel', -45.2, -33.0], ['urn', -48.0, 38.0],
+    ['boulder', -18.0, -20.0], ['boulder', 18.0, -14.0], ['barrel', -14.2, 8.2], ['crate', 14.5, -18.0], ['geode', 24.0, 4.0],
   ];
   props.forEach(([k, x, z]) => spawnRigidBody(k, x, z));
 })();
@@ -4763,6 +5020,31 @@ function applyRadialImpulse(x, y, z, radius, impulse, dmg = 0, elId = 'wind', li
     if (d < radius) {
       const f = (1 - d / radius) * impulse * 0.7;
       fr.vx += (dx/(d||1)) * f; fr.vz += (dz/(d||1)) * f; fr.vy += 4 + f * 0.35;
+    }
+  }
+  // Shockwave whips swinging arch lanterns, cloth banners & swirling blossom petals!
+  for (const sl of SWING_LANTERNS) {
+    const dx = sl.x - x, dz = sl.z - z;
+    const d = Math.hypot(dx, dz);
+    if (d < radius + 4.5) {
+      const f = (1 - d / (radius + 4.5)) * clamp(impulse * 0.14, 0.8, 5.2);
+      sl.vx += (dx / (d || 1)) * f; sl.vz += (dz / (d || 1)) * f;
+    }
+  }
+  for (const bn of BANNERS) {
+    const dx = bn.x - x, dz = bn.z - z;
+    const d = Math.hypot(dx, dz);
+    if (d < radius + 5.0) {
+      const f = (1 - d / (radius + 5.0)) * clamp(impulse * 0.16, 1.0, 6.0);
+      bn.vx += (dx / (d || 1)) * f; bn.vz += (dz / (d || 1)) * f;
+    }
+  }
+  for (const pt of PETALS) {
+    const dx = pt.x - x, dz = pt.z - z;
+    const d = Math.hypot(dx, dz);
+    if (d < radius + 3.0) {
+      const f = (1 - d / (radius + 3.0)) * clamp(impulse * 0.45, 2.5, 16.0);
+      pt.vx += (dx / (d || 1)) * f; pt.vz += (dz / (d || 1)) * f; pt.vy += 3.5 + f * 0.3;
     }
   }
   // Lake fluid ripple if blast hits near Azure Basin!
@@ -5772,6 +6054,13 @@ function update(dt) {
     if (b.burning > 0) {
       b.burning -= dt;
       if (Math.random() < 0.25) spawnGPUBurst(b.x, b.y + b.rad, b.z, [1.0, 0.45, 0.14], 1, 2, 34, 0.35, -3, 2);
+      if (b.kind === 'barrel' && b.fuse <= 0) b.fuse = 0.42;
+    }
+    if (b.fuse > 0) {
+      b.fuse -= dt;
+      b.hitFlash = Math.abs(Math.sin(simTime * 28)) * 0.72;
+      if (Math.random() < 0.65) spawnGPUBurst(b.x, b.y + b.rad + 0.1, b.z, [1.0, 0.86, 0.28], 2, 4.5, 28, 0.28, -2, 3);
+      if (b.fuse <= 0) { shatterBody(b, b.vx, b.vy + 4, b.vz); continue; }
     }
     b.vy -= 22.0 * dt;
     b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
@@ -5853,9 +6142,33 @@ function update(dt) {
         }
       }
     }
+    // Kinetic Rigid Body ↔ Destructible Tree collisions!
+    if (spd > 4.2 && !b.dead) {
+      for (const tr of TREES) {
+        if (tr.dead || tr.falling) continue;
+        const tdx = b.x - tr.x, tdz = b.z - tr.z;
+        const td = Math.hypot(tdx, tdz);
+        const minT = b.rad + tr.col.r + 0.25;
+        if (td < minT && td > 0.001 && b.y < tr.y + 4.8 * tr.scale) {
+          const nx = tdx / td, nz = tdz / td;
+          b.x = tr.x + nx * minT; b.z = tr.z + nz * minT;
+          b.vx = (b.vx - 1.55 * (b.vx * nx + b.vz * nz) * nx) * 0.65;
+          b.vz = (b.vz - 1.55 * (b.vx * nx + b.vz * nz) * nz) * 0.65;
+          tr.swayVx -= nx * clamp(spd * 0.42, 1.0, 5.2);
+          tr.swayVz -= nz * clamp(spd * 0.42, 1.0, 5.2);
+          tr.hitFlash = 0.7;
+          tr.hp -= spd * b.mass * 1.1;
+          const lc = tr.kind === 'sakura' ? [1.0, 0.72, 0.86] : (tr.snow ? [0.9, 0.96, 1.0] : [0.28, 0.68, 0.32]);
+          spawnGPUBurst(tr.x, tr.y + 3.0 * tr.scale, tr.z, lc, 10, 5.5, 34, 0.85, 3, 2.5);
+          if (b.kind === 'barrel') b.fuse = Math.min(b.fuse || 0.25, 0.22);
+          if (tr.hp <= 0) fellTree(tr, -nx, -nz);
+          break;
+        }
+      }
+    }
   }
 
-  // Update Tumbling 3D Debris Fragments
+  // Update Tumbling 3D Debris Fragments (with water buoyancy & splashes!)
   for (let i = debris.length - 1; i >= 0; i--) {
     const f = debris[i];
     f.life -= dt;
@@ -5863,7 +6176,13 @@ function update(dt) {
     f.vy -= 22 * dt;
     f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
     f.rx += f.vrx * dt; f.ry += f.vry * dt; f.rz += f.vrz * dt;
-    const gy = getTerrainHeight(f.x, f.z) + f.sy * 0.5;
+    const th = getTerrainHeight(f.x, f.z);
+    if (f.y < WATER_LEVEL + 0.08 && th < WATER_LEVEL) {
+      if (f.vy < -2.5) addWaterRipple(f.x, f.z, 0.35);
+      f.vy += 30.0 * dt;
+      f.vx *= Math.pow(0.18, dt); f.vz *= Math.pow(0.18, dt); f.vy *= Math.pow(0.28, dt);
+    }
+    const gy = th + f.sy * 0.5;
     if (f.y < gy) {
       f.y = gy; f.vy = Math.abs(f.vy) * 0.32;
       f.vx *= 0.68; f.vz *= 0.68; f.vrx *= 0.7; f.vry *= 0.7; f.vrz *= 0.7;
@@ -5986,10 +6305,64 @@ function update(dt) {
     }
   }
 
+  // Dynamic Valley Wind Gust Field (drives banners, lanterns, petals, cape & scarf!)
+  const gustWave = 0.72 + Math.sin(simTime * 0.55) * 0.45 + Math.cos(simTime * 1.15) * 0.25;
+  windGust.str = clamp(gustWave, 0.28, 1.55);
+  windGust.x = (0.84 + Math.sin(simTime * 0.35) * 0.22) * windGust.str;
+  windGust.z = (0.54 + Math.cos(simTime * 0.29) * 0.22) * windGust.str;
+
+  // Swinging Arch Lantern Pendulum Physics
+  for (const sl of SWING_LANTERNS) {
+    const damp = Math.exp(-1.9 * dt);
+    const wx = windGust.x * 0.55 + Math.sin(simTime * 1.4 + sl.phase) * 0.18;
+    const wz = windGust.z * 0.55 + Math.cos(simTime * 1.1 + sl.phase) * 0.18;
+    sl.vx = (sl.vx + (wx - sl.ax * 14.0) * dt) * damp;
+    sl.vz = (sl.vz + (wz - sl.az * 14.0) * dt) * damp;
+    sl.ax = clamp(sl.ax + sl.vx * dt, -0.78, 0.78);
+    sl.az = clamp(sl.az + sl.vz * dt, -0.78, 0.78);
+  }
+  // Royal Cloth Banners fluttering with wind gusts & blast waves
+  for (const bn of BANNERS) {
+    const damp = Math.exp(-2.8 * dt);
+    const wx = windGust.x * 2.1 + Math.sin(simTime * 3.1 + bn.phase) * 0.65;
+    const wz = windGust.z * 2.1 + Math.cos(simTime * 2.6 + bn.phase) * 0.65;
+    bn.vx = (bn.vx + (wx - bn.swingX * 16.0) * dt) * damp;
+    bn.vz = (bn.vz + (wz - bn.swingZ * 16.0) * dt) * damp;
+    bn.swingX = clamp(bn.swingX + bn.vx * dt, -0.68, 0.68);
+    bn.swingZ = clamp(bn.swingZ + bn.vz * dt, -0.68, 0.68);
+  }
+  // Ambient Blossom Petals, Leaves & Golden Pollen Physics (swirled into Tornados & Black Holes!)
+  for (const pt of PETALS) {
+    pt.rot += pt.vrot * dt;
+    pt.vx += (windGust.x * (pt.kind === 'pollen' ? 0.5 : 1.15) - pt.vx * 0.8) * dt;
+    pt.vz += (windGust.z * (pt.kind === 'pollen' ? 0.5 : 1.15) - pt.vz * 0.8) * dt;
+    pt.vy += ((pt.kind === 'pollen' ? Math.sin(simTime * 2.2 + pt.phase) * 0.35 : -0.45) - pt.vy * 0.65) * dt;
+    for (const ff of forceFields) {
+      const fdx = ff.x - pt.x, fdz = ff.z - pt.z;
+      const fd = Math.hypot(fdx, fdz);
+      if (fd < ff.radius + 7.5 && fd > 0.4) {
+        const pull = (1 - fd / (ff.radius + 7.5)) * 22.0;
+        pt.vx += (fdx / fd * pull - fdz / fd * pull * 1.15) * dt;
+        pt.vz += (fdz / fd * pull + fdx / fd * pull * 1.15) * dt;
+        pt.vy += (ff.liftForce * 0.6 + 6.5) * dt;
+      }
+    }
+    pt.x += (pt.vx + Math.sin(simTime * 2.1 + pt.phase) * 0.45) * dt;
+    pt.y += pt.vy * dt;
+    pt.z += (pt.vz + Math.cos(simTime * 1.9 + pt.phase) * 0.45) * dt;
+    const gh = Math.max(getTerrainHeight(pt.x, pt.z), WATER_LEVEL);
+    if (pt.y < gh + 0.12 || Math.hypot(pt.x - player.x, pt.z - player.z) > 40) {
+      const a = rand() * Math.PI * 2, d = 2 + rand() * 30;
+      pt.x = player.x + Math.cos(a) * d; pt.z = player.z + Math.sin(a) * d;
+      pt.y = getTerrainHeight(pt.x, pt.z) + 5.5 + rand() * 7.5;
+      pt.vx = 0; pt.vy = -0.4; pt.vz = 0;
+    }
+  }
+
   // Update Verlet Cloth Chains (Wizard Cape & Elemental Scarf!)
   const capeCy = Math.cos(player.yaw), capeSy = Math.sin(player.yaw);
-  const breezeX = Math.sin(simTime * 1.4) * 1.4 - player.vx * 0.25;
-  const breezeZ = Math.cos(simTime * 1.1) * 1.4 - player.vz * 0.25;
+  const breezeX = windGust.x * 1.75 + Math.sin(simTime * 1.4) * 0.6 - player.vx * 0.25;
+  const breezeZ = windGust.z * 1.75 + Math.cos(simTime * 1.1) * 0.6 - player.vz * 0.25;
   updateClothChain(capeChain, player.x - capeSy * 0.22, player.y + 1.44, player.z - capeCy * 0.22, dt, breezeX, breezeZ);
   updateClothChain(scarfChain, player.x - capeSy * 0.19 + capeCy * 0.14, player.y + 1.50, player.z - capeCy * 0.19 - capeSy * 0.14, dt, breezeX * 1.5, breezeZ * 1.5);
 
@@ -6018,14 +6391,23 @@ function update(dt) {
     const fx = player.x + Math.cos(a) * d, fz = player.z + Math.sin(a) * d;
     particles.push({ x: fx, y: getTerrainHeight(fx, fz) + 0.8 + rand() * 3.5, z: fz, vx: (rand()-0.5)*0.6, vy: 0.35 + rand()*0.4, vz: (rand()-0.5)*0.6, r: 1.0, g: 0.94, b: 0.62, size: 0.24, life: 2.2, maxLife: 2.2, grav: 0, mode: 0 });
   }
-  // Rising embers from Sanctuary fire braziers
+  // Rising embers from Sanctuary fire braziers & campfires
   if (Math.random() < 0.45 && BRAZIERS.length && Math.hypot(player.x, player.z) < 48) {
     const br = BRAZIERS[Math.floor(Math.random() * BRAZIERS.length)];
     spawnGPUBurst(br.x + (rand()-0.5)*0.35, br.y, br.z + (rand()-0.5)*0.35, [1.0, 0.68, 0.18], 1, 1.4, 20, 0.72, -1.9, 0);
   }
+  if (Math.random() < 0.55 && CAMPFIRES.length) {
+    const cf = CAMPFIRES[Math.floor(Math.random() * CAMPFIRES.length)];
+    if (Math.hypot(player.x - cf.x, player.z - cf.z) < 48) {
+      spawnGPUBurst(cf.x + (rand()-0.5)*0.35, cf.y, cf.z + (rand()-0.5)*0.35, [1.0, 0.54 + rand()*0.3, 0.12], 1, 1.8, 28, 0.68, -2.4, 0.6);
+      if (Math.random() < 0.14 && particles.length < 180) {
+        particles.push({ x: cf.x, y: cf.y + 0.5, z: cf.z, vx: windGust.x * 0.45, vy: 1.4, vz: windGust.z * 0.45, r: 0.85, g: 0.84, b: 0.86, size: 0.62, life: 2.2, maxLife: 2.2, grav: -0.1, mode: 1 });
+      }
+    }
+  }
   // Cozy rising smoke puffs from the Mage Cottage stone chimney
   if (CHIMNEY_POS && Math.random() < 0.14 && particles.length < 180 && Math.hypot(player.x - CHIMNEY_POS.x, player.z - CHIMNEY_POS.z) < 68) {
-    particles.push({ x: CHIMNEY_POS.x + (rand()-0.5)*0.25, y: CHIMNEY_POS.y + 0.1, z: CHIMNEY_POS.z + (rand()-0.5)*0.25, vx: 0.38 + (rand()-0.5)*0.25, vy: 1.35 + rand()*0.45, vz: 0.22 + (rand()-0.5)*0.25, r: 0.88, g: 0.89, b: 0.92, size: 0.78, life: 3.1, maxLife: 3.1, grav: -0.1, mode: 1 });
+    particles.push({ x: CHIMNEY_POS.x + (rand()-0.5)*0.25, y: CHIMNEY_POS.y + 0.1, z: CHIMNEY_POS.z + (rand()-0.5)*0.25, vx: windGust.x * 0.42 + (rand()-0.5)*0.2, vy: 1.35 + rand()*0.45, vz: windGust.z * 0.42 + (rand()-0.5)*0.2, r: 0.88, g: 0.89, b: 0.92, size: 0.78, life: 3.1, maxLife: 3.1, grav: -0.1, mode: 1 });
   }
 
   // Decay post-FX timers
@@ -6311,36 +6693,36 @@ function drawPlayer(activeEl) {
     // Leather boot shaft + top folded cuff + gold buckle strap
     drawBoneSeg(ik.mid, ik.end, 0.175, 0.185, of.boots, hf, 0.024, 0.02);
     const cuff = [lerp(ik.mid[0], ik.end[0], 0.24), lerp(ik.mid[1], ik.end[1], 0.24), lerp(ik.mid[2], ik.end[2], 0.24)];
-    m4.trs(modelMat, cuff[0], cuff[1], cuff[2], 0, yaw, 0, 0.21, 0.07, 0.22);
-    drawMesh(MESH.box, modelMat, of.trim, 0.18, hf, 1, 0, 3, 0.25, 0);
-    // Boot toe & dark armored sole aligned to ground slope
+    m4.trs(modelMat, cuff[0], cuff[1], cuff[2], 0, yaw, 0, 0.115, 0.36, 0.12);
+    drawMesh(MESH.ring, modelMat, of.trim, 0.18, hf, 1, 0, 3, 0.25, 0);
+    // Rounded sculpted leather boot toe & dark sole aligned to ground slope
     const slopePitch = clamp(-(ft.nor[0] * sy + ft.nor[2] * cy) * 0.9, -0.42, 0.42);
-    m4.trs(modelMat, ik.end[0] + sy * 0.09, ik.end[1] - 0.02, ik.end[2] + cy * 0.09, slopePitch, yaw, 0, 0.185, 0.115, 0.28);
-    drawMesh(MESH.box, modelMat, [of.boots[0]*0.82, of.boots[1]*0.82, of.boots[2]*0.82], 0, hf, 1, 0, 3, 0.25, 0.018);
-    m4.trs(modelMat, ik.end[0] + sy * 0.08, ik.end[1] - 0.07, ik.end[2] + cy * 0.08, slopePitch, yaw, 0, 0.195, 0.04, 0.30);
-    drawMesh(MESH.box, modelMat, [0.10, 0.09, 0.09], 0, hf, 1, 0, 0, 0, 0);
+    m4.trs(modelMat, ik.end[0] + sy * 0.09, ik.end[1] - 0.02, ik.end[2] + cy * 0.09, slopePitch, yaw, 0, 0.105, 0.072, 0.165);
+    drawMesh(MESH.sphere, modelMat, [of.boots[0]*0.82, of.boots[1]*0.82, of.boots[2]*0.82], 0, hf, 1, 0, 3, 0.25, 0.016);
+    m4.trs(modelMat, ik.end[0] + sy * 0.08, ik.end[1] - 0.068, ik.end[2] + cy * 0.08, slopePitch, yaw, 0, 0.108, 0.028, 0.17);
+    drawMesh(MESH.sphere, modelMat, [0.10, 0.09, 0.09], 0, hf, 1, 0, 0, 0, 0);
   }
 
-  // 2. Open-Front Layered Coat Tails (left/right flaring panels + long back tail so IK legs show cleanly!)
+  // 2. Smooth Flared Open-Front Coat Tails (organic rounded silhouettes!)
   const skirtSway = isIdle ? Math.sin(simTime * 2.1) * 0.035 : Math.min(0.28, spd * 0.025);
   for (const sgn of [-1, 1]) {
-    m4.trs(modelMat, ...pt(0.24 * sgn, 0.62, 0.04 - skirtSway * 0.2), lean * 0.3 + 0.04 + skirtSway * 0.5, yaw + 0.24 * sgn, 0.18 * sgn, 0.22, 0.56, 0.30);
-    drawMesh(MESH.box, modelMat, of.coat, 0.04, hf, 1, 0, 3, 0.45, 0.026);
-    // Gold vertical hem edge strip
-    m4.trs(modelMat, ...pt(0.27 * sgn, 0.36, 0.04 - skirtSway * 0.35), lean * 0.3 + 0.04 + skirtSway * 0.5, yaw + 0.24 * sgn, 0.18 * sgn, 0.23, 0.045, 0.31);
-    drawMesh(MESH.box, modelMat, of.trim, 0.18, hf, 1, 0, 3, 0.2, 0);
+    m4.trs(modelMat, ...pt(0.23 * sgn, 0.62, 0.03 - skirtSway * 0.2), lean * 0.3 + 0.04 + skirtSway * 0.5, yaw + 0.22 * sgn, 0.18 * sgn, 0.24, 0.56, 0.24);
+    drawMesh(MESH.capsule, modelMat, of.coat, 0.04, hf, 1, 0, 3, 0.45, 0.024);
+    // Gold curved hem edge band
+    m4.trs(modelMat, ...pt(0.27 * sgn, 0.36, 0.04 - skirtSway * 0.35), lean * 0.3 + 0.04 + skirtSway * 0.5, yaw + 0.22 * sgn, 0.18 * sgn, 0.14, 0.24, 0.14);
+    drawMesh(MESH.ring, modelMat, of.trim, 0.18, hf, 1, 0, 3, 0.2, 0);
   }
-  // Rear split swallowtail coat panel
-  m4.trs(modelMat, ...pt(0, 0.58, -0.25 - skirtSway * 0.3), lean * 0.35 - 0.16 - skirtSway * 0.7, yaw, 0, 0.46, 0.62, 0.07);
-  drawMesh(MESH.box, modelMat, of.coatDark, 0.04, hf, 1, 0, 3, 0.44, 0.026);
-  m4.trs(modelMat, ...pt(0, 0.28, -0.30 - skirtSway * 0.5), lean * 0.35 - 0.16 - skirtSway * 0.7, yaw, 0, 0.47, 0.055, 0.08);
-  drawMesh(MESH.box, modelMat, of.trim, 0.2, hf, 1, 0, 3, 0.2, 0);
+  // Rear flared swallowtail coat panel
+  m4.trs(modelMat, ...pt(0, 0.56, -0.24 - skirtSway * 0.3), lean * 0.35 - 0.16 - skirtSway * 0.7, yaw, 0, 0.48, 0.60, 0.16);
+  drawMesh(MESH.capsule, modelMat, of.coatDark, 0.04, hf, 1, 0, 3, 0.44, 0.024);
+  m4.trs(modelMat, ...pt(0, 0.26, -0.30 - skirtSway * 0.5), lean * 0.35 - 0.16 - skirtSway * 0.7, yaw, 0, 0.26, 0.24, 0.09);
+  drawMesh(MESH.ring, modelMat, of.trim, 0.2, hf, 1, 0, 3, 0.2, 0);
   // Short sculpted cream center tunic flap
-  m4.trs(modelMat, ...pt(0, 0.72, 0.20), lean * 0.4 - 0.08, yaw, 0, 0.22, 0.34, 0.06);
-  drawMesh(MESH.box, modelMat, of.tunic, 0.04, hf, 1, 0, 3, 0.35, 0.016);
+  m4.trs(modelMat, ...pt(0, 0.72, 0.19), lean * 0.4 - 0.08, yaw, 0, 0.22, 0.34, 0.10);
+  drawMesh(MESH.capsule, modelMat, of.tunic, 0.04, hf, 1, 0, 3, 0.35, 0.016);
   // Floating elemental ribbon accent on right waist
-  m4.trs(modelMat, ...pt(0.28, 0.56, 0.20), 0.16 + skirtSway, yaw - 0.2, 0.16, 0.07, 0.52, 0.03);
-  drawMesh(MESH.box, modelMat, activeEl.rgb, 0.45, 0, 1, 0, 0, 0, 0);
+  m4.trs(modelMat, ...pt(0.28, 0.56, 0.20), 0.16 + skirtSway, yaw - 0.2, 0.16, 0.068, 0.48, 0.045);
+  drawMesh(MESH.capsule, modelMat, activeEl.rgb, 0.45, 0, 1, 0, 0, 0, 0);
 
   // 3. Tapered Sculpted Torso, Tunic Vest, White Lapels, Diagonal Baldric & Waist Belt
   m4.trs(modelMat, ...pt(0, 0.90, 0), lean * 0.5, yaw, 0, 0.36, 0.32, 0.28);
@@ -6449,7 +6831,7 @@ function drawPlayer(activeEl) {
   m4.trs(modelMat, lerp(rIK.mid[0], rIK.end[0], 0.76), lerp(rIK.mid[1], rIK.end[1], 0.76), lerp(rIK.mid[2], rIK.end[2], 0.76), 0, yaw, 0, 0.145, 0.055, 0.15);
   drawMesh(MESH.box, modelMat, of.trim, 0.2, 0, 1, 0, 0, 0, 0);
 
-  // 5. Real Verlet Cloth Physics Cape (with gold hem band!) & Elemental Scarf Ribbon
+  // 5. Real Verlet Cloth Physics Cape (with smooth gold hem!) & Flowing Elemental Scarf Ribbon
   for (let i = 1; i < capeChain.length; i++) {
     const a = capeChain[i - 1], b = capeChain[i];
     const mx = (a.x + b.x) * 0.5, my = (a.y + b.y) * 0.5, mz = (a.z + b.z) * 0.5;
@@ -6457,12 +6839,12 @@ function drawPlayer(activeEl) {
     const segLen = Math.hypot(dx, dy, dz) || 0.3;
     const pYaw = Math.atan2(dx, dz);
     const pPitch = Math.atan2(Math.hypot(dx, dz), dy);
-    const wid = 0.54 + i * 0.085;
-    m4.trs(modelMat, mx, my, mz, pPitch, pYaw, 0, wid, segLen * 1.38, 0.08);
-    drawMesh(MESH.box, modelMat, of.cape, 0.04, hf, 1, 0, 3, 0.4, 0.024);
+    const wid = 0.56 + i * 0.088;
+    m4.trs(modelMat, mx, my, mz, pPitch, pYaw, 0, wid, segLen * 1.18, 0.14);
+    drawMesh(MESH.capsule, modelMat, of.cape, 0.04, hf, 1, 0, 3, 0.4, 0.022);
     if (i === capeChain.length - 1) {
-      m4.trs(modelMat, b.x, b.y + 0.04, b.z, pPitch, pYaw, 0, wid * 0.98, 0.075, 0.095);
-      drawMesh(MESH.box, modelMat, of.trim, 0.24, 0, 1, 0, 3, 0.2, 0);
+      m4.trs(modelMat, b.x, b.y + 0.04, b.z, pPitch, pYaw, 0, wid * 0.54, 0.22, 0.11);
+      drawMesh(MESH.ring, modelMat, of.trim, 0.24, 0, 1, 0, 3, 0.2, 0);
     }
   }
   for (let i = 1; i < scarfChain.length; i++) {
@@ -6472,9 +6854,9 @@ function drawPlayer(activeEl) {
     const segLen = Math.hypot(dx, dy, dz) || 0.22;
     const pYaw = Math.atan2(dx, dz);
     const pPitch = Math.atan2(Math.hypot(dx, dz), dy);
-    const wid = Math.max(0.075, 0.19 - i * 0.022);
-    m4.trs(modelMat, mx, my, mz, pPitch, pYaw, 0, wid, segLen * 1.38, 0.055);
-    drawMesh(MESH.box, modelMat, activeEl.rgb, 0.55, 0, 1, 0, 0, 0, 0);
+    const wid = Math.max(0.08, 0.20 - i * 0.024);
+    m4.trs(modelMat, mx, my, mz, pPitch, pYaw, 0, wid, segLen * 1.24, 0.085);
+    drawMesh(MESH.capsule, modelMat, activeEl.rgb, 0.55, 0, 1, 0, 0, 0, 0);
   }
 
   // Glide arcane wings when gliding!
@@ -6981,6 +7363,15 @@ function render() {
       tPart(MESH.cone, 0, 2.75, 0, 1.60, 2.45, 1.60, tintLeaf(c2), fEmb, 4, 0.20);
       tPart(MESH.cone, 0, 4.02, 0, 1.18, 2.15, 1.18, tintLeaf(c3), fEmb, 4, 0.20);
       tPart(MESH.cone, 0, 5.10, 0, 0.74, 1.62, 0.74, tintLeaf(c4), fEmb, 4, 0.20);
+    } else if (tr.kind === 'sakura') {
+      // Sculpted Cherry-Blossom Spirit Tree (warm bark, vibrant sunlit pastel pink blossoms!)
+      const sBark = isBurn ? [0.24, 0.14, 0.09] : isFrz ? [0.48, 0.56, 0.68] : [0.44, 0.30, 0.24];
+      tPart(MESH.robe, 0, 0, 0, 0.62, 0.85, 0.62, sBark, fEmb * 0.3, 3, 0.22);
+      tPart(MESH.robe, 0, 0.40, 0, 0.42, 2.75, 0.42, sBark, fEmb * 0.3, 3, 0.20);
+      tPart(MESH.sphere, 0, 3.82, 0, 2.32, 1.48, 2.20, tintLeaf([1.0, 0.68, 0.84]), fEmb + 0.22, 4, 0.14);
+      tPart(MESH.sphere, 1.15, 3.25, 0.62, 1.45, 1.12, 1.38, tintLeaf([1.0, 0.78, 0.90]), fEmb + 0.26, 4, 0.14);
+      tPart(MESH.sphere, -1.05, 3.35, -0.58, 1.38, 1.08, 1.32, tintLeaf([0.98, 0.58, 0.78]), fEmb + 0.18, 4, 0.14);
+      tPart(MESH.sphere, 0.12, 4.45, -0.35, 1.22, 0.92, 1.15, tintLeaf([1.0, 0.86, 0.94]), fEmb + 0.28, 4, 0.14);
     } else {
       // Sculpted Willow (flared roots, trunk, triple layered canopy + hanging vines!)
       tPart(MESH.robe, 0, 0, 0, 0.66, 0.85, 0.66, barkCol, fEmb * 0.3, 3, 0.22);
@@ -6988,14 +7379,37 @@ function render() {
       tPart(MESH.sphere, 0, 3.65, 0, 2.38, 1.62, 2.24, tintLeaf([0.27, 0.66, 0.43]), fEmb, 4, 0.22);
       tPart(MESH.sphere, 0.95, 3.15, 0.65, 1.38, 1.24, 1.35, tintLeaf([0.35, 0.73, 0.46]), fEmb, 4, 0.22);
       tPart(MESH.sphere, -0.85, 3.25, -0.55, 1.28, 1.14, 1.22, tintLeaf([0.23, 0.59, 0.39]), fEmb, 4, 0.22);
-      tPart(MESH.box, 1.48, 2.05, 0.22, 0.14, 1.65, 0.14, tintLeaf([0.32, 0.70, 0.42]), fEmb * 0.8, 0, 0);
-      tPart(MESH.box, -1.32, 2.15, 0.78, 0.14, 1.48, 0.14, tintLeaf([0.32, 0.70, 0.42]), fEmb * 0.8, 0, 0);
-      tPart(MESH.box, 0.25, 2.10, -1.42, 0.14, 1.52, 0.14, tintLeaf([0.30, 0.68, 0.40]), fEmb * 0.8, 0, 0);
+      tPart(MESH.capsule, 1.48, 2.05, 0.22, 0.16, 1.65, 0.16, tintLeaf([0.32, 0.70, 0.42]), fEmb * 0.8, 0, 0);
+      tPart(MESH.capsule, -1.32, 2.15, 0.78, 0.16, 1.48, 0.16, tintLeaf([0.32, 0.70, 0.42]), fEmb * 0.8, 0, 0);
+      tPart(MESH.capsule, 0.25, 2.10, -1.42, 0.16, 1.52, 0.16, tintLeaf([0.30, 0.68, 0.40]), fEmb * 0.8, 0, 0);
     }
   }
   m4.identity(modelMat);
   drawMesh(grassMesh, modelMat, [1,1,1], 0.06, 0, 1, 0.36, 0, 0, 0);
   drawMesh(emissiveWorldMesh, modelMat, [1,1,1], 0.72, 0, 1, 0, 0, 0, 0);
+
+  // Live Swinging Arch & Cottage Porch Lanterns (Pendulum Physics!)
+  for (const sl of SWING_LANTERNS) {
+    const lx = sl.x + Math.sin(sl.ax) * sl.len;
+    const lz = sl.z + Math.sin(sl.az) * sl.len;
+    const ly = sl.y - Math.cos(Math.hypot(sl.ax, sl.az)) * sl.len;
+    m4.trs(modelMat, (sl.x+lx)*0.5, (sl.y+ly)*0.5, (sl.z+lz)*0.5, sl.az, 0, -sl.ax, 0.04, sl.len, 0.04);
+    drawMesh(MESH.capsule, modelMat, [0.34, 0.26, 0.18], 0, 0, 1, 0, 2, 0, 0);
+    m4.trs(modelMat, lx, ly + 0.16, lz, sl.az, 0, -sl.ax, 0.24, 0.09, 0.24);
+    drawMesh(MESH.torso, modelMat, [0.28, 0.22, 0.16], 0, 0, 1, 0, 2, 0, 0);
+    m4.trs(modelMat, lx, ly - 0.04, lz, sl.az, 0, -sl.ax, 0.22, 0.28, 0.22);
+    drawMesh(MESH.sphere, modelMat, sl.col, 0.96, 0, 1, 0, 0, 0, 0.015);
+    m4.trs(modelMat, lx, ly - 0.26, lz, sl.az, 0, -sl.ax, 0.20, 0.08, 0.20);
+    drawMesh(MESH.torso, modelMat, [0.28, 0.22, 0.16], 0, 0, 1, 0, 2, 0, 0);
+  }
+  // Live Fluttering Royal Cloth Banners on Sanctuary Arches!
+  gl.disable(gl.CULL_FACE);
+  for (const bn of BANNERS) {
+    const fl = Math.sin(simTime * 5.2 + bn.phase) * 0.08 * windGust.str;
+    m4.trs(modelMat, bn.x, bn.y, bn.z, bn.swingZ + fl, bn.yaw, -bn.swingX, 1.0, 1.0, 1.0);
+    drawMesh(MESH.banner, modelMat, bn.col, 0.08, 0, 1, 0, 3, 0.35, 0.02);
+  }
+  gl.enable(gl.CULL_FACE);
 
   // Shrines floating core crystals + sky beacons
   for (const sh of SHRINES) {
@@ -7022,21 +7436,26 @@ function render() {
     drawMesh(MESH.crystal, modelMat, [0.45, 0.92, 1.0], 0.95, 0, 1, 0, 0, 0, 0.035);
   }
 
-  // Bobbing wooden rowboat moored beside Azure Basin dock
+  // Curved Sculpted Wooden Rowboat moored beside Azure Basin dock
   {
     const bx = -1.75, bz = 24.4;
-    const by = WATER_LEVEL + 0.14 + Math.sin(simTime * 1.7) * 0.06;
+    const by = WATER_LEVEL + 0.02 + Math.sin(simTime * 1.7) * 0.06;
     const roll = Math.sin(simTime * 1.35) * 0.07;
     const pitch = Math.cos(simTime * 1.1) * 0.04;
     const yaw = 0.22;
-    m4.trs(modelMat, bx, by, bz, pitch, yaw, roll, 1.45, 0.42, 3.05);
-    drawMesh(MESH.box, modelMat, [0.48, 0.31, 0.18], 0, 0, 1, 0, 3, 0.3, 0.025);
-    m4.trs(modelMat, bx, by + 0.22, bz, pitch, yaw, roll, 1.12, 0.16, 2.35);
-    drawMesh(MESH.box, modelMat, [0.28, 0.18, 0.11], 0, 0, 1, 0, 3, 0.1, 0);
-    m4.trs(modelMat, bx, by + 0.28, bz + 0.12, pitch, yaw, roll, 1.38, 0.10, 0.38);
-    drawMesh(MESH.box, modelMat, [0.58, 0.39, 0.23], 0, 0, 1, 0, 3, 0.2, 0);
-    m4.trs(modelMat, bx + 0.62, by + 0.32, bz - 0.18, 0.1, yaw + 0.45, 0.25 + roll, 0.08, 0.08, 1.85);
-    drawMesh(MESH.box, modelMat, [0.76, 0.60, 0.38], 0, 0, 1, 0, 3, 0.1, 0);
+    gl.disable(gl.CULL_FACE);
+    m4.trs(modelMat, bx, by, bz, pitch, yaw, roll, 1.05, 1.12, 1.05);
+    drawMesh(MESH.boatHull, modelMat, [0.54, 0.34, 0.19], 0, 0, 1, 0, 3, 0.3, 0.022);
+    gl.enable(gl.CULL_FACE);
+    m4.trs(modelMat, bx, by + 0.44, bz + 0.1, pitch, yaw, roll, 1.48, 0.10, 0.34);
+    drawMesh(MESH.capsule, modelMat, [0.64, 0.43, 0.25], 0, 0, 1, 0, 3, 0.2, 0);
+    m4.trs(modelMat, bx + 0.62, by + 0.46, bz - 0.18, 0.1, yaw + 0.45, 0.25 + roll, 0.08, 0.08, 1.85);
+    drawMesh(MESH.capsule, modelMat, [0.76, 0.60, 0.38], 0, 0, 1, 0, 3, 0.1, 0);
+    // Boat bow glowing lantern post!
+    m4.trs(modelMat, bx + 0.38, by + 0.85, bz + 1.72, pitch, yaw, roll, 0.06, 0.62, 0.06);
+    drawMesh(MESH.capsule, modelMat, [0.34, 0.22, 0.14], 0, 0, 1, 0, 3, 0, 0);
+    m4.trs(modelMat, bx + 0.38, by + 1.24, bz + 1.72, 0, 0, 0, 0.16, 0.18, 0.16);
+    drawMesh(MESH.sphere, modelMat, [1.0, 0.86, 0.42], 0.94, 0, 1, 0, 0, 0, 0);
   }
 
   // Soaring flock of birds gracefully circling the sky
@@ -7053,19 +7472,24 @@ function render() {
     drawMesh(MESH.wing, modelMat, [0.96, 0.94, 0.88], 0.15, 0, 1, 0, 0, 0, 0);
   }
 
-  // Interactive Destructible Rigid Bodies (boulders, crates, urns, crystal geodes!)
+  // Interactive Destructible Rigid Bodies (boulders, ribbed crates, explosive arcane barrels, urns, geodes!)
   for (const b of rigidBodies) {
     if (b.dead) continue;
-    const sc = b.rad * (b.kind === 'boulder' ? 1.42 : b.kind === 'crate' ? 1.5 : 1.05);
+    const pulse = b.fuse > 0 ? (1.0 + Math.abs(Math.sin(simTime * 28)) * 0.22) : 1.0;
+    const sc = b.rad * (b.kind === 'boulder' ? 1.45 : b.kind === 'crate' ? 1.52 : b.kind === 'barrel' ? 1.38 : 1.05) * pulse;
     m4.trs(modelMat, b.x, b.y, b.z, b.rx, b.ry, b.rz, sc, sc, sc);
-    const tMode = b.glow > 0 ? 0 : (b.kind === 'boulder' || b.kind === 'urn' ? 2 : 3);
-    drawMesh(MESH[b.mesh] || MESH.box, modelMat, b.col, b.glow, b.hitFlash, 1, 0, tMode, 0.35, 0.042);
+    const tMode = b.glow > 0.5 ? 0 : (b.kind === 'boulder' || b.kind === 'urn' ? 2 : 3);
+    drawMesh(MESH[b.mesh] || MESH.boulder, modelMat, b.col, b.glow, b.hitFlash, 1, 0, tMode, 0.35, 0.036);
+    if (b.kind === 'barrel') {
+      m4.trs(modelMat, b.x, b.y, b.z, b.rx, b.ry, b.rz, sc * 0.56, sc * 0.56, sc * 0.56);
+      drawMesh(MESH.halo, modelMat, b.fuse > 0 ? [1.0, 0.92, 0.25] : [1.0, 0.36, 0.14], 0.96, 0, 1, 0, 0, 0, 0);
+    }
   }
 
-  // Tumbling 3D Destruction Debris Fragments
+  // Tumbling 3D Sculpted Shard Debris Fragments
   for (const f of debris) {
     m4.trs(modelMat, f.x, f.y, f.z, f.rx, f.ry, f.rz, f.sx, f.sy, f.sz);
-    drawMesh(MESH.box, modelMat, f.col, f.glow, 0, 1, 0, 2, 0.2, 0);
+    drawMesh(MESH.shard, modelMat, f.col, f.glow, 0, 1, 0, 2, 0.22, 0);
   }
 
   // Player Wizard (Verlet cloth cape + scarf + anime outline!)
@@ -7093,56 +7517,42 @@ function render() {
     drawMesh(MESH.sphere, modelMat, [0.55, 0.95, 1.0], 1.0, 0, 1, 0, 0, 0, 0);
   }
 
-  // Active Force Field 3D Cores (Black Hole, Eclipse, Fire Tornado, Blizzard!)
+  // Active Force Field Opaque Cores (Black Hole & Eclipse singularities; swirling Fresnel funnels draw in additive pass!)
   for (const ff of forceFields) {
     if (ff.type === 'black_hole') {
-      const pulse = 1.65 + Math.sin(simTime * 8) * 0.15;
+      const pulse = 1.55 + Math.sin(simTime * 8) * 0.14;
       m4.trs(modelMat, ff.x, ff.y, ff.z, 0, simTime * 2, 0, pulse, pulse, pulse);
       drawMesh(MESH.sphere, modelMat, [0.02, 0.02, 0.05], 0.1, 0, 1, 0, 0, 0, 0);
-      m4.trs(modelMat, ff.x, ff.y, ff.z, 0.35, simTime * 4, 0, pulse * 1.95, pulse * 0.3, pulse * 1.95);
-      drawMesh(MESH.halo, modelMat, [0.62, 0.48, 1.0], 1.0, 0, 1, 0, 0, 0, 0);
-      m4.trs(modelMat, ff.x, ff.y, ff.z, -0.45, -simTime * 3, 0.5, pulse * 1.5, pulse * 0.3, pulse * 1.5);
+      m4.trs(modelMat, ff.x, ff.y, ff.z, 0.32, simTime * 4, 0, pulse * 1.95, pulse * 0.25, pulse * 1.95);
+      drawMesh(MESH.halo, modelMat, [0.68, 0.50, 1.0], 1.0, 0, 1, 0, 0, 0, 0);
+      m4.trs(modelMat, ff.x, ff.y, ff.z, -0.45, -simTime * 3, 0.5, pulse * 1.52, pulse * 0.25, pulse * 1.52);
       drawMesh(MESH.halo, modelMat, [1.0, 0.85, 0.55], 0.95, 0, 1, 0, 0, 0, 0);
     } else if (ff.type === 'eclipse') {
-      m4.trs(modelMat, ff.x, ff.y, ff.z, 0, 0, 0, 2.0, 2.0, 2.0);
+      m4.trs(modelMat, ff.x, ff.y, ff.z, 0, 0, 0, 1.95, 1.95, 1.95);
       drawMesh(MESH.sphere, modelMat, [0.04, 0.03, 0.09], 0.1, 0, 1, 0, 0, 0, 0);
-      m4.trs(modelMat, ff.x, ff.y, ff.z, Math.PI/2, simTime*2, 0, 2.9, 2.9, 2.9);
+      m4.trs(modelMat, ff.x, ff.y, ff.z, Math.PI/2, simTime*2, 0, 2.85, 2.85, 2.85);
       drawMesh(MESH.halo, modelMat, [1.0, 0.84, 0.25], 1.0, 0, 1, 0, 0, 0, 0);
     } else if (ff.type === 'collapsing_fireball') {
       const k = 1.0 - (ff.life / ff.maxLife);
       const sz = lerp(2.8, 0.8, k);
       m4.trs(modelMat, ff.x, ff.y, ff.z, simTime*6, simTime*5, 0, sz, sz, sz);
-      drawMesh(MESH.sphere, modelMat, [1.0, lerp(0.5,0.95,k), lerp(0.1,0.5,k)], 1.0, 0, 1, 0, 0, 0, 0);
-    } else if (ff.type === 'fire_tornado' || ff.type === 'blizzard') {
-      for (let ri = 0; ri < 7; ri++) {
-        const rr = 0.9 + ri * 0.82 + Math.sin(simTime * 5 + ri * 1.1) * 0.25;
-        const ry = ff.y + ri * 1.25 + Math.sin(simTime * 8 + ri) * 0.16;
-        const col = ri % 2 === 0 ? ff.rgb : (ff.type === 'fire_tornado' ? [1.0, 0.84, 0.28] : [0.92, 0.98, 1.0]);
-        m4.trs(modelMat, ff.x + Math.sin(simTime*4+ri)*0.22, ry, ff.z + Math.cos(simTime*4+ri)*0.22, Math.sin(simTime*5+ri)*0.16, simTime*(ri%2===0?7:-6)+ri, Math.cos(simTime*4+ri)*0.1, rr, 0.95, rr);
-        drawMesh(MESH.halo, modelMat, col, 0.96, 0, 1, 0, 0, 0, 0);
-      }
-      m4.trs(modelMat, ff.x, ff.y + 0.5, ff.z, 0, simTime * 4.5, 0, 1.15, 7.2, 1.15);
-      drawMesh(MESH.beamCyl, modelMat, ff.rgb, 0.92, 0, 0.34, 0, 0, 0, 0);
+      drawMesh(MESH.sphere, modelMat, [1.0, lerp(0.5,0.95,k), lerp(0.1,0.5,k)], 1.0, 0, 1, 0, 5, 0, 0);
     }
   }
 
-  // Spell Projectiles & Meteors (with counter-rotating animated rune halos!)
+  // Spell Projectiles & Meteors (animated Fresnel plasma surface + counter-rotating rune halos!)
   for (const p of projectiles) {
     const rgb = p.rgb || p.el.rgb;
     m4.trs(modelMat, p.x, p.y, p.z, simTime * 6, simTime * 4, 0, p.scale, p.scale, p.scale);
-    drawMesh(p.isOrb ? MESH.sphere : MESH.crystal, modelMat, rgb, 1.0, 0, 1, 0, 0, 0, 0.03);
+    drawMesh(p.isOrb ? MESH.sphere : MESH.crystal, modelMat, rgb, 1.0, 0, 1, 0, p.isOrb ? 5 : 0, 0, 0.024);
     const hr = p.scale * (p.isOrb ? 1.85 : 1.65);
     m4.trs(modelMat, p.x, p.y, p.z, simTime * 7, -simTime * 5, 0.4, hr, hr, hr);
     drawMesh(MESH.halo, modelMat, [1.0, 0.96, 0.78], 0.92, 0, 1, 0, 0, 0, 0);
-    if (p.isOrb) {
-      m4.trs(modelMat, p.x, p.y, p.z, -simTime * 5, simTime * 6, -0.5, hr * 1.28, hr * 1.28, hr * 1.28);
-      drawMesh(MESH.halo, modelMat, rgb, 0.88, 0, 1, 0, 0, 0, 0);
-    }
   }
   for (const m of meteors) {
     const rgb = m.rgb || m.el.rgb;
     m4.trs(modelMat, m.x, m.y, m.z, simTime * 4, simTime * 3, 0, m.scale, m.scale, m.scale);
-    drawMesh(MESH.sphere, modelMat, rgb, 1.0, 0, 1, 0, 0, 0, 0.04);
+    drawMesh(MESH.sphere, modelMat, rgb, 1.0, 0, 1, 0, 5, 0, 0.03);
     m4.trs(modelMat, m.x, m.y, m.z, simTime * 5, -simTime * 4, 0.3, m.scale * 1.55, m.scale * 1.55, m.scale * 1.55);
     drawMesh(MESH.halo, modelMat, [1.0, 0.90, 0.42], 0.96, 0, 1, 0, 0, 0, 0);
   }
@@ -7212,14 +7622,65 @@ function render() {
       drawSeg(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p.scale * 0.42 * tFrac, p.rgb || p.el.rgb, tFrac * 0.65);
     }
   }
-  // 3D Expanding Hemisphere Energy Domes!
+  // 3D Volumetric Fresnel VFX Pass (Tornado/Blizzard Funnels, Plasma Domes, Sunbeam God-Rays, Blossom Petals!)
   gl.disable(gl.CULL_FACE);
+  // Animated Scrolling Fresnel Vortex Funnels & Energy Shells!
+  for (const ff of forceFields) {
+    if (ff.type === 'fire_tornado' || ff.type === 'blizzard') {
+      const altCol = ff.type === 'fire_tornado' ? [1.0, 0.72, 0.18] : [0.46, 0.86, 1.0];
+      const deepCol = ff.type === 'fire_tornado' ? [0.96, 0.30, 0.06] : [0.22, 0.62, 0.98];
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      m4.trs(modelMat, ff.x, ff.y - 0.1, ff.z, Math.sin(simTime*3)*0.04, simTime * 4.6, Math.cos(simTime*2.7)*0.04, 0.92, 1.08, 0.92);
+      drawMesh(MESH.vortexFunnel, modelMat, deepCol, 0.55, 0, 0.48, 0, 5, 0, 0);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      m4.trs(modelMat, ff.x, ff.y, ff.z, -Math.sin(simTime*4)*0.05, -simTime * 6.2, Math.cos(simTime*3.5)*0.04, 0.54, 1.18, 0.54);
+      drawMesh(MESH.vortexFunnel, modelMat, altCol, 0.45, 0, 0.36, 0, 5, 0, 0);
+      for (let ri = 0; ri < 3; ri++) {
+        const rr = 1.6 + ri * 1.45;
+        const ry = ff.y + 1.4 + ri * 2.3 + Math.sin(simTime * 7 + ri) * 0.25;
+        m4.trs(modelMat, ff.x, ry, ff.z, Math.sin(simTime*5+ri)*0.18, simTime*(ri%2===0?6:-5)+ri, 0.12, rr, 0.52, rr);
+        drawMesh(MESH.halo, modelMat, altCol, 0.72, 0, 0.46, 0, 5, 0, 0);
+      }
+    } else if (ff.type === 'black_hole' || ff.type === 'eclipse') {
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      const sc = ff.type === 'black_hole' ? 2.65 : 3.15;
+      m4.trs(modelMat, ff.x, ff.y, ff.z, simTime * 1.8, -simTime * 2.4, 0, sc, sc, sc);
+      drawMesh(MESH.sphere, modelMat, ff.rgb, 0.65, 0, 0.34, 0, 5, 0, 0);
+    }
+  }
+  // 3D Expanding Fresnel Energy Domes!
   for (const dm of domeWaves) {
     const a = clamp(dm.life / dm.maxLife, 0, 1);
-    m4.trs(modelMat, dm.x, dm.y - 0.15, dm.z, 0, simTime * 2.5, 0, dm.r, dm.r * 0.78, dm.r);
-    drawMesh(MESH.dome, modelMat, dm.rgb, 1.0, 0, a * 0.38, 0, 0, 0, 0);
-    m4.trs(modelMat, dm.x, dm.y + 0.25, dm.z, Math.PI * 0.5, simTime * 4.0, 0, dm.r * 0.92, dm.r * 0.92, 0.28);
-    drawMesh(MESH.halo, modelMat, [1.0, 0.96, 0.82], 1.0, 0, a * 0.72, 0, 0, 0, 0);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    m4.trs(modelMat, dm.x, dm.y - 0.15, dm.z, 0, simTime * 2.5, 0, dm.r, dm.r * 0.80, dm.r);
+    drawMesh(MESH.dome, modelMat, dm.rgb, 0.65, 0, a * 0.42, 0, 5, 0, 0);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    m4.trs(modelMat, dm.x, dm.y - 0.1, dm.z, 0, -simTime * 3.5, 0, dm.r * 0.72, dm.r * 0.60, dm.r * 0.72);
+    drawMesh(MESH.dome, modelMat, [1.0, 0.94, 0.76], 0.55, 0, a * 0.24, 0, 5, 0, 0);
+    m4.trs(modelMat, dm.x, dm.y + 0.25, dm.z, Math.PI * 0.5, simTime * 4.0, 0, dm.r * 0.94, dm.r * 0.94, 0.26);
+    drawMesh(MESH.halo, modelMat, dm.rgb, 0.75, 0, a * 0.52, 0, 0, 0, 0);
+  }
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  // Tilted Volumetric Golden Sunbeam God-Ray Shafts!
+  const sunAmt = Math.max(0, 1.0 - tm.star * 1.15);
+  if (sunAmt > 0.08 && !charStudioOpen) {
+    for (const sf of SUN_SHAFTS) {
+      m4.trs(modelMat, sf.x, sf.y, sf.z, sf.tiltX, 0, sf.tiltZ, sf.s, 1.0, sf.s);
+      drawMesh(MESH.sunShaft, modelMat, tm.sun, 1.0, 0, 0.065 * sunAmt, 0, 0, 0, 0);
+    }
+  }
+  // Physics-Driven Ambient Sakura Blossom Petals, Leaves & Golden Pollen!
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  for (const pt of PETALS) {
+    if (pt.kind === 'pollen') continue;
+    m4.trs(modelMat, pt.x, pt.y, pt.z, pt.rot, pt.rot * 0.7, Math.sin(pt.rot) * 0.6, pt.size, pt.size, pt.size);
+    drawMesh(MESH.wing, modelMat, pt.col, 0.22, 0, 0.92, 0, 0, 0, 0);
+  }
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  for (const pt of PETALS) {
+    if (pt.kind !== 'pollen') continue;
+    m4.trs(modelMat, pt.x, pt.y, pt.z, 0, 0, 0, pt.size * 0.65, pt.size * 0.65, pt.size * 0.65);
+    drawMesh(MESH.sphere, modelMat, pt.col, 0.96, 0, 0.78, 0, 0, 0, 0);
   }
   gl.enable(gl.CULL_FACE);
 
