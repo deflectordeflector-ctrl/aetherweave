@@ -177,7 +177,7 @@
     pointer-events: none;
     z-index: 10;
   }
-  .hud-hidden #hud { opacity: 0; pointer-events: none; }
+  .hud-hidden #hud, .hud-hidden #reticle, .hud-hidden #charge-ring, .hud-hidden #target-hud { opacity: 0 !important; pointer-events: none; }
   #hud { transition: opacity 0.3s ease; }
 
   /* Top-Left Vitals */
@@ -624,80 +624,256 @@
     font-size: 16px;
   }
 
-  /* Title Overlay */
+  /* Character Design Studio Start Screen */
   #title-screen {
     position: fixed;
     inset: 0;
     display: flex;
-    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    text-align: center;
-    padding: 24px;
+    justify-content: flex-end;
+    padding: calc(18px + var(--safe-top)) calc(22px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(22px + var(--safe-left));
     z-index: 40;
-    background: linear-gradient(180deg, rgba(16, 31, 46, 0.16) 0%, rgba(16, 31, 46, 0.08) 50%, rgba(18, 28, 38, 0.42) 100%);
-    transition: opacity 0.45s ease;
+    pointer-events: none;
+    background: radial-gradient(circle at 36% 48%, rgba(255, 250, 232, 0.04) 0%, rgba(16, 30, 46, 0.14) 72%, rgba(16, 30, 46, 0.34) 100%);
+    transition: opacity 0.4s ease;
   }
   #title-screen.hidden {
     opacity: 0;
     pointer-events: none;
   }
-  .title-card {
-    max-width: 480px;
-    padding: 28px 30px;
-    border-radius: 26px;
+  #title-screen.hidden * { pointer-events: none !important; }
+  .studio-brand {
+    position: fixed;
+    top: calc(18px + var(--safe-top));
+    left: calc(22px + var(--safe-left));
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 9px 15px 9px 10px;
+    border-radius: 999px;
     background: rgba(250, 246, 237, 0.80);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    border: 1.5px solid rgba(255, 252, 240, 0.78);
-    box-shadow: 0 18px 50px rgba(14, 24, 34, 0.28);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 252, 240, 0.78);
+    box-shadow: var(--shadow-soft);
+    pointer-events: none;
   }
   .title-emblem {
-    width: 54px;
-    height: 54px;
-    margin: 0 auto 10px;
+    width: 36px;
+    height: 36px;
     border-radius: 50%;
     background: linear-gradient(145deg, #f3cd69, #d48926);
     display: grid;
     place-items: center;
-    font-size: 26px;
+    font-size: 19px;
     color: #fff;
-    box-shadow: 0 6px 20px rgba(201, 134, 30, 0.45);
+    box-shadow: 0 4px 12px rgba(201, 134, 30, 0.42);
+    flex-shrink: 0;
   }
-  .title-card h1 {
+  .studio-brand h1 {
     margin: 0;
-    font-size: clamp(32px, 6vw, 46px);
+    font-size: 20px;
     letter-spacing: 0.04em;
     font-weight: 800;
     color: #1c2a38;
     line-height: 1.05;
   }
-  .title-sub {
-    margin: 8px 0 20px;
-    font-size: 14px;
-    color: #465768;
-    line-height: 1.45;
+  .studio-brand small {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #536475;
+    margin-top: 1px;
+  }
+  .studio-drag-pill {
+    position: fixed;
+    bottom: calc(18px + var(--safe-bottom));
+    left: calc(28% + 0px);
+    transform: translateX(-50%);
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(20, 32, 46, 0.68);
+    color: #fff8df;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    border: 1px solid rgba(255, 252, 240, 0.25);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .studio-panel {
+    width: min(352px, 100%);
+    max-height: calc(100vh - 36px);
+    display: flex;
+    flex-direction: column;
+    border-radius: 22px;
+    background: rgba(252, 248, 239, 0.90);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1.5px solid rgba(255, 252, 240, 0.84);
+    box-shadow: 0 18px 50px rgba(14, 24, 34, 0.30);
+    overflow: hidden;
+    pointer-events: auto;
+    text-align: left;
+  }
+  .studio-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 16px 10px;
+    border-bottom: 1px solid var(--border-ink);
+  }
+  .studio-head h2 {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 800;
+    color: #1c2a38;
+  }
+  .studio-head-btns { display: flex; gap: 5px; }
+  .studio-mini-btn {
+    width: 30px; height: 30px;
+    border-radius: 50%;
+    border: 1px solid var(--border-ink);
+    background: rgba(255,255,255,0.85);
+    color: #1d242b;
+    font-size: 13px;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: transform 0.1s ease, background 0.12s ease;
+  }
+  .studio-mini-btn:hover { background: #fff; transform: scale(1.06); }
+  .studio-body {
+    padding: 12px 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .studio-name-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .studio-name-row label {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+  #hero-name-input {
+    flex: 1;
+    border: 1.5px solid var(--border-ink);
+    border-radius: 10px;
+    padding: 6px 10px;
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--ink);
+    background: rgba(255,255,255,0.92);
+    outline: none;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  #hero-name-input:focus { border-color: var(--gold); }
+  .studio-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .studio-label {
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--ink-soft);
+  }
+  .studio-pills {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .studio-pills.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .studio-pill {
+    border: 1.5px solid var(--border-ink);
+    background: rgba(255,255,255,0.78);
+    border-radius: 10px;
+    padding: 6px 4px;
+    font-size: 11px;
+    font-weight: 800;
+    color: #2c3844;
+    cursor: pointer;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
+  }
+  .studio-pill:hover { background: #fff; }
+  .studio-pill.selected {
+    border-color: var(--gold);
+    background: linear-gradient(145deg, #fff6dc, #ffeab3);
+    color: #3a260a;
+    box-shadow: 0 2px 8px rgba(201, 146, 44, 0.22);
+  }
+  .studio-swatches { display: flex; flex-wrap: wrap; gap: 7px; }
+  .studio-foot {
+    padding: 11px 16px 13px;
+    border-top: 1px solid var(--border-ink);
+    background: rgba(246, 240, 226, 0.85);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
   .play-btn {
+    width: 100%;
     border: none;
     border-radius: 999px;
-    padding: 13px 38px;
-    font-size: 16px;
+    padding: 12px 24px;
+    font-size: 15px;
     font-weight: 800;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.04em;
     color: #fffaf0;
     background: linear-gradient(135deg, #244761, #193145);
-    box-shadow: 0 10px 26px rgba(25, 49, 69, 0.42);
+    box-shadow: 0 8px 22px rgba(25, 49, 69, 0.36);
     cursor: pointer;
     transition: transform 0.12s ease, box-shadow 0.15s ease;
   }
-  .play-btn:hover { transform: translateY(-2px); box-shadow: 0 14px 32px rgba(25, 49, 69, 0.5); }
-  .play-btn:active { transform: scale(0.96); }
+  .play-btn:hover { transform: translateY(-1px); box-shadow: 0 12px 28px rgba(25, 49, 69, 0.44); }
+  .play-btn:active { transform: scale(0.97); }
   .title-meta {
-    margin-top: 14px;
-    font-size: 11.5px;
+    text-align: center;
+    font-size: 10.5px;
     color: #5a6a7a;
     font-weight: 600;
+  }
+  @media (max-width: 760px) {
+    #title-screen {
+      align-items: flex-end;
+      justify-content: center;
+      padding: calc(10px + var(--safe-top)) 10px calc(10px + var(--safe-bottom));
+    }
+    .studio-brand {
+      top: calc(10px + var(--safe-top));
+      left: 10px;
+      padding: 6px 12px 6px 7px;
+      gap: 8px;
+    }
+    .title-emblem { width: 28px; height: 28px; font-size: 15px; }
+    .studio-brand h1 { font-size: 16px; }
+    .studio-brand small { font-size: 9.5px; }
+    .studio-drag-pill { display: none; }
+    .studio-panel {
+      width: 100%;
+      max-height: 45vh;
+      border-radius: 20px;
+    }
+    .studio-head { padding: 9px 14px 7px; }
+    .studio-body { padding: 9px 14px; gap: 8px; }
+    .studio-foot { padding: 8px 14px 10px; }
+    .play-btn { padding: 10px 20px; font-size: 14px; }
   }
 
   /* Spellweave Grimoire Modal */
@@ -1229,6 +1405,7 @@
       <button class="hud-btn primary" id="btn-grimoire" title="Open Spellweave Grimoire (G)">
         <span>✧</span><span class="label-txt">Craft Magic</span>
       </button>
+      <button class="hud-btn icon-only" id="btn-hero" title="Hero Character Design (C)">👤</button>
       <button class="hud-btn icon-only" id="btn-gesture" title="Gesture Casting (R)">✎</button>
       <button class="hud-btn" id="btn-quality" title="Adaptive Graphics Quality" style="padding:7px 9px;font-size:11px;">AUTO</button>
       <button class="hud-btn icon-only" id="btn-time" title="Change Time of Day">☀</button>
@@ -1265,12 +1442,61 @@
 </div>
 
 <div id="title-screen">
-  <div class="title-card">
+  <div class="studio-brand">
     <div class="title-emblem">✦</div>
-    <h1>Aetherweave</h1>
-    <p class="title-sub">Physics-driven 3D magic sandbox. Fuse elements, compress mana, shatter ruins, shape force fields, and cast spells by drawing runes.</p>
-    <button class="play-btn" id="btn-play">Enter the World</button>
-    <div class="title-meta">Playable on PC &amp; Phone &middot; Zero downloads</div>
+    <div>
+      <h1>Aetherweave</h1>
+      <small>Character Design Studio</small>
+    </div>
+  </div>
+  <div class="studio-drag-pill">↻ Drag hero to spin 360° &middot; Scroll to zoom</div>
+  <div class="studio-panel" role="dialog" aria-label="Hero Character Design">
+    <div class="studio-head">
+      <h2>Design Your Hero</h2>
+      <div class="studio-head-btns">
+        <button class="studio-mini-btn" id="btn-studio-rand" title="Randomize Look">🎲</button>
+        <button class="studio-mini-btn" id="btn-studio-reset" title="Reset Camera Front">↻</button>
+        <button class="studio-mini-btn" id="btn-studio-sky" title="Change Sky Lighting">☀</button>
+      </div>
+    </div>
+    <div class="studio-body">
+      <div class="studio-name-row">
+        <label for="hero-name-input">Name</label>
+        <input id="hero-name-input" type="text" maxlength="18" value="Lyra" placeholder="Hero name..." />
+      </div>
+      <div class="studio-group">
+        <div class="studio-label">Archetype Presets</div>
+        <div class="studio-pills" id="studio-presets"></div>
+      </div>
+      <div class="studio-group">
+        <div class="studio-label">Hair Style</div>
+        <div class="studio-pills" id="studio-hair-styles"></div>
+      </div>
+      <div class="studio-group">
+        <div class="studio-label">Headgear</div>
+        <div class="studio-pills" id="studio-hats"></div>
+      </div>
+      <div class="studio-group">
+        <div class="studio-label">Signature Weapon</div>
+        <div class="studio-pills cols-3" id="studio-weapons"></div>
+      </div>
+      <div class="studio-group">
+        <div class="studio-label">Coat Palette</div>
+        <div class="studio-swatches" id="studio-outfits"></div>
+      </div>
+      <div class="studio-group">
+        <div class="studio-label">Hair Color</div>
+        <div class="studio-swatches" id="studio-hairs"></div>
+      </div>
+      <div class="studio-group">
+        <div class="studio-label">Skin Tone</div>
+        <div class="studio-swatches" id="studio-skins"></div>
+      </div>
+    </div>
+    <div class="studio-foot">
+      <button class="play-btn" id="btn-play">Enter the World →</button>
+      <div class="title-meta">Saved automatically &middot; PC &amp; Phone &middot; Press C anytime to edit</div>
+    </div>
   </div>
 </div>
 
@@ -3637,20 +3863,64 @@ TIME_MODES.forEach(t => {
 });
 
 const OUTFITS = [
-  { id: 'astral', name: 'Astral Navy',    hex: '#28588f', coat: [0.16, 0.35, 0.56], coatDark: [0.12, 0.25, 0.42], cape: [0.18, 0.40, 0.62], trim: [0.92, 0.72, 0.28], tunic: [0.94, 0.90, 0.80], boots: [0.30, 0.20, 0.14] },
-  { id: 'pyre',   name: 'Crimson Pyre',   hex: '#9e262d', coat: [0.64, 0.16, 0.18], coatDark: [0.46, 0.11, 0.14], cape: [0.72, 0.18, 0.20], trim: [0.96, 0.76, 0.30], tunic: [0.96, 0.91, 0.82], boots: [0.28, 0.18, 0.12] },
-  { id: 'warden', name: 'Emerald Warden', hex: '#1e6e48', coat: [0.13, 0.44, 0.28], coatDark: [0.09, 0.31, 0.20], cape: [0.16, 0.50, 0.33], trim: [0.90, 0.76, 0.36], tunic: [0.93, 0.90, 0.78], boots: [0.32, 0.22, 0.13] },
-  { id: 'solar',  name: 'Solar Paladin',  hex: '#e4c97a', coat: [0.92, 0.86, 0.68], coatDark: [0.76, 0.68, 0.46], cape: [0.78, 0.22, 0.22], trim: [0.88, 0.64, 0.20], tunic: [0.98, 0.96, 0.90], boots: [0.42, 0.28, 0.15] },
-  { id: 'void',   name: 'Void Sovereign', hex: '#492b66', coat: [0.28, 0.16, 0.40], coatDark: [0.18, 0.10, 0.28], cape: [0.34, 0.20, 0.48], trim: [0.82, 0.78, 0.96], tunic: [0.88, 0.84, 0.94], boots: [0.18, 0.15, 0.22] },
+  { id: 'astral', name: 'Astral Navy',     hex: '#28588f', coat: [0.16, 0.35, 0.56], coatDark: [0.11, 0.23, 0.39], cape: [0.17, 0.39, 0.62], trim: [0.94, 0.75, 0.30], tunic: [0.95, 0.92, 0.84], boots: [0.29, 0.19, 0.13] },
+  { id: 'pyre',   name: 'Crimson Pyre',    hex: '#9e262d', coat: [0.64, 0.16, 0.18], coatDark: [0.43, 0.10, 0.13], cape: [0.72, 0.18, 0.20], trim: [0.96, 0.78, 0.32], tunic: [0.96, 0.92, 0.84], boots: [0.26, 0.17, 0.11] },
+  { id: 'warden', name: 'Emerald Warden',  hex: '#1e6e48', coat: [0.13, 0.44, 0.28], coatDark: [0.09, 0.30, 0.19], cape: [0.16, 0.50, 0.33], trim: [0.90, 0.76, 0.36], tunic: [0.94, 0.91, 0.80], boots: [0.31, 0.21, 0.13] },
+  { id: 'solar',  name: 'Solar Paladin',   hex: '#e4c97a', coat: [0.93, 0.88, 0.72], coatDark: [0.74, 0.65, 0.44], cape: [0.80, 0.22, 0.22], trim: [0.92, 0.66, 0.18], tunic: [0.98, 0.97, 0.92], boots: [0.42, 0.28, 0.15] },
+  { id: 'void',   name: 'Void Sovereign',  hex: '#492b66', coat: [0.28, 0.16, 0.42], coatDark: [0.17, 0.09, 0.28], cape: [0.35, 0.20, 0.50], trim: [0.84, 0.80, 0.98], tunic: [0.90, 0.86, 0.96], boots: [0.16, 0.13, 0.22] },
+  { id: 'frost',  name: 'Celestial Frost', hex: '#4ca4cc', coat: [0.28, 0.62, 0.79], coatDark: [0.17, 0.40, 0.56], cape: [0.36, 0.72, 0.88], trim: [0.92, 0.96, 1.0],  tunic: [0.96, 0.98, 1.0],  boots: [0.24, 0.30, 0.38] },
 ];
 const HAIRS = [
   { id: 'chestnut', name: 'Chestnut',      hex: '#5e3b28', rgb: [0.37, 0.23, 0.16] },
   { id: 'silver',   name: 'Astral Silver', hex: '#dce4f0', rgb: [0.86, 0.89, 0.94] },
   { id: 'midnight', name: 'Midnight',      hex: '#1e2536', rgb: [0.12, 0.15, 0.21] },
   { id: 'copper',   name: 'Ember Copper',  hex: '#b54d2b', rgb: [0.71, 0.30, 0.17] },
+  { id: 'sakura',   name: 'Sakura Rose',   hex: '#e08ca6', rgb: [0.88, 0.55, 0.65] },
+  { id: 'gold',     name: 'Sun Gold',      hex: '#e3b854', rgb: [0.89, 0.72, 0.33] },
+];
+const SKINS = [
+  { id: 'ivory',    name: 'Fair Ivory',    hex: '#fde2d0', rgb: [0.99, 0.89, 0.82] },
+  { id: 'peach',    name: 'Warm Peach',    hex: '#f5cfb2', rgb: [0.96, 0.81, 0.70] },
+  { id: 'tan',      name: 'Sunlit Tan',    hex: '#dfb088', rgb: [0.87, 0.69, 0.53] },
+  { id: 'bronze',   name: 'Golden Bronze', hex: '#b8825b', rgb: [0.72, 0.51, 0.36] },
+  { id: 'espresso', name: 'Deep Espresso', hex: '#764d36', rgb: [0.46, 0.30, 0.21] },
+];
+const HAIR_STYLES = [
+  { id: 'ponytail',  name: 'Ponytail' },
+  { id: 'twintails', name: 'Twin Tails' },
+  { id: 'bob',       name: 'Windy Bob' },
+  { id: 'spiky',     name: 'Hero Cut' },
+];
+const HAT_STYLES = [
+  { id: 'hat',   name: 'Mage Hat' },
+  { id: 'hood',  name: 'Hood' },
+  { id: 'crown', name: 'Diadem' },
+  { id: 'none',  name: 'No Hat' },
+];
+const WEAPON_STYLES = [
+  { id: 'staff',   name: 'Astrolabe' },
+  { id: 'wand',    name: 'Sunblade' },
+  { id: 'halberd', name: 'Halberd' },
+];
+const HERO_PRESETS = [
+  { id: 'astral_mage',  label: '✦ Astral',  name: 'Lyra',     outfit: 'astral', hair: 'silver',   skin: 'ivory',  hairStyle: 'ponytail',  hat: 'hat',   weapon: 'staff',   element: 'ember' },
+  { id: 'pyre_knight',  label: '🔥 Pyre',   name: 'Kael',     outfit: 'pyre',   hair: 'midnight', skin: 'tan',    hairStyle: 'spiky',     hat: 'crown', weapon: 'halberd', element: 'ember' },
+  { id: 'sylvan_druid', label: '🌿 Druid',  name: 'Sylvie',   outfit: 'warden', hair: 'copper',   skin: 'peach',  hairStyle: 'twintails', hat: 'hood',  weapon: 'wand',    element: 'wind' },
+  { id: 'void_scholar', label: '☾ Void',    name: 'Soren',    outfit: 'void',   hair: 'gold',     skin: 'bronze', hairStyle: 'bob',       hat: 'hat',   weapon: 'staff',   element: 'tempest' },
 ];
 let heroOutfitId = 'astral';
-let heroHairId = 'chestnut';
+let heroHairId = 'silver';
+let heroSkinId = 'peach';
+let heroHairStyle = 'ponytail';
+let heroHatStyle = 'hat';
+let heroWeaponStyle = 'staff';
+let heroName = 'Lyra';
+let charStudioOpen = true; // Opens on Character Design Studio FIRST!
+let studioIdleTimer = 0;
+let studioCamYaw = 0.25;
+let studioCamPitch = 0.08;
+let studioCamDist = 4.65;
+let studioTab = 'look';
 
 const player = {
   x: 0, y: getTerrainHeight(0, 7.5), z: 7.5,
@@ -3995,6 +4265,11 @@ try {
     if (saved.unlockAll) unlockAllMode = true;
     if (saved.outfit && OUTFITS.some(o => o.id === saved.outfit)) heroOutfitId = saved.outfit;
     if (saved.hair && HAIRS.some(h => h.id === saved.hair)) heroHairId = saved.hair;
+    if (saved.skin && SKINS.some(s => s.id === saved.skin)) heroSkinId = saved.skin;
+    if (saved.hairStyle && HAIR_STYLES.some(h => h.id === saved.hairStyle)) heroHairStyle = saved.hairStyle;
+    if (saved.hat && HAT_STYLES.some(h => h.id === saved.hat)) heroHatStyle = saved.hat;
+    if (saved.weapon && WEAPON_STYLES.some(w => w.id === saved.weapon)) heroWeaponStyle = saved.weapon;
+    if (typeof saved.heroName === 'string' && saved.heroName.trim()) heroName = saved.heroName.trim().slice(0, 18);
     if (Array.isArray(saved.shrines)) saved.shrines.forEach(s => {
       attunedShrines.add(s);
       unlockByShrine(s, true);
@@ -4010,6 +4285,11 @@ function saveProgress() {
       unlockAll: unlockAllMode,
       outfit: heroOutfitId,
       hair: heroHairId,
+      skin: heroSkinId,
+      hairStyle: heroHairStyle,
+      hat: heroHatStyle,
+      weapon: heroWeaponStyle,
+      heroName,
     }));
   } catch (_) {}
 }
@@ -4526,12 +4806,15 @@ if (isTouchDevice) document.body.classList.add('touch-mode');
 
 window.addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') {
-    if (e.key === 'Escape') closeGrimoire();
+    if (e.key === 'Escape') { closeGrimoire(); if (charStudioOpen && started) closeCharStudio(); }
     return;
   }
   const k = e.key.toLowerCase();
   keys[k] = true;
   if (!started) return;
+  if (k === 'c' && !grimoireOpen) { charStudioOpen ? closeCharStudio() : openCharStudio(); return; }
+  if (k === 'escape' && charStudioOpen) { closeCharStudio(); return; }
+  if (charStudioOpen) return;
   if (k === 'g' || k === 'tab') { e.preventDefault(); grimoireOpen ? closeGrimoire() : openGrimoire(); return; }
   if (k === 'escape' && grimoireOpen) { closeGrimoire(); return; }
   if (grimoireOpen) return;
@@ -4580,26 +4863,34 @@ function triggerDash() {
 // Mouse / Touch camera drag on canvas
 let dragPtrId = null, dragStartX = 0, dragStartY = 0, dragMoved = false, lastDragX = 0, lastDragY = 0;
 canvas.addEventListener('pointerdown', e => {
-  if (!started || grimoireOpen) return;
+  if (grimoireOpen) return;
+  if (!started && !charStudioOpen) return;
   audio.unlock();
   if (dragPtrId !== null) return;
   dragPtrId = e.pointerId;
   dragStartX = lastDragX = e.clientX;
   dragStartY = lastDragY = e.clientY;
   dragMoved = false;
+  if (charStudioOpen) studioIdleTimer = 3.2;
 });
 canvas.addEventListener('pointermove', e => {
-  if (e.pointerId !== dragPtrId || !started || grimoireOpen) return;
+  if (e.pointerId !== dragPtrId || grimoireOpen) return;
   const dx = e.clientX - lastDragX;
   const dy = e.clientY - lastDragY;
   if (Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 7) dragMoved = true;
-  cam.yaw -= dx * 0.0058;
-  cam.pitch = clamp(cam.pitch + dy * 0.0046, -0.05, 1.08);
+  if (charStudioOpen) {
+    studioCamYaw -= dx * 0.0085;
+    studioCamPitch = clamp(studioCamPitch + dy * 0.0045, -0.06, 0.58);
+    studioIdleTimer = 3.2;
+  } else if (started) {
+    cam.yaw -= dx * 0.0058;
+    cam.pitch = clamp(cam.pitch + dy * 0.0046, -0.05, 1.08);
+  }
   lastDragX = e.clientX; lastDragY = e.clientY;
 });
 function endDrag(e) {
   if (e.pointerId !== dragPtrId) return;
-  if (!dragMoved && e.pointerType === 'mouse' && e.button === 0 && started && !grimoireOpen) {
+  if (!dragMoved && e.pointerType === 'mouse' && e.button === 0 && started && !grimoireOpen && !charStudioOpen) {
     castSpell(player.activeSlot);
   }
   dragPtrId = null;
@@ -4607,8 +4898,12 @@ function endDrag(e) {
 canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
 canvas.addEventListener('wheel', e => {
-  if (!started || grimoireOpen) return;
-  cam.targetDist = clamp(cam.targetDist + e.deltaY * 0.01, 6.5, 24);
+  if (grimoireOpen) return;
+  if (charStudioOpen) {
+    studioCamDist = clamp(studioCamDist + e.deltaY * 0.006, 3.1, 8.2);
+  } else if (started) {
+    cam.targetDist = clamp(cam.targetDist + e.deltaY * 0.01, 6.5, 24);
+  }
 }, { passive: true });
 
 // Virtual Joystick (multi-touch safe)
@@ -4712,7 +5007,7 @@ function update(dt) {
   }
 
   // Player movement
-  if (started && !grimoireOpen) {
+  if (started && !grimoireOpen && !charStudioOpen) {
     const mv = getMoveVector();
     if (player.dashTimer > 0) {
       player.dashTimer -= dt;
@@ -4799,23 +5094,28 @@ function update(dt) {
       }
     }
     altarNear = Math.hypot(player.x, player.z) < 5.5 && !nearestShrine;
-  } else if (!started) {
-    // Scenic live orbiting camera on Title Screen
-    cam.yaw += dt * 0.12;
-    cam.pitch = 0.24;
-    cam.dist = 13.5;
+  } else if (charStudioOpen) {
+    // Live Character Design Studio turntable framing hero up close from the front
+    if (studioIdleTimer > 0) studioIdleTimer = Math.max(0, studioIdleTimer - dt);
+    else studioCamYaw += dt * 0.22;
+    const isNarrow = canvas.clientWidth <= 760;
+    const desiredDist = isNarrow ? Math.max(studioCamDist, 8.4) : studioCamDist;
+    cam.yaw = lerp(cam.yaw, player.yaw + studioCamYaw, Math.min(1, 10 * dt));
+    cam.pitch = lerp(cam.pitch, studioCamPitch, Math.min(1, 10 * dt));
+    cam.targetDist = desiredDist;
   }
 
   // Smooth camera position
   cam.dist = lerp(cam.dist, cam.targetDist, Math.min(1, 8 * dt));
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-  const cx = player.x + Math.sin(cam.yaw) * cp * cam.dist;
-  const cz = player.z + Math.cos(cam.yaw) * cp * cam.dist;
-  let cy = player.y + 2.1 + sp * cam.dist;
-  const camGround = getTerrainHeight(cx, cz) + 1.1;
+  const baseY = charStudioOpen ? (player.y + 1.48) : (player.y + 2.1);
+  let cx = player.x + Math.sin(cam.yaw) * cp * cam.dist;
+  let cz = player.z + Math.cos(cam.yaw) * cp * cam.dist;
+  let cy = baseY + sp * cam.dist;
+  const camGround = getTerrainHeight(cx, cz) + (charStudioOpen ? 0.85 : 1.1);
   if (cy < camGround) cy = camGround;
-  const shX = (Math.random() - 0.5) * screenShake;
-  const shY = (Math.random() - 0.5) * screenShake;
+  const shX = charStudioOpen ? 0 : (Math.random() - 0.5) * screenShake;
+  const shY = charStudioOpen ? 0 : (Math.random() - 0.5) * screenShake;
   cam.x = cx + shX; cam.y = cy + shY; cam.z = cz;
 
   // Collectible Aether Shards
@@ -5323,8 +5623,8 @@ function update(dt) {
   const capeCy = Math.cos(player.yaw), capeSy = Math.sin(player.yaw);
   const breezeX = Math.sin(simTime * 1.4) * 1.4 - player.vx * 0.25;
   const breezeZ = Math.cos(simTime * 1.1) * 1.4 - player.vz * 0.25;
-  updateClothChain(capeChain, player.x - capeSy * 0.28, player.y + 1.38, player.z - capeCy * 0.28, dt, breezeX, breezeZ);
-  updateClothChain(scarfChain, player.x - capeSy * 0.22 + capeCy * 0.16, player.y + 1.56, player.z - capeCy * 0.22 - capeSy * 0.16, dt, breezeX * 1.5, breezeZ * 1.5);
+  updateClothChain(capeChain, player.x - capeSy * 0.22, player.y + 1.44, player.z - capeCy * 0.22, dt, breezeX, breezeZ);
+  updateClothChain(scarfChain, player.x - capeSy * 0.19 + capeCy * 0.14, player.y + 1.50, player.z - capeCy * 0.19 - capeSy * 0.14, dt, breezeX * 1.5, breezeZ * 1.5);
 
   // Update GPU Particle Pool (1,200 pooled sprites!)
   for (let i = 0; i < GPU_MAX; i++) {
@@ -5564,124 +5864,167 @@ function drawBoneSeg(a, b, sx, sz, col, hf, outThick = 0.024, emb = 0.03) {
 function drawPlayer(activeEl) {
   const of = OUTFITS.find(o => o.id === heroOutfitId) || OUTFITS[0];
   const hair = HAIRS.find(h => h.id === heroHairId) || HAIRS[0];
+  const skin = SKINS.find(s => s.id === heroSkinId) || SKINS[1];
   const spd = Math.hypot(player.vx, player.vz);
-  const bob = player.grounded ? Math.abs(Math.sin(player.walkTime)) * 0.11 : Math.sin(simTime * 3) * 0.07;
-  const lean = player.dashTimer > 0 ? 0.34 : (spd * 0.017);
+  const breathe = Math.sin(simTime * 2.4) * 0.018;
+  const bob = player.grounded ? (spd > 0.35 ? Math.abs(Math.sin(player.walkTime)) * 0.11 : breathe) : Math.sin(simTime * 3) * 0.07;
+  const lean = player.dashTimer > 0 ? 0.34 : (spd * 0.016);
   const px = player.x, pz = player.z, yaw = player.yaw;
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const hf = player.hitFlash;
-  const swing = player.grounded ? Math.sin(player.walkTime) * Math.min(0.68, spd * 0.075) : 0.24;
+  const swing = player.grounded ? Math.sin(player.walkTime) * Math.min(0.66, spd * 0.07) : 0.24;
   const castRaise = player.castAnim > 0 ? Math.sin(player.castAnim / 0.35 * Math.PI) * 0.78 : (charging ? chargeLevel * 0.38 : 0);
 
-  // Compute IK foot world targets snapped directly onto terrain height + natural pelvis slope drop
+  // Subtle heroic contrapposto stance when standing still (looks awesome on Character Design screen!)
+  const isIdle = player.grounded && spd < 0.35;
   const strideAmp = player.grounded ? Math.min(0.32, spd * 0.038) : 0.18;
-  const legL1 = 0.36, legL2 = 0.36;
+  const legL1 = 0.40, legL2 = 0.40;
   const footTargets = [-1, 1].map(sgn => {
     const ph = player.walkTime + (sgn === 1 ? Math.PI : 0);
-    const fOff = player.grounded ? Math.sin(ph) * strideAmp : (sgn === -1 ? 0.18 : -0.22);
-    const lift = player.grounded ? Math.max(0, Math.cos(ph)) * Math.min(0.24, spd * 0.028) : (sgn === -1 ? 0.14 : 0.24);
-    const fx = px + cy * (0.18 * sgn) + sy * fOff;
-    const fz = pz - sy * (0.18 * sgn) + cy * fOff;
+    const fOff = isIdle ? (sgn === -1 ? 0.09 : -0.07) : (player.grounded ? Math.sin(ph) * strideAmp : (sgn === -1 ? 0.18 : -0.22));
+    const lift = isIdle ? 0 : (player.grounded ? Math.max(0, Math.cos(ph)) * Math.min(0.24, spd * 0.028) : (sgn === -1 ? 0.14 : 0.24));
+    const stanceX = isIdle ? 0.21 * sgn : 0.18 * sgn;
+    const fx = px + cy * stanceX + sy * fOff;
+    const fz = pz - sy * stanceX + cy * fOff;
     const groundY = player.grounded ? getTerrainHeight(fx, fz) : player.y;
-    return { x: fx, y: groundY + 0.10 + lift, z: fz, gY: groundY, sgn, nor: getTerrainNormal(fx, fz) };
+    return { x: fx, y: groundY + 0.09 + lift, z: fz, gY: groundY, sgn, nor: getTerrainNormal(fx, fz) };
   });
   const minFootY = Math.min(footTargets[0].y, footTargets[1].y);
-  const ikDrop = player.grounded ? clamp((player.y + 0.08) - minFootY, 0, 0.26) : 0;
+  const ikDrop = player.grounded ? clamp((player.y + 0.08) - minFootY, 0, 0.24) : 0;
   const py = player.y + bob - ikDrop;
   const pt = (r, u, f) => [px + cy * r + sy * f, py + u, pz - sy * r + cy * f];
 
-  // 1. Real 2-Bone IK Articulated Legs & Terrain-Aligned Cuffed Leather Boots
+  // 1. Taller 2-Bone IK Articulated Legs + Knee Guards + Cuffed Leather Boots
   for (const ft of footTargets) {
-    const hip = [px + cy * (0.18 * ft.sgn), py + 0.72, pz - sy * (0.18 * ft.sgn)];
-    const kneePole = [sy * 0.95 + cy * 0.15 * ft.sgn, 0.15, cy * 0.95 - sy * 0.15 * ft.sgn];
+    const hip = [px + cy * (0.16 * ft.sgn), py + 0.80, pz - sy * (0.16 * ft.sgn)];
+    const kneePole = [sy * 0.96 + cy * 0.14 * ft.sgn, 0.14, cy * 0.96 - sy * 0.14 * ft.sgn];
     const ik = solve2BoneIK(hip, [ft.x, ft.y, ft.z], legL1, legL2, kneePole);
-    drawBoneSeg(hip, ik.mid, 0.17, 0.18, of.coatDark, hf, 0.024, 0.02);
-    drawBoneSeg(ik.mid, ik.end, 0.19, 0.20, of.boots, hf, 0.026, 0.02);
-    // Bronze shin cuff near knee
-    const cuff = [lerp(ik.mid[0], ik.end[0], 0.28), lerp(ik.mid[1], ik.end[1], 0.28), lerp(ik.mid[2], ik.end[2], 0.28)];
-    m4.trs(modelMat, cuff[0], cuff[1], cuff[2], 0, yaw, 0, 0.22, 0.06, 0.23);
-    drawMesh(MESH.box, modelMat, of.trim, 0.12, hf, 1, 0, 3, 0.2, 0);
-    // Boot toe cap & sole aligned to terrain slope!
+    // Tailored dark trousers / thigh
+    drawBoneSeg(hip, ik.mid, 0.165, 0.175, of.coatDark, hf, 0.022, 0.02);
+    // Sculpted gold-rimmed knee guard
+    m4.trs(modelMat, ik.mid[0] + sy * 0.06, ik.mid[1], ik.mid[2] + cy * 0.06, 0, yaw, 0, 0.14, 0.11, 0.10);
+    drawMesh(MESH.sphere, modelMat, of.trim, 0.18, hf, 1, 0, 3, 0.35, 0.014);
+    // Leather boot shaft + top folded cuff + gold buckle strap
+    drawBoneSeg(ik.mid, ik.end, 0.175, 0.185, of.boots, hf, 0.024, 0.02);
+    const cuff = [lerp(ik.mid[0], ik.end[0], 0.24), lerp(ik.mid[1], ik.end[1], 0.24), lerp(ik.mid[2], ik.end[2], 0.24)];
+    m4.trs(modelMat, cuff[0], cuff[1], cuff[2], 0, yaw, 0, 0.21, 0.07, 0.22);
+    drawMesh(MESH.box, modelMat, of.trim, 0.18, hf, 1, 0, 3, 0.25, 0);
+    // Boot toe & dark armored sole aligned to ground slope
     const slopePitch = clamp(-(ft.nor[0] * sy + ft.nor[2] * cy) * 0.9, -0.42, 0.42);
-    m4.trs(modelMat, ik.end[0] + sy * 0.08, ik.end[1] - 0.03, ik.end[2] + cy * 0.08, slopePitch, yaw, 0, 0.20, 0.13, 0.29);
-    drawMesh(MESH.box, modelMat, [of.boots[0]*0.78, of.boots[1]*0.78, of.boots[2]*0.78], 0, hf, 1, 0, 3, 0.25, 0.02);
+    m4.trs(modelMat, ik.end[0] + sy * 0.09, ik.end[1] - 0.02, ik.end[2] + cy * 0.09, slopePitch, yaw, 0, 0.185, 0.115, 0.28);
+    drawMesh(MESH.box, modelMat, [of.boots[0]*0.82, of.boots[1]*0.82, of.boots[2]*0.82], 0, hf, 1, 0, 3, 0.25, 0.018);
+    m4.trs(modelMat, ik.end[0] + sy * 0.08, ik.end[1] - 0.07, ik.end[2] + cy * 0.08, slopePitch, yaw, 0, 0.195, 0.04, 0.30);
+    drawMesh(MESH.box, modelMat, [0.10, 0.09, 0.09], 0, hf, 1, 0, 0, 0, 0);
   }
 
-  // 2. Layered Pleated Mage Coat Skirt + Cream Front Tabard + Gold Hem
-  m4.trs(modelMat, px, py + 0.26, pz, lean * 0.35, yaw, 0, 0.56, 0.68, 0.54);
-  drawMesh(MESH.robe, modelMat, of.coat, 0.04, hf, 1, 0, 3, 0.48, 0.038);
-  // Subtle gold bottom hem ring
-  m4.trs(modelMat, px, py + 0.28, pz, lean * 0.35, yaw, 0, 0.55, 0.06, 0.53);
-  drawMesh(MESH.ring, modelMat, of.trim, 0.12, hf, 1, 0, 3, 0.25, 0);
-  // Front cream tabard apron panel
-  m4.trs(modelMat, ...pt(0, 0.58, 0.27), lean * 0.45, yaw, 0, 0.26, 0.58, 0.06);
-  drawMesh(MESH.box, modelMat, of.tunic, 0.04, hf, 1, 0, 3, 0.35, 0.018);
-  // Back coat tail panel
-  m4.trs(modelMat, ...pt(0, 0.56, -0.26), lean * 0.45 - 0.1, yaw, 0, 0.40, 0.54, 0.07);
-  drawMesh(MESH.box, modelMat, of.coatDark, 0.04, hf, 1, 0, 3, 0.4, 0.02);
-
-  // 3. Wide Leather Waist Belt + Gold Buckle + Hip Spell Tome & Glowing Mana Flask
-  m4.trs(modelMat, px, py + 0.87, pz, lean * 0.6, yaw, 0, 0.44, 0.44, 0.36);
-  drawMesh(MESH.ring, modelMat, [0.28, 0.18, 0.12], 0.02, hf, 1, 0, 3, 0.3, 0.016);
-  // Gold front & rear belt clasps
-  m4.trs(modelMat, ...pt(0, 0.88, 0.34), lean * 0.6, yaw, 0, 0.17, 0.15, 0.06);
-  drawMesh(MESH.box, modelMat, of.trim, 0.22, 0, 1, 0, 3, 0.2, 0);
-  m4.trs(modelMat, ...pt(0, 0.88, -0.33), lean * 0.6, yaw, 0, 0.14, 0.12, 0.05);
-  drawMesh(MESH.box, modelMat, of.trim, 0.18, 0, 1, 0, 3, 0.2, 0);
-  // Left Hip Strapped Mini Spell Tome
-  m4.trs(modelMat, ...pt(-0.44, 0.72, 0.02), lean * 0.4 + 0.12, yaw + 0.2, -0.18, 0.12, 0.28, 0.24);
-  drawMesh(MESH.box, modelMat, [0.46, 0.16, 0.16], 0.06, hf, 1, 0, 3, 0.3, 0.018);
-  m4.trs(modelMat, ...pt(-0.44, 0.72, 0.04), lean * 0.4 + 0.12, yaw + 0.2, -0.18, 0.09, 0.24, 0.21);
-  drawMesh(MESH.box, modelMat, [0.95, 0.91, 0.78], 0.06, 0, 1, 0, 0, 0, 0);
-  // Right Hip Glowing Mana Potion Flask
-  m4.trs(modelMat, ...pt(0.42, 0.71, -0.05), 0.12, yaw, 0.2, 0.10, 0.12, 0.10);
-  drawMesh(MESH.sphere, modelMat, activeEl.rgb, 0.75, 0, 0.94, 0, 0, 0, 0.014);
-  m4.trs(modelMat, ...pt(0.41, 0.82, -0.05), 0.12, yaw, 0.2, 0.045, 0.06, 0.045);
-  drawMesh(MESH.box, modelMat, [0.68, 0.50, 0.30], 0, 0, 1, 0, 0, 0, 0);
-
-  // 4. Sculpted Torso Tunic, Collar V-Trim, Shoulder Mantle & Glowing Chest Brooch
-  m4.trs(modelMat, px, py + 0.90, pz, lean, yaw, 0, 0.76, 0.74, 0.60);
-  drawMesh(MESH.torso, modelMat, of.tunic, 0.04, hf, 1, 0, 3, 0.4, 0.032);
-  // Outer jacket sides / shoulder mantle
-  m4.trs(modelMat, px, py + 1.30, pz, lean, yaw, 0, 0.62, 0.28, 0.52);
-  drawMesh(MESH.robe, modelMat, of.coat, 0.05, hf, 1, 0, 3, 0.46, 0.034);
-  // Sculpted twin shoulder pauldrons with gold trim
+  // 2. Open-Front Layered Coat Tails (left/right flaring panels + long back tail so IK legs show cleanly!)
+  const skirtSway = isIdle ? Math.sin(simTime * 2.1) * 0.035 : Math.min(0.28, spd * 0.025);
   for (const sgn of [-1, 1]) {
-    m4.trs(modelMat, ...pt(0.42 * sgn, 1.36, 0), lean, yaw, -0.22 * sgn, 0.22, 0.14, 0.24);
-    drawMesh(MESH.sphere, modelMat, of.coatDark, 0.05, hf, 1, 0, 3, 0.4, 0.025);
-    m4.trs(modelMat, ...pt(0.45 * sgn, 1.33, 0), lean, yaw, -0.22 * sgn, 0.20, 0.045, 0.23);
-    drawMesh(MESH.sphere, modelMat, of.trim, 0.20, 0, 1, 0, 3, 0.2, 0);
+    m4.trs(modelMat, ...pt(0.24 * sgn, 0.62, 0.04 - skirtSway * 0.2), lean * 0.3 + 0.04 + skirtSway * 0.5, yaw + 0.24 * sgn, 0.18 * sgn, 0.22, 0.56, 0.30);
+    drawMesh(MESH.box, modelMat, of.coat, 0.04, hf, 1, 0, 3, 0.45, 0.026);
+    // Gold vertical hem edge strip
+    m4.trs(modelMat, ...pt(0.27 * sgn, 0.36, 0.04 - skirtSway * 0.35), lean * 0.3 + 0.04 + skirtSway * 0.5, yaw + 0.24 * sgn, 0.18 * sgn, 0.23, 0.045, 0.31);
+    drawMesh(MESH.box, modelMat, of.trim, 0.18, hf, 1, 0, 3, 0.2, 0);
   }
-  // Glowing elemental chest brooch
-  m4.trs(modelMat, ...pt(0, 1.30, 0.30), lean, yaw, 0, 0.11, 0.11, 0.06);
-  drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.88, 0, 1, 0, 0, 0, 0);
-  m4.trs(modelMat, ...pt(0, 1.30, 0.28), lean, yaw, 0, 0.13, 0.13, 0.04);
-  drawMesh(MESH.sphere, modelMat, of.trim, 0.25, 0, 1, 0, 0, 0, 0);
+  // Rear split swallowtail coat panel
+  m4.trs(modelMat, ...pt(0, 0.58, -0.25 - skirtSway * 0.3), lean * 0.35 - 0.16 - skirtSway * 0.7, yaw, 0, 0.46, 0.62, 0.07);
+  drawMesh(MESH.box, modelMat, of.coatDark, 0.04, hf, 1, 0, 3, 0.44, 0.026);
+  m4.trs(modelMat, ...pt(0, 0.28, -0.30 - skirtSway * 0.5), lean * 0.35 - 0.16 - skirtSway * 0.7, yaw, 0, 0.47, 0.055, 0.08);
+  drawMesh(MESH.box, modelMat, of.trim, 0.2, hf, 1, 0, 3, 0.2, 0);
+  // Short sculpted cream center tunic flap
+  m4.trs(modelMat, ...pt(0, 0.72, 0.20), lean * 0.4 - 0.08, yaw, 0, 0.22, 0.34, 0.06);
+  drawMesh(MESH.box, modelMat, of.tunic, 0.04, hf, 1, 0, 3, 0.35, 0.016);
+  // Floating elemental ribbon accent on right waist
+  m4.trs(modelMat, ...pt(0.28, 0.56, 0.20), 0.16 + skirtSway, yaw - 0.2, 0.16, 0.07, 0.52, 0.03);
+  drawMesh(MESH.box, modelMat, activeEl.rgb, 0.45, 0, 1, 0, 0, 0, 0);
 
-  // 5. Articulated Sleeved Left Arm + Gold Cuff + Leather Glove (+ casting sigil!)
-  const lPitch = lean + swing * 0.62 - castRaise * 0.95;
-  m4.trs(modelMat, ...pt(-0.48, 1.15 + castRaise * 0.16, Math.sin(castRaise) * 0.22), lPitch, yaw, 0.18, 0.17, 0.46, 0.17);
-  drawMesh(MESH.box, modelMat, of.coat, 0.04, hf, 1, 0, 3, 0.35, 0.028);
-  m4.trs(modelMat, ...pt(-0.52, 0.96 + castRaise * 0.22, -Math.sin(lPitch) * 0.18), lPitch, yaw, 0.18, 0.19, 0.07, 0.19);
-  drawMesh(MESH.box, modelMat, of.trim, 0.18, 0, 1, 0, 3, 0.2, 0);
-  m4.trs(modelMat, ...pt(-0.54, 0.86 + castRaise * 0.28, -Math.sin(lPitch) * 0.26), lPitch, yaw, 0.16, 0.13, 0.15, 0.13);
-  drawMesh(MESH.sphere, modelMat, [0.28, 0.20, 0.16], 0, hf, 1, 0, 3, 0.25, 0.018);
-  if (castRaise > 0.2) {
-    m4.trs(modelMat, ...pt(-0.58, 1.0 + castRaise * 0.3, 0.42), simTime * 4, yaw, 0, 0.26, 0.26, 0.05);
+  // 3. Tapered Sculpted Torso, Tunic Vest, White Lapels, Diagonal Baldric & Waist Belt
+  m4.trs(modelMat, ...pt(0, 0.90, 0), lean * 0.5, yaw, 0, 0.36, 0.32, 0.28);
+  drawMesh(MESH.ring, modelMat, [0.27, 0.17, 0.11], 0.02, hf, 1, 0, 3, 0.3, 0.014);
+  // Ornate front & rear gold belt buckles
+  m4.trs(modelMat, ...pt(0, 0.90, 0.26), lean * 0.5, yaw, 0, 0.15, 0.13, 0.055);
+  drawMesh(MESH.box, modelMat, of.trim, 0.24, 0, 1, 0, 3, 0.2, 0);
+  m4.trs(modelMat, ...pt(0, 0.90, -0.25), lean * 0.5, yaw, 0, 0.13, 0.11, 0.045);
+  drawMesh(MESH.box, modelMat, of.trim, 0.20, 0, 1, 0, 3, 0.2, 0);
+
+  // Left Hip: Leather-bound Mini Spell Tome + gold spine
+  m4.trs(modelMat, ...pt(-0.37, 0.75, 0.05), lean * 0.35 + 0.10, yaw + 0.25, -0.22, 0.11, 0.27, 0.22);
+  drawMesh(MESH.box, modelMat, [0.46, 0.14, 0.15], 0.05, hf, 1, 0, 3, 0.3, 0.016);
+  m4.trs(modelMat, ...pt(-0.37, 0.75, 0.07), lean * 0.35 + 0.10, yaw + 0.25, -0.22, 0.08, 0.23, 0.19);
+  drawMesh(MESH.box, modelMat, [0.96, 0.93, 0.80], 0.06, 0, 1, 0, 0, 0, 0);
+  m4.trs(modelMat, ...pt(-0.42, 0.75, 0.05), lean * 0.35 + 0.10, yaw + 0.25, -0.22, 0.04, 0.28, 0.05);
+  drawMesh(MESH.box, modelMat, of.trim, 0.22, 0, 1, 0, 0, 0, 0);
+
+  // Right Hip: Glowing Mana Potion Flask + Cork + Travel Pouch
+  m4.trs(modelMat, ...pt(0.35, 0.74, -0.02), 0.10, yaw, 0.24, 0.095, 0.115, 0.095);
+  drawMesh(MESH.sphere, modelMat, activeEl.rgb, 0.80, 0, 0.94, 0, 0, 0, 0.014);
+  m4.trs(modelMat, ...pt(0.33, 0.84, -0.02), 0.10, yaw, 0.24, 0.045, 0.055, 0.045);
+  drawMesh(MESH.box, modelMat, [0.68, 0.50, 0.30], 0, 0, 1, 0, 0, 0, 0);
+  m4.trs(modelMat, ...pt(0.32, 0.80, 0.16), lean * 0.35, yaw - 0.3, 0.1, 0.14, 0.15, 0.10);
+  drawMesh(MESH.box, modelMat, [0.36, 0.24, 0.15], 0.02, hf, 1, 0, 3, 0.25, 0.012);
+
+  // Tapered Waist + Sculpted Chest Vest
+  m4.trs(modelMat, ...pt(0, 0.94, 0), lean, yaw, 0, 0.54, 0.58, 0.44);
+  drawMesh(MESH.torso, modelMat, of.tunic, 0.04, hf, 1, 0, 3, 0.38, 0.026);
+  // Tailored outer coat chest lapels (left & right framing cream shirt!)
+  for (const sgn of [-1, 1]) {
+    m4.trs(modelMat, ...pt(0.18 * sgn, 1.18, 0.06), lean, yaw, 0.14 * sgn, 0.18, 0.44, 0.32);
+    drawMesh(MESH.box, modelMat, of.coat, 0.04, hf, 1, 0, 3, 0.44, 0.022);
+    m4.trs(modelMat, ...pt(0.10 * sgn, 1.24, 0.21), lean, yaw, 0.22 * sgn, 0.045, 0.32, 0.04);
+    drawMesh(MESH.box, modelMat, of.trim, 0.20, hf, 1, 0, 0, 0, 0);
+  }
+  // Diagonal leather baldric strap across chest
+  m4.trs(modelMat, ...pt(0, 1.16, 0.22), lean, yaw, -0.58, 0.065, 0.56, 0.035);
+  drawMesh(MESH.box, modelMat, [0.30, 0.19, 0.13], 0.02, hf, 1, 0, 3, 0.2, 0);
+  // High ornate standing collar + sculpted shoulder mantle & twin pauldrons
+  m4.trs(modelMat, ...pt(0, 1.37, -0.01), lean, yaw, 0, 0.50, 0.18, 0.42);
+  drawMesh(MESH.robe, modelMat, of.coat, 0.05, hf, 1, 0, 3, 0.45, 0.028);
+  m4.trs(modelMat, ...pt(0, 1.46, -0.02), lean, yaw, 0, 0.24, 0.16, 0.22);
+  drawMesh(MESH.ring, modelMat, of.coatDark, 0.04, hf, 1, 0, 3, 0.35, 0.016);
+  for (const sgn of [-1, 1]) {
+    m4.trs(modelMat, ...pt(0.36 * sgn, 1.39, 0), lean, yaw, -0.26 * sgn, 0.20, 0.125, 0.22);
+    drawMesh(MESH.sphere, modelMat, of.coatDark, 0.05, hf, 1, 0, 3, 0.4, 0.024);
+    m4.trs(modelMat, ...pt(0.39 * sgn, 1.36, 0), lean, yaw, -0.26 * sgn, 0.185, 0.04, 0.21);
+    drawMesh(MESH.sphere, modelMat, of.trim, 0.24, 0, 1, 0, 0, 0, 0);
+  }
+  // Glowing elemental chest brooch + cravat ribbon
+  m4.trs(modelMat, ...pt(0, 1.34, 0.275), lean, yaw, 0, 0.095, 0.115, 0.055);
+  drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.94, 0, 1, 0, 0, 0, 0);
+  m4.trs(modelMat, ...pt(0, 1.34, 0.245), lean, yaw, 0, 0.082, 0.082, 0.032);
+  drawMesh(MESH.sphere, modelMat, of.trim, 0.28, 0, 1, 0, 0, 0, 0);
+
+  // 4. Dual 2-Bone IK Arms (Left arm poised/casting sigil, Right arm locked to weapon grip!)
+  const lShoulder = pt(-0.34, 1.36, 0);
+  const lTarget = castRaise > 0.12
+    ? pt(-0.48, 1.24 + castRaise * 0.28, 0.46)
+    : pt(-0.46, isIdle ? 0.98 + breathe : 1.00, isIdle ? 0.14 : -swing * 0.34);
+  const lPole = [-cy * 0.72 - sy * 0.65, -0.25, sy * 0.72 - cy * 0.65];
+  const lIK = solve2BoneIK(lShoulder, lTarget, 0.30, 0.28, lPole);
+  drawBoneSeg(lShoulder, lIK.mid, 0.135, 0.145, of.coat, hf, 0.022, 0.04);
+  drawBoneSeg(lIK.mid, lIK.end, 0.125, 0.135, of.coatDark, hf, 0.020, 0.04);
+  m4.trs(modelMat, lIK.end[0], lIK.end[1], lIK.end[2], 0, yaw, 0, 0.115, 0.12, 0.115);
+  drawMesh(MESH.sphere, modelMat, [0.27, 0.19, 0.15], 0, hf, 1, 0, 3, 0.25, 0.015);
+  // Gold wrist cuff on left forearm
+  m4.trs(modelMat, lerp(lIK.mid[0], lIK.end[0], 0.76), lerp(lIK.mid[1], lIK.end[1], 0.76), lerp(lIK.mid[2], lIK.end[2], 0.76), 0, yaw, 0, 0.145, 0.055, 0.15);
+  drawMesh(MESH.box, modelMat, of.trim, 0.2, 0, 1, 0, 0, 0, 0);
+  if (castRaise > 0.18 || (charStudioOpen && Math.sin(simTime * 1.6) > 0.45)) {
+    const sAmt = castRaise > 0.18 ? 0.26 : 0.18;
+    m4.trs(modelMat, lIK.end[0] + sy * 0.16, lIK.end[1] + 0.08, lIK.end[2] + cy * 0.16, simTime * 3.8, yaw, 0, sAmt, sAmt, 0.04);
     drawMesh(MESH.halo, modelMat, activeEl.rgb, 0.92, 0, 0.9, 0, 0, 0, 0);
   }
 
-  // Right Arm 2-Bone IK locked directly to the Staff grip point!
-  const rShoulder = pt(0.38, 1.32, 0);
-  const stGrip = pt(0.60, 1.08 + castRaise * 0.28 + Math.sin(simTime * 2.2) * 0.02, 0.32 + castRaise * 0.42);
-  const armPole = [cy * 0.65 - sy * 0.72, -0.35, -sy * 0.65 - cy * 0.72];
-  const rIK = solve2BoneIK(rShoulder, stGrip, 0.32, 0.30, armPole);
-  drawBoneSeg(rShoulder, rIK.mid, 0.15, 0.16, of.coat, hf, 0.024, 0.04);
-  drawBoneSeg(rIK.mid, rIK.end, 0.14, 0.15, of.coatDark, hf, 0.022, 0.04);
-  m4.trs(modelMat, rIK.end[0], rIK.end[1], rIK.end[2], 0, yaw, 0, 0.13, 0.14, 0.13);
-  drawMesh(MESH.sphere, modelMat, [0.28, 0.20, 0.16], 0, hf, 1, 0, 3, 0.25, 0.018);
+  const rShoulder = pt(0.34, 1.36, 0);
+  const stGrip = pt(0.56, 1.12 + castRaise * 0.28 + Math.sin(simTime * 2.2) * 0.02, 0.30 + castRaise * 0.40);
+  const armPole = [cy * 0.68 - sy * 0.70, -0.30, -sy * 0.68 - cy * 0.70];
+  const rIK = solve2BoneIK(rShoulder, stGrip, 0.30, 0.28, armPole);
+  drawBoneSeg(rShoulder, rIK.mid, 0.135, 0.145, of.coat, hf, 0.022, 0.04);
+  drawBoneSeg(rIK.mid, rIK.end, 0.125, 0.135, of.coatDark, hf, 0.020, 0.04);
+  m4.trs(modelMat, rIK.end[0], rIK.end[1], rIK.end[2], 0, yaw, 0, 0.115, 0.12, 0.115);
+  drawMesh(MESH.sphere, modelMat, [0.27, 0.19, 0.15], 0, hf, 1, 0, 3, 0.25, 0.015);
+  m4.trs(modelMat, lerp(rIK.mid[0], rIK.end[0], 0.76), lerp(rIK.mid[1], rIK.end[1], 0.76), lerp(rIK.mid[2], rIK.end[2], 0.76), 0, yaw, 0, 0.145, 0.055, 0.15);
+  drawMesh(MESH.box, modelMat, of.trim, 0.2, 0, 1, 0, 0, 0, 0);
 
-  // 6. Real Verlet Cloth Physics Cape (with gold hem band!) & Elemental Scarf Ribbon
+  // 5. Real Verlet Cloth Physics Cape (with gold hem band!) & Elemental Scarf Ribbon
   for (let i = 1; i < capeChain.length; i++) {
     const a = capeChain[i - 1], b = capeChain[i];
     const mx = (a.x + b.x) * 0.5, my = (a.y + b.y) * 0.5, mz = (a.z + b.z) * 0.5;
@@ -5689,12 +6032,12 @@ function drawPlayer(activeEl) {
     const segLen = Math.hypot(dx, dy, dz) || 0.3;
     const pYaw = Math.atan2(dx, dz);
     const pPitch = Math.atan2(Math.hypot(dx, dz), dy);
-    const wid = 0.60 + i * 0.08;
-    m4.trs(modelMat, mx, my, mz, pPitch, pYaw, 0, wid, segLen * 1.38, 0.09);
-    drawMesh(MESH.box, modelMat, of.cape, 0.04, hf, 1, 0, 3, 0.4, 0.026);
+    const wid = 0.54 + i * 0.085;
+    m4.trs(modelMat, mx, my, mz, pPitch, pYaw, 0, wid, segLen * 1.38, 0.08);
+    drawMesh(MESH.box, modelMat, of.cape, 0.04, hf, 1, 0, 3, 0.4, 0.024);
     if (i === capeChain.length - 1) {
-      m4.trs(modelMat, b.x, b.y + 0.04, b.z, pPitch, pYaw, 0, wid * 0.98, 0.08, 0.105);
-      drawMesh(MESH.box, modelMat, of.trim, 0.22, 0, 1, 0, 3, 0.2, 0);
+      m4.trs(modelMat, b.x, b.y + 0.04, b.z, pPitch, pYaw, 0, wid * 0.98, 0.075, 0.095);
+      drawMesh(MESH.box, modelMat, of.trim, 0.24, 0, 1, 0, 3, 0.2, 0);
     }
   }
   for (let i = 1; i < scarfChain.length; i++) {
@@ -5704,9 +6047,9 @@ function drawPlayer(activeEl) {
     const segLen = Math.hypot(dx, dy, dz) || 0.22;
     const pYaw = Math.atan2(dx, dz);
     const pPitch = Math.atan2(Math.hypot(dx, dz), dy);
-    const wid = Math.max(0.08, 0.21 - i * 0.025);
-    m4.trs(modelMat, mx, my, mz, pPitch, pYaw, 0, wid, segLen * 1.38, 0.06);
-    drawMesh(MESH.box, modelMat, activeEl.rgb, 0.54, 0, 1, 0, 0, 0, 0);
+    const wid = Math.max(0.075, 0.19 - i * 0.022);
+    m4.trs(modelMat, mx, my, mz, pPitch, pYaw, 0, wid, segLen * 1.38, 0.055);
+    drawMesh(MESH.box, modelMat, activeEl.rgb, 0.55, 0, 1, 0, 0, 0, 0);
   }
 
   // Glide arcane wings when gliding!
@@ -5718,77 +6061,173 @@ function drawPlayer(activeEl) {
     drawMesh(MESH.wing, modelMat, activeEl.rgb, 0.82, 0, 0.88, 0, 0, 0, 0);
   }
 
-  // 7. Sculpted Head + Layered Hair Bangs, Side Locks, Flowing Ponytail & Anime Eyes
-  m4.trs(modelMat, px, py + 1.72, pz, 0, yaw, 0, 0.31, 0.33, 0.30);
-  drawMesh(MESH.sphere, modelMat, [0.97, 0.83, 0.71], 0.04, hf, 1, 0, 3, 0.35, 0.036);
-  // Crisp anime eyes: dark lash + vivid iris + bright catchlight!
+  // 6. Slender Neck + Expressive Sculpted Anime Face (3-layer eyes, brows, blush, smile!)
+  const headTilt = isIdle ? Math.sin(simTime * 1.3) * 0.03 : 0;
+  m4.trs(modelMat, ...pt(0, 1.50, 0.01), 0, yaw, 0, 0.11, 0.18, 0.11);
+  drawMesh(MESH.torso, modelMat, skin.rgb, 0.02, hf, 1, 0, 3, 0.25, 0.016);
+  // Head oval
+  m4.trs(modelMat, ...pt(0, 1.76, 0.01), headTilt, yaw, 0, 0.295, 0.315, 0.285);
+  drawMesh(MESH.sphere, modelMat, skin.rgb, 0.04, hf, 1, 0, 3, 0.34, 0.032);
+  // 3-layer anime eyes + eyebrow arcs + gentle cheek blush
   for (const sgn of [-1, 1]) {
-    m4.trs(modelMat, ...pt(0.11 * sgn, 1.73, 0.265), 0, yaw, 0, 0.056, 0.072, 0.032);
-    drawMesh(MESH.sphere, modelMat, [0.10, 0.13, 0.20], 0.06, 0, 1, 0, 0, 0, 0);
-    m4.trs(modelMat, ...pt(0.11 * sgn, 1.72, 0.282), 0, yaw, 0, 0.038, 0.048, 0.024);
-    drawMesh(MESH.sphere, modelMat, activeEl.rgb, 0.42, 0, 1, 0, 0, 0, 0);
-    m4.trs(modelMat, ...pt(0.11 * sgn + 0.016, 1.755, 0.292), 0, yaw, 0, 0.017, 0.019, 0.015);
-    drawMesh(MESH.sphere, modelMat, [1, 1, 1], 0.9, 0, 1, 0, 0, 0, 0);
+    // Upper dark lash & eye socket
+    m4.trs(modelMat, ...pt(0.105 * sgn, 1.77, 0.258), 0, yaw, 0, 0.056, 0.072, 0.028);
+    drawMesh(MESH.sphere, modelMat, [0.09, 0.11, 0.17], 0.04, 0, 1, 0, 0, 0, 0);
+    // Vivid elemental iris
+    m4.trs(modelMat, ...pt(0.105 * sgn, 1.76, 0.273), 0, yaw, 0, 0.040, 0.050, 0.022);
+    drawMesh(MESH.sphere, modelMat, activeEl.rgb, 0.45, 0, 1, 0, 0, 0, 0);
+    // Crisp primary & secondary catchlights
+    m4.trs(modelMat, ...pt(0.105 * sgn + 0.016, 1.792, 0.284), 0, yaw, 0, 0.017, 0.019, 0.012);
+    drawMesh(MESH.sphere, modelMat, [1, 1, 1], 0.96, 0, 1, 0, 0, 0, 0);
+    m4.trs(modelMat, ...pt(0.105 * sgn - 0.014, 1.738, 0.284), 0, yaw, 0, 0.009, 0.009, 0.009);
+    drawMesh(MESH.sphere, modelMat, [1, 0.98, 0.92], 0.85, 0, 1, 0, 0, 0, 0);
+    // Expressive eyebrow matching hair tone
+    m4.trs(modelMat, ...pt(0.108 * sgn, 1.855, 0.252), 0, yaw, -0.14 * sgn, 0.088, 0.018, 0.02);
+    drawMesh(MESH.box, modelMat, hair.rgb, 0.02, 0, 1, 0, 0, 0, 0);
+    // Soft rosy cheek blush
+    m4.trs(modelMat, ...pt(0.165 * sgn, 1.70, 0.238), 0, yaw, 0, 0.048, 0.024, 0.015);
+    drawMesh(MESH.sphere, modelMat, [0.96, 0.56, 0.56], 0.16, 0, 0.55, 0, 0, 0, 0);
   }
-  // Hair cap, bangs & side locks framing face
-  m4.trs(modelMat, ...pt(0, 1.80, -0.04), -0.08, yaw, 0, 0.34, 0.27, 0.34);
-  drawMesh(MESH.sphere, modelMat, hair.rgb, 0.03, hf, 1, 0, 3, 0.35, 0.028);
-  m4.trs(modelMat, ...pt(0, 1.89, 0.21), 0.28, yaw, 0, 0.40, 0.16, 0.16);
-  drawMesh(MESH.box, modelMat, hair.rgb, 0.03, hf, 1, 0, 3, 0.3, 0.018);
-  for (const sgn of [-1, 1]) {
-    m4.trs(modelMat, ...pt(0.28 * sgn, 1.66, 0.08), 0.08, yaw, 0.12 * sgn, 0.10, 0.32, 0.13);
-    drawMesh(MESH.box, modelMat, hair.rgb, 0.03, hf, 1, 0, 3, 0.32, 0.018);
-  }
-  // Flowing back ponytail bouncing gently with movement (clearly visible in 3rd-person!)
-  const ptSway = Math.sin(simTime * 3.8 + player.walkTime * 0.5) * 0.08 + Math.min(0.45, spd * 0.035);
-  m4.trs(modelMat, ...pt(0, 1.62, -0.34 - ptSway * 0.35), 0.38 + ptSway, yaw, 0, 0.15, 0.36, 0.14);
-  drawMesh(MESH.sphere, modelMat, hair.rgb, 0.03, hf, 1, 0, 3, 0.35, 0.022);
-  m4.trs(modelMat, ...pt(0, 1.72, -0.31), 0.2, yaw, 0, 0.10, 0.06, 0.09);
-  drawMesh(MESH.sphere, modelMat, of.trim, 0.2, 0, 1, 0, 0, 0, 0);
+  // Subtle warm smile dash
+  m4.trs(modelMat, ...pt(0, 1.655, 0.275), 0.1, yaw, 0, 0.068, 0.014, 0.018);
+  drawMesh(MESH.box, modelMat, [0.68, 0.34, 0.34], 0.04, 0, 1, 0, 0, 0, 0);
 
-  // 8. Ornate Pointed Mage Hat + Braided Gold Brim Ring + Brooch + Floating Star Charm
-  m4.trs(modelMat, px, py + 1.97, pz, -0.1, yaw, 0, 0.86, 0.9, 0.86);
-  drawMesh(MESH.hatBrim, modelMat, of.coatDark, 0.05, hf, 1, 0, 3, 0.45, 0.032);
-  m4.trs(modelMat, px, py + 1.97, pz, -0.1, yaw, 0, 0.85, 0.28, 0.85);
-  drawMesh(MESH.halo, modelMat, of.trim, 0.24, 0, 1, 0, 0, 0, 0);
-  // Snug gold ribbon band & diamond elemental emblem on front
-  m4.trs(modelMat, ...pt(0, 2.08, -0.04), -0.18, yaw, 0, 0.46, 0.95, 0.46);
-  drawMesh(MESH.hatBrim, modelMat, of.trim, 0.25, 0, 1, 0, 3, 0.3, 0.022);
-  m4.trs(modelMat, ...pt(0, 2.14, 0.43), -0.18, yaw, 0, 0.14, 0.15, 0.08);
-  drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.94, 0, 1, 0, 0, 0, 0);
-  // Tall curved crown + floating golden star charm at tip
-  m4.trs(modelMat, ...pt(0, 2.10, -0.08), -0.24, yaw, 0, 0.88, 1.02, 0.88);
-  drawMesh(MESH.hatTip, modelMat, of.coat, 0.05, hf, 1, 0, 3, 0.48, 0.04);
-  m4.trs(modelMat, ...pt(0, 3.16 + Math.sin(simTime * 3.5) * 0.04, -0.34), simTime * 1.4, simTime * 2.1, 0, 0.15, 0.15, 0.15);
-  drawMesh(MESH.crystal, modelMat, [1.0, 0.90, 0.46], 0.96, 0, 1, 0, 0, 0, 0);
-
-  // 9. Ornate Arcane Staff with Gold Ferrules, Twin Crescent Prongs & Astrolabe Rings
-  const stX = px + cy * 0.64 + sy * (0.28 + castRaise * 0.42);
-  const stY = py + 0.22 + castRaise * 0.40;
-  const stZ = pz - sy * 0.64 + cy * (0.28 + castRaise * 0.42);
-  const stPitch = 0.18 + castRaise * 0.68;
-  m4.trs(modelMat, stX, stY, stZ, stPitch, yaw, -0.08, 1.05, 1.04, 1.05);
-  drawMesh(MESH.staff, modelMat, [1, 1, 1], 0, 0, 1, 0, 2, 0.3, 0.015);
-  // Gold collar ferrules along staff
-  for (const hFrac of [0.35, 1.85]) {
-    m4.trs(modelMat, stX + sy * Math.sin(stPitch) * hFrac, stY + Math.cos(stPitch) * hFrac, stZ + cy * Math.sin(stPitch) * hFrac, stPitch, yaw, -0.08, 0.095, 0.22, 0.095);
-    drawMesh(MESH.ring, modelMat, of.trim, 0.24, 0, 1, 0, 0, 0, 0);
-  }
-  const tipX = stX + sy * (0.45 + castRaise * 1.15);
-  const tipY = stY + 2.40 + Math.sin(simTime * 4) * 0.06;
-  const tipZ = stZ + cy * (0.45 + castRaise * 1.15);
-  // Twin curved cradle prongs flanking the crystal
+  // 7. Layered Sculpted Hair (4 selectable styles!)
+  const ptSway = Math.sin(simTime * 3.4 + player.walkTime * 0.5) * 0.07 + Math.min(0.42, spd * 0.032);
+  // Base crown volume
+  m4.trs(modelMat, ...pt(0, 1.84, -0.035), -0.08, yaw, 0, 0.325, 0.265, 0.325);
+  drawMesh(MESH.sphere, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.36, 0.026);
+  // Swept layered front bangs (3 distinct tapered locks draping gracefully down over forehead!)
+  m4.trs(modelMat, ...pt(0, 2.02, 0.16), Math.PI - 0.24, yaw, 0.06, 0.125, 0.22, 0.10);
+  drawMesh(MESH.cone, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.3, 0.014);
   for (const sgn of [-1, 1]) {
-    m4.trs(modelMat, tipX + cy * 0.22 * sgn, tipY - 0.18, tipZ - sy * 0.22 * sgn, 0.15, yaw, -0.35 * sgn, 0.18, 0.44, 0.16);
-    drawMesh(MESH.horn, modelMat, of.trim, 0.28, 0, 1, 0, 3, 0.25, 0);
+    m4.trs(modelMat, ...pt(0.14 * sgn, 2.01, 0.15), Math.PI - 0.22, yaw, -0.22 * sgn, 0.115, 0.21, 0.10);
+    drawMesh(MESH.cone, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.3, 0.014);
+    // Face-framing side locks
+    m4.trs(modelMat, ...pt(0.26 * sgn, 1.68, 0.09), 0.08, yaw, 0.10 * sgn, 0.095, 0.34, 0.12);
+    drawMesh(MESH.box, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.32, 0.016);
   }
-  // Spinning elemental crystal + dual counter-rotating golden astrolabe rings
-  m4.trs(modelMat, tipX, tipY, tipZ, simTime * 1.4, simTime * 2.2, 0, 0.33, 0.38, 0.33);
-  drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.96, 0, 1, 0, 0, 0, 0);
-  m4.trs(modelMat, tipX, tipY, tipZ, simTime * 1.9, -simTime * 1.4, 0.5, 0.40, 0.40, 0.40);
-  drawMesh(MESH.halo, modelMat, [1.0, 0.90, 0.52], 0.88, 0, 1, 0, 0, 0, 0);
-  m4.trs(modelMat, tipX, tipY, tipZ, -simTime * 1.5, simTime * 2.1, -0.6, 0.29, 0.29, 0.29);
-  drawMesh(MESH.halo, modelMat, activeEl.rgb, 0.85, 0, 1, 0, 0, 0, 0);
+  if (heroHairStyle === 'ponytail') {
+    m4.trs(modelMat, ...pt(0, 1.76, -0.29), 0.2, yaw, 0, 0.105, 0.065, 0.095);
+    drawMesh(MESH.sphere, modelMat, of.trim, 0.24, 0, 1, 0, 0, 0, 0);
+    m4.trs(modelMat, ...pt(0, 1.59, -0.35 - ptSway * 0.32), 0.38 + ptSway, yaw, 0, 0.155, 0.42, 0.145);
+    drawMesh(MESH.sphere, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.36, 0.022);
+    m4.trs(modelMat, ...pt(0, 1.38, -0.44 - ptSway * 0.42), 0.50 + ptSway, yaw, 0, 0.11, 0.28, 0.10);
+    drawMesh(MESH.cone, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.32, 0.018);
+  } else if (heroHairStyle === 'twintails') {
+    for (const sgn of [-1, 1]) {
+      m4.trs(modelMat, ...pt(0.32 * sgn, 1.78, -0.14), 0.2, yaw, -0.35 * sgn, 0.09, 0.06, 0.09);
+      drawMesh(MESH.sphere, modelMat, of.trim, 0.24, 0, 1, 0, 0, 0, 0);
+      m4.trs(modelMat, ...pt(0.42 * sgn, 1.54, -0.18 - ptSway * 0.22), 0.16 + ptSway, yaw, -0.22 * sgn, 0.125, 0.36, 0.12);
+      drawMesh(MESH.sphere, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.35, 0.02);
+      m4.trs(modelMat, ...pt(0.48 * sgn, 1.28, -0.20 - ptSway * 0.32), 0.24 + ptSway, yaw, -0.18 * sgn, 0.09, 0.24, 0.085);
+      drawMesh(MESH.cone, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.32, 0.015);
+    }
+  } else if (heroHairStyle === 'bob') {
+    m4.trs(modelMat, ...pt(0, 1.66, -0.18), 0.14, yaw, 0, 0.33, 0.24, 0.24);
+    drawMesh(MESH.sphere, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.35, 0.022);
+    for (const sgn of [-1, 1]) {
+      m4.trs(modelMat, ...pt(0.24 * sgn, 1.58, -0.02), 0.05, yaw, 0.22 * sgn, 0.13, 0.22, 0.18);
+      drawMesh(MESH.sphere, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.34, 0.018);
+    }
+  } else if (heroHairStyle === 'spiky') {
+    for (let i = 0; i < 5; i++) {
+      const a = (i - 2) * 0.56;
+      m4.trs(modelMat, ...pt(Math.sin(a) * 0.28, 1.88 + (i===2?0.06:0), -0.14 - Math.cos(a) * 0.12), -0.82, yaw + a * 0.62, -0.22 * Math.sin(a), 0.115, 0.34, 0.115);
+      drawMesh(MESH.cone, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.32, 0.016);
+    }
+  }
+
+  // 8. Selectable Headgear (Mage Hat / Traveler Hood / Astral Diadem / None)
+  if (heroHatStyle === 'hat') {
+    m4.trs(modelMat, ...pt(0, 2.00, 0), -0.10, yaw, 0, 0.84, 0.86, 0.84);
+    drawMesh(MESH.hatBrim, modelMat, of.coatDark, 0.05, hf, 1, 0, 3, 0.45, 0.030);
+    m4.trs(modelMat, ...pt(0, 2.00, 0), -0.10, yaw, 0, 0.83, 0.26, 0.83);
+    drawMesh(MESH.halo, modelMat, of.trim, 0.26, 0, 1, 0, 0, 0, 0);
+    m4.trs(modelMat, ...pt(0, 2.11, -0.04), -0.18, yaw, 0, 0.44, 0.94, 0.44);
+    drawMesh(MESH.hatBrim, modelMat, of.trim, 0.26, 0, 1, 0, 3, 0.3, 0.02);
+    m4.trs(modelMat, ...pt(0, 2.17, 0.41), -0.18, yaw, 0, 0.14, 0.15, 0.08);
+    drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.95, 0, 1, 0, 0, 0, 0);
+    m4.trs(modelMat, ...pt(0, 2.13, -0.08), -0.25, yaw, 0, 0.84, 1.04, 0.84);
+    drawMesh(MESH.hatTip, modelMat, of.coat, 0.05, hf, 1, 0, 3, 0.48, 0.038);
+    m4.trs(modelMat, ...pt(0, 3.18 + Math.sin(simTime * 3.5) * 0.04, -0.35), simTime * 1.4, simTime * 2.1, 0, 0.14, 0.14, 0.14);
+    drawMesh(MESH.crystal, modelMat, [1.0, 0.92, 0.48], 0.96, 0, 1, 0, 0, 0, 0);
+  } else if (heroHatStyle === 'hood') {
+    // Pulled-back cowl framing face & hair clearly without obscuring eyes!
+    m4.trs(modelMat, ...pt(0, 1.90, -0.17), -0.12, yaw, 0, 0.41, 0.37, 0.34);
+    drawMesh(MESH.sphere, modelMat, of.coat, 0.05, hf, 1, 0, 3, 0.45, 0.028);
+    for (const sgn of [-1, 1]) {
+      m4.trs(modelMat, ...pt(0.32 * sgn, 1.72, 0.04), 0.14, yaw, 0.16 * sgn, 0.11, 0.38, 0.22);
+      drawMesh(MESH.box, modelMat, of.coatDark, 0.04, hf, 1, 0, 3, 0.42, 0.020);
+      m4.trs(modelMat, ...pt(0.28 * sgn, 1.72, 0.15), 0.14, yaw, 0.16 * sgn, 0.035, 0.36, 0.035);
+      drawMesh(MESH.box, modelMat, of.trim, 0.22, 0, 1, 0, 0, 0, 0);
+    }
+    m4.trs(modelMat, ...pt(0, 1.92, -0.42), -0.95, yaw, 0, 0.24, 0.44, 0.22);
+    drawMesh(MESH.cone, modelMat, of.coatDark, 0.05, hf, 1, 0, 3, 0.4, 0.024);
+    m4.trs(modelMat, ...pt(0, 2.09, 0.14), 0.18, yaw, 0, 0.34, 0.055, 0.10);
+    drawMesh(MESH.box, modelMat, of.trim, 0.28, 0, 1, 0, 0, 0, 0);
+    m4.trs(modelMat, ...pt(0, 2.11, 0.21), 0.18, yaw, 0, 0.085, 0.105, 0.05);
+    drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.96, 0, 1, 0, 0, 0, 0);
+  } else if (heroHatStyle === 'crown') {
+    m4.trs(modelMat, ...pt(0, 2.00, 0), 0.06, yaw, 0, 0.34, 0.34, 0.34);
+    drawMesh(MESH.halo, modelMat, of.trim, 0.38, 0, 1, 0, 0, 0, 0);
+    for (const [ang, sc] of [[0, 0.28], [-0.55, 0.18], [0.55, 0.18]]) {
+      m4.trs(modelMat, ...pt(Math.sin(ang) * 0.31, 2.13 + (ang===0?0.05:0), Math.cos(ang) * 0.31), 0.15, yaw, -ang * 0.5, 0.075, sc, 0.06);
+      drawMesh(MESH.cone, modelMat, of.trim, 0.42, 0, 1, 0, 0, 0, 0);
+    }
+    m4.trs(modelMat, ...pt(0, 2.18, 0.33), simTime * 1.2, yaw, 0, 0.10, 0.12, 0.08);
+    drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.96, 0, 1, 0, 0, 0, 0);
+  }
+
+  // 9. Selectable Signature Weapon (Astrolabe Staff / Sunblade Scepter / Rune Halberd)
+  const stX = px + cy * 0.62 + sy * (0.28 + castRaise * 0.42);
+  const stY = py + 0.24 + castRaise * 0.38;
+  const stZ = pz - sy * 0.62 + cy * (0.28 + castRaise * 0.42);
+  const stPitch = 0.14 + castRaise * 0.68;
+  m4.trs(modelMat, stX, stY, stZ, stPitch, yaw, 0, 1.0, 1.08, 1.0);
+  drawMesh(MESH.staff, modelMat, heroWeaponStyle === 'wand' ? [0.92, 0.88, 0.78] : [1, 1, 1], 0, 0, 1, 0, heroWeaponStyle === 'wand' ? 3 : 2, 0.3, 0.015);
+  const sinP = Math.sin(stPitch), cosP = Math.cos(stPitch);
+  for (const hFrac of [0.38, 1.96]) {
+    m4.trs(modelMat, stX + sy * sinP * hFrac, stY + cosP * hFrac, stZ + cy * sinP * hFrac, stPitch, yaw, 0, 0.095, 0.28, 0.095);
+    drawMesh(MESH.ring, modelMat, of.trim, 0.28, 0, 1, 0, 0, 0, 0);
+  }
+  const tipH = 2.48;
+  const tipX = stX + sy * sinP * tipH;
+  const tipY = stY + cosP * tipH + Math.sin(simTime * 4) * 0.04;
+  const tipZ = stZ + cy * sinP * tipH;
+
+  if (heroWeaponStyle === 'staff') {
+    for (const sgn of [-1, 1]) {
+      m4.trs(modelMat, tipX + cy * 0.20 * sgn, tipY - 0.16, tipZ - sy * 0.20 * sgn, stPitch, yaw, -0.34 * sgn, 0.18, 0.44, 0.16);
+      drawMesh(MESH.horn, modelMat, of.trim, 0.28, 0, 1, 0, 3, 0.25, 0);
+    }
+    m4.trs(modelMat, tipX, tipY, tipZ, simTime * 1.4, simTime * 2.2, 0, 0.30, 0.36, 0.30);
+    drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.96, 0, 1, 0, 0, 0, 0);
+    m4.trs(modelMat, tipX, tipY, tipZ, simTime * 1.9, -simTime * 1.4, 0.5, 0.40, 0.40, 0.40);
+    drawMesh(MESH.halo, modelMat, [1.0, 0.90, 0.52], 0.88, 0, 1, 0, 0, 0, 0);
+    m4.trs(modelMat, tipX, tipY, tipZ, -simTime * 1.5, simTime * 2.1, -0.6, 0.27, 0.27, 0.27);
+    drawMesh(MESH.halo, modelMat, activeEl.rgb, 0.85, 0, 1, 0, 0, 0, 0);
+  } else if (heroWeaponStyle === 'wand') {
+    // Winged radiant Sunblade Scepter (wings standing upright facing hero forward!)
+    for (const sgn of [-1, 1]) {
+      m4.trs(modelMat, tipX + cy * 0.08 * sgn, tipY - 0.06, tipZ - sy * 0.08 * sgn, Math.PI * 0.5, yaw + (sgn < 0 ? Math.PI : 0), 0.38, 0.52, 0.09, 0.24);
+      drawMesh(MESH.wing, modelMat, of.trim, 0.45, 0, 1, 0, 0, 0, 0);
+    }
+    m4.trs(modelMat, tipX, tipY + 0.22, tipZ, stPitch, simTime * 1.8, 0, 0.22, 0.58, 0.14);
+    drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.96, 0, 1, 0, 0, 0, 0);
+    m4.trs(modelMat, tipX, tipY, tipZ, simTime * 2.2, 0, 0, 0.28, 0.28, 0.28);
+    drawMesh(MESH.halo, modelMat, [1.0, 0.94, 0.62], 0.92, 0, 1, 0, 0, 0, 0);
+  } else {
+    // Glowing crystalline Rune Halberd (bold upright crescent blade + spear tip + rear spike!)
+    m4.trs(modelMat, tipX, tipY + 0.18, tipZ, stPitch, yaw, 0, 0.16, 0.68, 0.16);
+    drawMesh(MESH.horn, modelMat, [0.92, 0.95, 1.0], 0.36, 0, 1, 0, 3, 0.3, 0);
+    m4.trs(modelMat, tipX + cy * 0.06, tipY - 0.02, tipZ - sy * 0.06, Math.PI * 0.5, yaw, 0.08, 0.68, 0.11, 0.42);
+    drawMesh(MESH.wing, modelMat, activeEl.rgb, 0.90, 0, 1, 0, 0, 0, 0);
+    m4.trs(modelMat, tipX - cy * 0.10, tipY - 0.02, tipZ + sy * 0.10, stPitch, yaw, 1.15, 0.14, 0.42, 0.14);
+    drawMesh(MESH.horn, modelMat, of.trim, 0.38, 0, 1, 0, 3, 0.25, 0);
+    m4.trs(modelMat, tipX, tipY - 0.02, tipZ, 0.15, simTime * 2.4, 0.4, 0.34, 0.34, 0.34);
+    drawMesh(MESH.halo, modelMat, activeEl.rgb, 0.88, 0, 1, 0, 0, 0, 0);
+  }
 }
 
 // Detailed, Distinct Articulated 3D Enemy Shapes (with anime outlines!)
@@ -5951,8 +6390,24 @@ function render() {
   const tm = TIME_MODES[timeModeIdx];
   const activeEl = byId(ELEMENTS, spellSlots[player.activeSlot].element);
 
-  m4.perspective(projMat, 56 * Math.PI / 180, w / Math.max(1, h), 0.4, 340);
-  m4.lookAt(viewMat, cam.x + shakeDirX * 0.4, cam.y + shakeDirY * 0.35 + recoilOffset * 0.2, cam.z, player.x, player.y + 1.85, player.z, 0, 1, 0);
+  m4.perspective(projMat, (charStudioOpen ? 46 : 56) * Math.PI / 180, w / Math.max(1, h), 0.4, 340);
+  let eyeX = cam.x + shakeDirX * 0.4, eyeY = cam.y + shakeDirY * 0.35 + recoilOffset * 0.2, eyeZ = cam.z;
+  let tgtX = player.x, tgtY = player.y + (charStudioOpen ? 1.48 : 1.85), tgtZ = player.z;
+  if (charStudioOpen) {
+    const isNarrow = canvas.clientWidth <= 760;
+    if (isNarrow) {
+      // Shift look target down so full hero (boots to staff/hat tip) sits cleanly above the bottom sheet
+      eyeY -= 1.38; tgtY -= 1.38;
+    } else {
+      // Shift look target slightly toward camera right so hero stands on left-center clear of right panel
+      const fx = tgtX - eyeX, fz = tgtZ - eyeZ;
+      const fl = Math.hypot(fx, fz) || 1;
+      const rx = -fz / fl, rz = fx / fl;
+      eyeX += rx * 0.92; eyeZ += rz * 0.92;
+      tgtX += rx * 0.92; tgtZ += rz * 0.92;
+    }
+  }
+  m4.lookAt(viewMat, eyeX, eyeY, eyeZ, tgtX, tgtY, tgtZ, 0, 1, 0);
   m4.mul(vpMat, projMat, viewMat);
 
   // Build 4 live Dynamic Magic Point Lights from closest active spells, lava, lightning & force fields!
@@ -6879,16 +7334,151 @@ document.getElementById('btn-touch-toggle').addEventListener('click', () => {
   document.body.classList.toggle('touch-mode');
 });
 
-document.getElementById('btn-play').addEventListener('click', () => {
+// ============================================================
+// CHARACTER DESIGN STUDIO CONTROLLER (First Screen & Press C)
+// ============================================================
+function renderCharStudio() {
+  const nameIn = document.getElementById('hero-name-input');
+  if (nameIn && document.activeElement !== nameIn) nameIn.value = heroName;
+
+  const mkPills = (id, list, current, onPick, getLabel = x => x.name) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = '';
+    list.forEach(item => {
+      const b = document.createElement('button');
+      b.className = 'studio-pill' + (item.id === current ? ' selected' : '');
+      b.textContent = getLabel(item);
+      b.addEventListener('click', () => {
+        audio.unlock();
+        onPick(item);
+        saveProgress();
+        renderCharStudio();
+        if (grimoireOpen) renderGrimoire();
+      });
+      el.appendChild(b);
+    });
+  };
+  const mkSwatches = (id, list, current, onPick) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = '';
+    list.forEach(item => {
+      const b = document.createElement('button');
+      b.className = 'swatch-btn' + (item.id === current ? ' selected' : '');
+      b.title = item.name;
+      b.setAttribute('aria-label', item.name);
+      b.style.background = item.hex;
+      b.addEventListener('click', () => {
+        audio.unlock();
+        onPick(item.id);
+        saveProgress();
+        renderCharStudio();
+        if (grimoireOpen) renderGrimoire();
+      });
+      el.appendChild(b);
+    });
+  };
+
+  const matchedPreset = HERO_PRESETS.find(p =>
+    p.outfit === heroOutfitId && p.hair === heroHairId && p.skin === heroSkinId &&
+    p.hairStyle === heroHairStyle && p.hat === heroHatStyle && p.weapon === heroWeaponStyle
+  );
+  mkPills('studio-presets', HERO_PRESETS, matchedPreset ? matchedPreset.id : '', p => {
+    heroOutfitId = p.outfit; heroHairId = p.hair; heroSkinId = p.skin;
+    heroHairStyle = p.hairStyle; heroHatStyle = p.hat; heroWeaponStyle = p.weapon;
+    heroName = p.name;
+    studioCamYaw = 0.22; studioIdleTimer = 2.6;
+    audio.playChime([523, 659]);
+  }, p => p.label);
+  mkPills('studio-hair-styles', HAIR_STYLES, heroHairStyle, v => { heroHairStyle = v.id; });
+  mkPills('studio-hats', HAT_STYLES, heroHatStyle, v => { heroHatStyle = v.id; });
+  mkPills('studio-weapons', WEAPON_STYLES, heroWeaponStyle, v => { heroWeaponStyle = v.id; });
+  mkSwatches('studio-outfits', OUTFITS, heroOutfitId, v => { heroOutfitId = v; });
+  mkSwatches('studio-hairs', HAIRS, heroHairId, v => { heroHairId = v; });
+  mkSwatches('studio-skins', SKINS, heroSkinId, v => { heroSkinId = v; });
+
+  const skyBtn = document.getElementById('btn-studio-sky');
+  if (skyBtn) skyBtn.textContent = TIME_MODES[timeModeIdx].icon;
+  const playBtn = document.getElementById('btn-play');
+  if (playBtn) playBtn.textContent = started ? 'Save & Return →' : 'Enter the World →';
+}
+
+function openCharStudio() {
   audio.unlock();
+  charStudioOpen = true;
+  studioCamYaw = 0.22;
+  studioCamPitch = 0.08;
+  studioCamDist = 5.4;
+  studioIdleTimer = 2.8;
+  document.body.classList.add('hud-hidden');
+  document.getElementById('title-screen').classList.remove('hidden');
+  renderCharStudio();
+}
+
+function closeCharStudio() {
+  audio.unlock();
+  const nameIn = document.getElementById('hero-name-input');
+  if (nameIn && nameIn.value.trim()) heroName = nameIn.value.trim().slice(0, 18);
+  const firstEntry = !started;
+  charStudioOpen = false;
   started = true;
+  saveProgress();
   document.body.classList.remove('hud-hidden');
   document.getElementById('title-screen').classList.add('hidden');
+  // Smoothly swing camera behind hero into crisp 3rd-person gameplay framing!
+  cam.yaw = player.yaw - Math.PI;
+  cam.pitch = 0.28;
+  cam.targetDist = 12.5;
   audio.playChime([392, 523, 659]);
-  showToast('Hold F/Click to charge · Press R to draw runes · G to fuse magic!');
+  showToast(firstEntry
+    ? `Welcome, ${heroName}! Hold F/Click to charge · R Draw · G Craft · C Hero`
+    : `${heroName}'s look saved!`);
+}
+
+document.getElementById('hero-name-input').addEventListener('input', e => {
+  heroName = e.target.value.slice(0, 18) || 'Mage';
+  saveProgress();
 });
+document.getElementById('btn-studio-rand').addEventListener('click', () => {
+  audio.unlock();
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)].id;
+  heroOutfitId = pick(OUTFITS);
+  heroHairId = pick(HAIRS);
+  heroSkinId = pick(SKINS);
+  heroHairStyle = pick(HAIR_STYLES);
+  heroHatStyle = pick(HAT_STYLES);
+  heroWeaponStyle = pick(WEAPON_STYLES);
+  studioIdleTimer = 2.4;
+  saveProgress();
+  renderCharStudio();
+  if (grimoireOpen) renderGrimoire();
+});
+document.getElementById('btn-studio-reset').addEventListener('click', () => {
+  studioCamYaw = 0.0;
+  studioCamPitch = 0.08;
+  studioCamDist = 5.4;
+  studioIdleTimer = 3.5;
+});
+document.getElementById('btn-studio-sky').addEventListener('click', () => {
+  timeModeIdx = (timeModeIdx + 1) % TIME_MODES.length;
+  document.getElementById('btn-time').textContent = TIME_MODES[timeModeIdx].icon;
+  document.getElementById('btn-studio-sky').textContent = TIME_MODES[timeModeIdx].icon;
+});
+document.getElementById('btn-hero').addEventListener('click', openCharStudio);
+document.getElementById('btn-play').addEventListener('click', closeCharStudio);
+
+// Frame Hero Portrait cleanly from frame 1!
+studioCamYaw = 0.22;
+studioCamPitch = 0.08;
+studioCamDist = 5.4;
+cam.yaw = player.yaw + studioCamYaw;
+cam.pitch = studioCamPitch;
+cam.dist = studioCamDist;
+cam.targetDist = studioCamDist;
 
 // Initialize UI & Start Loop
+renderCharStudio();
 updateSpellBar();
 updateHud();
 
