@@ -1465,6 +1465,10 @@
         <input id="hero-name-input" type="text" maxlength="18" value="Lyra" placeholder="Hero name..." />
       </div>
       <div class="studio-group">
+        <div class="studio-label">Pose &amp; Magic Preview</div>
+        <div class="studio-pills cols-3" id="studio-poses"></div>
+      </div>
+      <div class="studio-group">
         <div class="studio-label">Archetype Presets</div>
         <div class="studio-pills" id="studio-presets"></div>
       </div>
@@ -2102,6 +2106,10 @@ function ridged2D(x, y, oct = 3) {
   return sum / norm;
 }
 
+const craterMarks = [];
+const groundDecals = [];
+const domeWaves = [];
+const TREES = [];
 function getTerrainHeight(x, z) {
   const r = Math.hypot(x, z);
   // Multi-octave Perlin fBM rolling hills + gentle ridge undulation
@@ -2152,6 +2160,18 @@ function getTerrainHeight(x, z) {
     + (Math.sin(Math.atan2(z, x) * 10) * 0.5 + 0.5) * 3.5;
   h += rim * (21 + crag);
 
+  // Dynamic spell-blasted crater deformation (bowl + raised rim)
+  for (let i = 0; i < craterMarks.length; i++) {
+    const c = craterMarks[i];
+    const dx = x - c.x, dz = z - c.z;
+    if (Math.abs(dx) > c.r || Math.abs(dz) > c.r) continue;
+    const d = Math.hypot(dx, dz) / c.r;
+    if (d < 1.0) {
+      const bowl = d < 0.72 ? -Math.cos((d / 0.72) * Math.PI * 0.5) * c.depth : 0;
+      const rim = d > 0.55 ? Math.sin(((d - 0.55) / 0.45) * Math.PI) * c.depth * 0.34 : 0;
+      h += bowl + rim;
+    }
+  }
   return h;
 }
 
@@ -3323,6 +3343,42 @@ const MESH = {};
   const mb13 = new MeshBuilder(); mb13.addOcta(0.5, 0, 0, 0.55, 0.06, 0.24, [1,1,1]); MESH.wing = mb13.build();
   // Tapered curved-feel horn / spike
   const mb14 = new MeshBuilder(); mb14.addCone(0, 0, 0, 0.22, 0.85, 7, [1,1,1]); MESH.horn = mb14.build();
+  // Smooth rounded capsule-like tapered limb segment (unit height centered at 0)
+  const mb15 = new MeshBuilder();
+  mb15.addCylinder(0, -0.36, 0, 0.44, 0.50, 0.72, 10, [1,1,1], false);
+  mb15.addSphere(0, -0.36, 0, 0.44, 0.22, 0.44, 4, 10, [1,1,1]);
+  mb15.addSphere(0,  0.36, 0, 0.50, 0.24, 0.50, 4, 10, [1,1,1]);
+  MESH.capsule = mb15.build();
+  // Curved wavy sculpted witch/mage hat brim
+  const mb16 = new MeshBuilder();
+  const bSeg = 22;
+  for (let i = 0; i < bSeg; i++) {
+    const a0 = i / bSeg * Math.PI * 2, a1 = (i + 1) / bSeg * Math.PI * 2;
+    const wave = a => Math.sin(a * 2 + 0.5) * 0.08 - Math.pow(Math.cos(a), 2) * 0.05;
+    const ri = 0.40, ro = 1.04;
+    const y0o = wave(a0) - 0.06, y1o = wave(a1) - 0.06;
+    const p0 = [Math.cos(a0)*ri, 0.05, Math.sin(a0)*ri];
+    const p1 = [Math.cos(a1)*ri, 0.05, Math.sin(a1)*ri];
+    const p2 = [Math.cos(a1)*ro, y1o, Math.sin(a1)*ro];
+    const p3 = [Math.cos(a0)*ro, y0o, Math.sin(a0)*ro];
+    mb16.pushQuad(p0, p1, p2, p3, [0, 1, 0], [1,1,1]);
+    mb16.pushQuad(p3, p2, p1, p0, [0, -1, 0], [0.82, 0.82, 0.86]);
+  }
+  MESH.brimWave = mb16.build();
+  // Smooth hemisphere dome for 3D expanding magic shockwaves & shields
+  const mb17 = new MeshBuilder();
+  const dLat = 7, dLon = 16;
+  for (let i = 0; i < dLat; i++) {
+    const t0 = (i / dLat) * (Math.PI * 0.5), t1 = ((i + 1) / dLat) * (Math.PI * 0.5);
+    for (let j = 0; j < dLon; j++) {
+      const p0 = (j / dLon) * Math.PI * 2, p1 = ((j + 1) / dLon) * Math.PI * 2;
+      const pt = (th, ph) => [Math.cos(th)*Math.cos(ph), Math.sin(th), Math.cos(th)*Math.sin(ph)];
+      const a=pt(t0,p0), b=pt(t0,p1), c=pt(t1,p1), d=pt(t1,p0);
+      mb17.pushTri(a, b, c, a, b, c, [1,1,1]);
+      mb17.pushTri(a, c, d, a, c, d, [1,1,1]);
+    }
+  }
+  MESH.dome = mb17.build();
 })();
 
 // Sky cube / sphere buffer
@@ -3365,7 +3421,7 @@ gl.bindBuffer(gl.ARRAY_BUFFER, partUvBuf);
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0,0, 1,0, 1,1,  0,0, 1,1, 0,1]), gl.STATIC_DRAW);
 const partPosScratch = new Float32Array(18);
 
-// Terrain Mesh
+// Mutable Dynamic Terrain Mesh (supports real-time spell-blasted craters & scorching!)
 const terrainMesh = (() => {
   const N = 96;
   const step = (WORLD_HALF * 2) / N;
@@ -3398,8 +3454,119 @@ const terrainMesh = (() => {
       mb.c.push(...c00, ...c01, ...c11, ...c00, ...c11, ...c10);
     }
   }
-  return mb.build();
+  const posArr = new Float32Array(mb.p);
+  const norArr = new Float32Array(mb.n);
+  const colArr = new Float32Array(mb.c);
+  const vBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.DYNAMIC_DRAW);
+  const nBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, nBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, norArr, gl.DYNAMIC_DRAW);
+  const cBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, cBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, colArr, gl.DYNAMIC_DRAW);
+  return { vBuf, nBuf, cBuf, count: mb.p.length / 3, posArr, norArr, colArr, N, step };
 })();
+
+function deformGroundCrater(wx, wz, radius = 4.2, depth = 0.65, elId = 'ember', rgb = [1.0, 0.45, 0.14]) {
+  // Always spawn scorch/impact ground decal (even on plaza!) so every blast leaves a dramatic mark
+  const gBaseY = getTerrainHeight(wx, wz);
+  if (gBaseY > WATER_LEVEL - 0.1) {
+    const tint = elId === 'frost' ? [0.68, 0.94, 1.0]
+      : elId === 'tempest' ? [0.16, 0.18, 0.24]
+      : elId === 'gravity' || elId === 'darkness' ? [0.16, 0.10, 0.26]
+      : elId === 'water' ? [0.18, 0.30, 0.38]
+      : elId === 'wind' ? [0.34, 0.36, 0.30]
+      : [0.16, 0.11, 0.08];
+    if (groundDecals.length >= 42) groundDecals.shift();
+    groundDecals.push({
+      x: wx, y: gBaseY + 0.07, z: wz,
+      r: clamp(radius * 0.92, 1.6, 8.8),
+      rgb: tint,
+      glowRgb: rgb,
+      glow: elId === 'ember' || elId === 'tempest' || elId === 'light' || elId === 'gravity' ? 1.0 : 0.4,
+      life: 32, maxLife: 32,
+      rot: rand() * Math.PI * 2,
+    });
+  }
+
+  // Spawn flying 3D dirt / stone turf clods erupting radially from the ground!
+  const clodCount = qualityLevel === 'low' ? 4 : 9;
+  const dirtCol = elId === 'frost' ? [0.80, 0.92, 0.98]
+    : elId === 'ember' ? [0.28, 0.20, 0.15]
+    : getBiomeInfo(wx, wz).id === 'cinder' ? [0.34, 0.21, 0.18]
+    : [0.34, 0.28, 0.20];
+  for (let i = 0; i < clodCount; i++) {
+    if (debris.length > 90) debris.shift();
+    const ang = rand() * Math.PI * 2;
+    const spd = 3.5 + rand() * 8.5;
+    debris.push({
+      x: wx + Math.cos(ang) * (0.4 + rand() * radius * 0.35),
+      y: Math.max(gBaseY, WATER_LEVEL) + 0.25,
+      z: wz + Math.sin(ang) * (0.4 + rand() * radius * 0.35),
+      vx: Math.cos(ang) * spd, vy: 5.5 + rand() * 8.5, vz: Math.sin(ang) * spd,
+      rx: rand() * 6, ry: rand() * 6, rz: rand() * 6,
+      vrx: (rand() - 0.5) * 14, vry: (rand() - 0.5) * 14, vrz: (rand() - 0.5) * 14,
+      sx: 0.24 + rand() * 0.30, sy: 0.18 + rand() * 0.22, sz: 0.24 + rand() * 0.28,
+      col: dirtCol, glow: elId === 'ember' && rand() < 0.35 ? 0.55 : 0,
+      life: 3.0 + rand() * 1.6, maxLife: 4.6,
+    });
+  }
+
+  // Real physical heightfield crater deformation (protect Sanctuary dais, Mage Cottage, shrines & lake!)
+  if (Math.hypot(wx, wz) < 12.2) return;
+  if (Math.hypot(wx - 16.5, wz + 14.5) < 9.5) return;
+  if (SHRINES.some(s => Math.hypot(wx - s.x, wz - s.z) < 8.5)) return;
+  if (gBaseY < WATER_LEVEL + 0.3) return;
+  if (Math.abs(wx) > WORLD_HALF - 8 || Math.abs(wz) > WORLD_HALF - 8) return;
+
+  const r = clamp(radius, 2.2, 8.2);
+  const d = clamp(depth, 0.22, 0.88);
+  if (craterMarks.length >= 22) craterMarks.shift();
+  craterMarks.push({ x: wx, z: wz, r, depth: d });
+
+  // Update affected triangles in terrainMesh buffers immediately!
+  const { N, step, posArr, norArr, colArr, vBuf, nBuf, cBuf } = terrainMesh;
+  const x0 = Math.max(0, Math.floor((wx - r + WORLD_HALF) / step) - 1);
+  const x1 = Math.min(N - 1, Math.ceil((wx + r + WORLD_HALF) / step) + 1);
+  const z0 = Math.max(0, Math.floor((wz - r + WORLD_HALF) / step) - 1);
+  const z1 = Math.min(N - 1, Math.ceil((wz + r + WORLD_HALF) / step) + 1);
+  const scorch = elId === 'frost' ? [0.76, 0.92, 1.0]
+    : elId === 'tempest' ? [0.22, 0.23, 0.26]
+    : elId === 'gravity' || elId === 'darkness' ? [0.24, 0.16, 0.34]
+    : [0.24, 0.18, 0.14];
+
+  for (let gz = z0; gz <= z1; gz++) {
+    const startIdx = (gz * N + x0) * 18;
+    for (let gx = x0; gx <= x1; gx++) {
+      const base = (gz * N + gx) * 18;
+      for (let v = 0; v < 6; v++) {
+        const i3 = base + v * 3;
+        const vx = posArr[i3], vz = posArr[i3 + 2];
+        const dist = Math.hypot(vx - wx, vz - wz);
+        if (dist <= r + step) {
+          posArr[i3 + 1] = getTerrainHeight(vx, vz);
+          const n = getTerrainNormal(vx, vz);
+          norArr[i3] = n[0]; norArr[i3 + 1] = n[1]; norArr[i3 + 2] = n[2];
+          if (dist < r * 0.85) {
+            const blend = (1 - dist / (r * 0.85)) * 0.58;
+            colArr[i3]     = lerp(colArr[i3],     scorch[0], blend);
+            colArr[i3 + 1] = lerp(colArr[i3 + 1], scorch[1], blend);
+            colArr[i3 + 2] = lerp(colArr[i3 + 2], scorch[2], blend);
+          }
+        }
+      }
+    }
+    const lenFloats = (x1 - x0 + 1) * 18;
+    gl.bindBuffer(gl.ARRAY_BUFFER, vBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, startIdx * 4, posArr.subarray(startIdx, startIdx + lenFloats));
+    gl.bindBuffer(gl.ARRAY_BUFFER, nBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, startIdx * 4, norArr.subarray(startIdx, startIdx + lenFloats));
+    gl.bindBuffer(gl.ARRAY_BUFFER, cBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, startIdx * 4, colArr.subarray(startIdx, startIdx + lenFloats));
+  }
+}
 
 // ============================================================
 // 6. STATIC WORLD PROPS (BATCHED FOR 60 FPS ON PHONE)
@@ -3433,7 +3600,21 @@ const BIRDS = Array.from({ length: 11 }, (_, i) => ({
 
 function addPineTree(x, z, scale, snow = false) {
   const y = getTerrainHeight(x, z) - 0.18;
-  // Flared root collar + tapered bark trunk
+  if (Math.hypot(x, z) < 76) {
+    const col = { x, z, r: 0.56 * scale, topY: 999 };
+    COLLIDERS.push(col);
+    TREES.push({
+      kind: 'pine', x, y, z, scale, snow,
+      hp: 65, maxHp: 65, hitFlash: 0,
+      swayX: 0, swayZ: 0, swayVx: 0, swayVz: 0,
+      burnTimer: 0, freezeTimer: 0,
+      falling: false, fallAngle: 0, fallVel: 0, fallDirX: 1, fallDirZ: 0,
+      dead: false, respawnTimer: 0, regrowScale: 1.0, col,
+      phase: rand() * 6.28,
+    });
+    return;
+  }
+  // Distant outer-rim trees stay baked into foliageMesh for silky 60 FPS!
   foliageBuilder.addCylinder(x, y, z, 0.50*scale, 0.32*scale, 0.65*scale, 6, [0.31, 0.21, 0.13]);
   foliageBuilder.addCylinder(x, y + 0.35*scale, z, 0.34*scale, 0.18*scale, 2.15*scale, 6, [0.38, 0.26, 0.16]);
   const f1 = snow ? [0.74, 0.85, 0.92] : [0.14, 0.41, 0.23];
@@ -3444,32 +3625,30 @@ function addPineTree(x, z, scale, snow = false) {
   foliageBuilder.addCone(x, y + 2.75*scale, z, 1.62*scale, 2.5*scale, 7, f2);
   foliageBuilder.addCone(x, y + 4.05*scale, z, 1.18*scale, 2.2*scale, 7, f3);
   foliageBuilder.addCone(x, y + 5.15*scale, z, 0.72*scale, 1.65*scale, 7, f4);
-  if (!snow && rand() < 0.28) {
-    // Tiny glowing woodland mushroom cluster at tree root
-    const ma = rand() * Math.PI * 2;
-    const mx = x + Math.cos(ma) * 0.75 * scale, mz = z + Math.sin(ma) * 0.75 * scale;
-    const my = getTerrainHeight(mx, mz);
-    foliageBuilder.addCylinder(mx, my, mz, 0.08*scale, 0.06*scale, 0.24*scale, 5, [0.92, 0.88, 0.76]);
-    emissiveBuilder.addSphere(mx, my + 0.24*scale, mz, 0.19*scale, 0.11*scale, 0.19*scale, 4, 6, rand() < 0.5 ? [0.46, 0.96, 0.82] : [0.98, 0.62, 0.78]);
-  }
   addCollider(x, z, 0.56 * scale);
 }
 
 function addWillowTree(x, z, scale) {
   const y = getTerrainHeight(x, z) - 0.18;
-  // Wide gnarled root base + tapered trunk
+  if (Math.hypot(x, z) < 76) {
+    const col = { x, z, r: 0.62 * scale, topY: 999 };
+    COLLIDERS.push(col);
+    TREES.push({
+      kind: 'willow', x, y, z, scale, snow: false,
+      hp: 80, maxHp: 80, hitFlash: 0,
+      swayX: 0, swayZ: 0, swayVx: 0, swayVz: 0,
+      burnTimer: 0, freezeTimer: 0,
+      falling: false, fallAngle: 0, fallVel: 0, fallDirX: 1, fallDirZ: 0,
+      dead: false, respawnTimer: 0, regrowScale: 1.0, col,
+      phase: rand() * 6.28,
+    });
+    return;
+  }
   foliageBuilder.addCylinder(x, y, z, 0.68*scale, 0.42*scale, 0.82*scale, 7, [0.33, 0.24, 0.16]);
   foliageBuilder.addCylinder(x, y + 0.4*scale, z, 0.44*scale, 0.25*scale, 2.7*scale, 7, [0.40, 0.30, 0.21]);
   foliageBuilder.addSphere(x, y + 3.65*scale, z, 2.4*scale, 1.65*scale, 2.25*scale, 6, 8, [0.27, 0.66, 0.43]);
   foliageBuilder.addSphere(x + 0.95*scale, y + 3.15*scale, z + 0.65*scale, 1.38*scale, 1.25*scale, 1.35*scale, 5, 7, [0.35, 0.73, 0.46]);
   foliageBuilder.addSphere(x - 0.85*scale, y + 3.25*scale, z - 0.55*scale, 1.28*scale, 1.15*scale, 1.22*scale, 5, 7, [0.23, 0.59, 0.39]);
-  // Hanging willow vine tendrils & glowing blossoms
-  for (let i = 0; i < 4; i++) {
-    const va = i * 1.58 + 0.3;
-    const vx = x + Math.cos(va) * 1.55 * scale, vz = z + Math.sin(va) * 1.45 * scale;
-    foliageBuilder.addCylinder(vx, y + 1.55*scale, vz, 0.06*scale, 0.12*scale, 1.55*scale, 4, [0.26, 0.64, 0.38]);
-    emissiveBuilder.addOcta(vx, y + 1.48*scale, vz, 0.15*scale, 0.24*scale, 0.15*scale, i % 2 === 0 ? [0.55, 0.98, 0.78] : [0.98, 0.90, 0.52]);
-  }
   addCollider(x, z, 0.62 * scale);
 }
 
@@ -3549,17 +3728,20 @@ function addMageCottage(x, z, rotY = -0.52) {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     staticBuilder.addBox(...loc(sx * 3.02, 2.55, sz * 2.52), 0.38, 3.6, 0.38, [0.34, 0.22, 0.14], rotY);
   }
-  staticBuilder.addBox(...loc(0, 4.28, 0), 6.4, 0.28, 5.4, [0.34, 0.22, 0.14], rotY);
-  // Pitched terracotta tiled roof (left & right slopes)
-  staticBuilder.addBox(...loc(0, 5.35, -1.55), 7.1, 0.36, 3.7, [0.74, 0.30, 0.22], rotY);
-  staticBuilder.addBox(...loc(0, 5.35, 1.55), 7.1, 0.36, 3.7, [0.78, 0.34, 0.24], rotY);
+  staticBuilder.addBox(...loc(0, 4.28, 0), 6.45, 0.30, 5.45, [0.34, 0.22, 0.14], rotY);
+  // Solid cream attic gable fill so pitched roof sits completely flush with zero gap
+  staticBuilder.addBox(...loc(0, 4.78, 0), 6.02, 0.85, 4.15, [0.89, 0.83, 0.72], rotY);
+  staticBuilder.addBox(...loc(0, 5.38, 0), 5.95, 0.55, 2.35, [0.89, 0.83, 0.72], rotY);
+  // Pitched terracotta tiled roof (left & right slopes flush on eaves!)
+  staticBuilder.addBox(...loc(0, 4.62, -1.62), 7.15, 0.42, 3.65, [0.74, 0.30, 0.22], rotY);
+  staticBuilder.addBox(...loc(0, 4.62, 1.62), 7.15, 0.42, 3.65, [0.78, 0.34, 0.24], rotY);
   // Central ridge beam & tiered roof cap
-  staticBuilder.addBox(...loc(0, 5.85, 0), 7.2, 0.92, 2.9, [0.68, 0.26, 0.19], rotY);
-  staticBuilder.addBox(...loc(0, 6.42, 0), 7.3, 0.55, 1.45, [0.62, 0.23, 0.17], rotY);
-  staticBuilder.addBox(...loc(0, 6.82, 0), 7.45, 0.26, 0.42, [0.46, 0.22, 0.16], rotY);
+  staticBuilder.addBox(...loc(0, 5.14, 0), 7.25, 0.86, 3.1, [0.68, 0.26, 0.19], rotY);
+  staticBuilder.addBox(...loc(0, 5.72, 0), 7.35, 0.56, 1.65, [0.62, 0.23, 0.17], rotY);
+  staticBuilder.addBox(...loc(0, 6.14, 0), 7.48, 0.28, 0.52, [0.46, 0.22, 0.16], rotY);
   // Stone Chimney on side-back
-  staticBuilder.addBox(...loc(-2.35, 4.85, -1.45), 1.15, 5.1, 1.15, [0.56, 0.53, 0.48], rotY);
-  staticBuilder.addBox(...loc(-2.35, 7.52, -1.45), 1.42, 0.34, 1.42, [0.48, 0.45, 0.40], rotY);
+  staticBuilder.addBox(...loc(-2.35, 4.55, -1.45), 1.15, 5.3, 1.15, [0.56, 0.53, 0.48], rotY);
+  staticBuilder.addBox(...loc(-2.35, 7.28, -1.45), 1.42, 0.34, 1.42, [0.48, 0.45, 0.40], rotY);
   const cp = loc(-2.35, 7.85, -1.45);
   CHIMNEY_POS = { x: cp[0], y: cp[1], z: cp[2] };
   // Front wooden door + frame + warm porch lantern
@@ -3632,6 +3814,12 @@ function addMageCottage(x, z, rotY = -0.52) {
 
   // Cozy Sunmeadow Mage Cottage on the sunlit NE hill (visible right behind Sanctuary!)
   addMageCottage(16.5, -14.5, -0.62);
+
+  // Signature interactive destructible trees framing Sunmeadow Sanctuary!
+  addPineTree(-14.8, -5.5, 1.05, false);
+  addWillowTree(14.8, 3.2, 0.96);
+  addPineTree(-12.6, 12.8, 0.94, false);
+  addWillowTree(12.8, 12.6, 0.92);
 
   // Wooden Dock / Pier reaching out into Azure Basin Lake
   {
@@ -3921,6 +4109,12 @@ let studioCamYaw = 0.25;
 let studioCamPitch = 0.08;
 let studioCamDist = 4.65;
 let studioTab = 'look';
+const STUDIO_POSES = [
+  { id: 'idle',   name: '🧍 Idle' },
+  { id: 'charge', name: '⚡ Charge' },
+  { id: 'cast',   name: '✨ Cast!' },
+];
+let studioPose = 'idle';
 
 const player = {
   x: 0, y: getTerrainHeight(0, 7.5), z: 7.5,
@@ -4490,6 +4684,31 @@ function applyDamage(enemy, rawDmg, el, mod, cat, fromPos, allowChain = true) {
   }
 }
 
+function fellTree(tr, dirX = 1, dirZ = 0) {
+  if (tr.falling || tr.dead) return;
+  tr.falling = true;
+  tr.fallVel = 1.65;
+  const dl = Math.hypot(dirX, dirZ) || 1;
+  tr.fallDirX = dirX / dl;
+  tr.fallDirZ = dirZ / dl;
+  tr.col.r = 0; // open path once snapped!
+  audio.playCrack(tr.x, tr.y + 1.8, tr.z);
+  // Burst of wood splinters & green/snow leaves!
+  const leafCol = tr.snow ? [0.88, 0.95, 1.0] : [0.24, 0.62, 0.30];
+  spawnGPUBurst(tr.x, tr.y + 1.2 * tr.scale, tr.z, [0.48, 0.32, 0.18], 16, 8.5, 36, 0.72, 10, 2);
+  spawnGPUBurst(tr.x, tr.y + 3.2 * tr.scale, tr.z, leafCol, 22, 7.5, 42, 0.95, 3.5, 4);
+  for (let i = 0; i < 4; i++) {
+    if (debris.length > 90) debris.shift();
+    debris.push({
+      x: tr.x + (rand() - 0.5) * 0.6, y: tr.y + 0.8 + rand() * 0.8, z: tr.z + (rand() - 0.5) * 0.6,
+      vx: tr.fallDirX * (2 + rand() * 4) + (rand() - 0.5) * 5, vy: 4 + rand() * 5, vz: tr.fallDirZ * (2 + rand() * 4) + (rand() - 0.5) * 5,
+      rx: rand() * 6, ry: rand() * 6, rz: rand() * 6,
+      vrx: (rand() - 0.5) * 10, vry: (rand() - 0.5) * 10, vrz: (rand() - 0.5) * 10,
+      sx: 0.22, sy: 0.58, sz: 0.22, col: [0.42, 0.28, 0.16], glow: tr.burnTimer > 0 ? 0.5 : 0, life: 4.0, maxLife: 4.0,
+    });
+  }
+}
+
 function applyRadialImpulse(x, y, z, radius, impulse, dmg = 0, elId = 'wind', lift = 4.0) {
   // Interactive rigid body momentum transfer & destruction!
   for (const b of rigidBodies) {
@@ -4514,6 +4733,29 @@ function applyRadialImpulse(x, y, z, radius, impulse, dmg = 0, elId = 'wind', li
       }
     }
   }
+  // Interactive Destructible Trees (sway, ignite, freeze, shock, snap & topple!)
+  for (const tr of TREES) {
+    if (tr.dead || tr.falling) continue;
+    const dx = tr.x - x, dz = tr.z - z;
+    const d = Math.hypot(dx, dz);
+    if (d < radius + 1.8) {
+      const falloff = 1.0 - (d / (radius + 1.8)) * 0.6;
+      const nx = dx / (d || 1), nz = dz / (d || 1);
+      const push = clamp(impulse * falloff * 0.14, 0.4, 5.2);
+      tr.swayVx += nx * push;
+      tr.swayVz += nz * push;
+      tr.hitFlash = 0.85;
+      const leafCol = tr.snow ? [0.9, 0.96, 1.0] : [0.28, 0.68, 0.32];
+      spawnGPUBurst(tr.x, tr.y + 3.0 * tr.scale, tr.z, leafCol, 8, 5.5, 34, 0.78, 3, 2);
+      if (elId === 'ember') { tr.burnTimer = Math.max(tr.burnTimer, 6.5); tr.freezeTimer = 0; }
+      else if (elId === 'frost') { tr.freezeTimer = Math.max(tr.freezeTimer, 8.0); tr.burnTimer = 0; }
+      else if (elId === 'tempest') { spawnLightning(x, y + 1.5, z, tr.x, tr.y + 3.2 * tr.scale, tr.z, [0.98, 0.92, 0.32], 0.25, 1.3); }
+      if (dmg > 0) {
+        tr.hp -= dmg * falloff * 0.85;
+        if (tr.hp <= 0) fellTree(tr, nx, nz);
+      }
+    }
+  }
   // Debris scatter!
   for (const fr of debris) {
     const dx = fr.x - x, dz = fr.z - z;
@@ -4529,6 +4771,11 @@ function applyRadialImpulse(x, y, z, radius, impulse, dmg = 0, elId = 'wind', li
   }
 }
 
+function spawnDome(x, y, z, rgb, maxR, life = 0.55) {
+  if (domeWaves.length > 10) domeWaves.shift();
+  domeWaves.push({ x, y, z, rgb, r: 0.4, maxR, life, maxLife: life });
+}
+
 function triggerFusionEffect(fusionId, x, y, z, radius, duration, dmg, imp) {
   const fc = FUSION_COMBOS[fusionId];
   const rgb = fc ? fc.rgb : [1.0, 0.65, 0.25];
@@ -4539,6 +4786,9 @@ function triggerFusionEffect(fusionId, x, y, z, radius, duration, dmg, imp) {
   triggerDistortion(x, y + 1.0, z, fusionId === 'steam_explosion' || fusionId === 'black_hole' ? 1.55 : 1.05);
   triggerHitStop(0.055, 0.55, 0.85, (rand()-0.5)*0.8, 0.55);
   audio.playExplosion(x, y, z, 1.2);
+  const crEl = fusionId === 'blizzard' ? 'frost' : fusionId === 'electrocution' ? 'tempest' : fusionId === 'black_hole' || fusionId === 'eclipse' ? 'gravity' : fusionId === 'steam_explosion' ? 'water' : 'ember';
+  deformGroundCrater(x, z, clamp(rad * 0.62, 3.8, 7.6), fusionId === 'steam_explosion' || fusionId === 'lava' ? 0.82 : 0.62, crEl, rgb);
+  spawnDome(x, y, z, rgb, rad * 1.15, 0.62);
 
   if (fusionId === 'fire_tornado') {
     spawnForceField('fire_tornado', x, y, z, rad, dur, [1.0, 0.42, 0.1], 'ember', dmg * 0.48, 22, 16);
@@ -4607,7 +4857,9 @@ function castSpell(slotIdx, isEcho = false, chargeBoost = 0) {
     }
     player.mp -= cost;
     player.castCd[slotIdx] = st.cd;
-    player.castAnim = 0.38;
+    player.castAnim = st.form.id === 'nova' ? 0.56 : st.form.id === 'meteor' ? 0.62 : 0.44;
+    player.castDur = player.castAnim;
+    player.castType = st.form.id;
     if (st.cat.id === 'echo') {
       echoQueue.push({ timer: 0.34, slotIdx });
     }
@@ -4688,6 +4940,8 @@ function castSpell(slotIdx, isEcho = false, chargeBoost = 0) {
     }
   } else if (st.form.id === 'nova') {
     spawnShockwave(player.x, player.y + 0.3, player.z, st.rgb, rad, 0.52);
+    spawnDome(player.x, player.y, player.z, st.rgb, rad * 1.15, 0.56);
+    deformGroundCrater(player.x, player.z, clamp(rad * 0.55, 3.0, 6.2), 0.44, st.el.id, st.rgb);
     spawnGPUBurst(player.x, player.y + 1.0, player.z, st.rgb, 48 + Math.round(chargeBoost * 30), rad * 1.25, 48, 0.65, 3, 3);
     applyRadialImpulse(player.x, player.y, player.z, rad * 1.2, imp * 1.35, dmg, st.el.id, st.mod.id === 'tornado' ? 12 : 6.5);
     triggerDistortion(player.x, player.y + 1.0, player.z, 0.9 + chargeBoost * 0.6);
@@ -4733,6 +4987,16 @@ function castSpell(slotIdx, isEcho = false, chargeBoost = 0) {
         const cx = ox + dx*proj, cy = oy + aim.y*proj, cz = oz + dz*proj;
         if (Math.hypot(b.x - cx, b.y - cy, b.z - cz) <= b.rad + rad * 0.65) {
           applyRadialImpulse(cx, cy, cz, 4.0, imp * 1.1, dmg, st.el.id, 5);
+        }
+      }
+      for (const tr of TREES) {
+        if (tr.dead || tr.falling) continue;
+        const tpx = tr.x - ox, tpy = (tr.y + 2.4 * tr.scale) - oy, tpz = tr.z - oz;
+        const proj = clamp(tpx*dx + tpy*aim.y + tpz*dz, 0, len);
+        const cx = ox + dx*proj, cy = oy + aim.y*proj, cz = oz + dz*proj;
+        if (Math.hypot(tr.x - cx, tr.z - cz) <= 1.25 * tr.scale + rad * 0.45 && Math.abs((tr.y + 2.4 * tr.scale) - cy) <= 3.6 * tr.scale) {
+          applyRadialImpulse(cx, cy, cz, 3.6, imp * 0.9, dmg * 0.72, st.el.id, 4);
+          deformGroundCrater(tr.x, tr.z, 2.2, 0.24, st.el.id, st.rgb);
         }
       }
     }
@@ -5307,6 +5571,21 @@ function update(dt) {
     }
     if (rbHit) { projectiles.splice(i, 1); continue; }
 
+    // Destructible Tree trunk/canopy hit!
+    let trHit = false;
+    for (const tr of TREES) {
+      if (tr.dead || tr.falling) continue;
+      if (p.y >= tr.y - 0.2 && p.y <= tr.y + 5.2 * tr.scale) {
+        const hitR = (p.y > tr.y + 2.1 * tr.scale ? 1.55 : 0.78) * tr.scale + p.hitRad * 0.5;
+        if (Math.hypot(tr.x - p.x, tr.z - p.z) <= hitR) {
+          applyRadialImpulse(p.x, p.y, p.z, p.radius + 1.8, p.impulse || 18, p.dmg * 1.15, p.el.id, 6.0);
+          explodeProjectile(p);
+          trHit = true; break;
+        }
+      }
+    }
+    if (trHit) { projectiles.splice(i, 1); continue; }
+
     // Enemy hit
     let hitDone = false;
     for (const e of enemies) {
@@ -5346,6 +5625,8 @@ function update(dt) {
     const d = Math.hypot(dx, dy, dz);
     if (d < m.speed * dt + 0.5) {
       spawnShockwave(m.tx, m.ty + 0.25, m.tz, m.rgb || m.el.rgb, m.radius, 0.58);
+      spawnDome(m.tx, m.ty, m.tz, m.rgb || m.el.rgb, m.radius * 1.18, 0.62);
+      deformGroundCrater(m.tx, m.tz, clamp(m.radius * 0.65, 3.6, 7.2), 0.72, m.el.id, m.rgb || m.el.rgb);
       spawnGPUBurst(m.tx, m.ty + 0.8, m.tz, m.rgb || m.el.rgb, 62, 16, 62, 0.85, 8, 6);
       applyRadialImpulse(m.tx, m.ty, m.tz, m.radius * 1.35, (m.impulse || 32) * 1.4, m.dmg, m.el.id, 11);
       triggerDistortion(m.tx, m.ty + 1.0, m.tz, 1.25);
@@ -5376,6 +5657,8 @@ function update(dt) {
         // Colossal implosion detonation!
         const col = ff.type === 'black_hole' ? [0.55, 0.45, 1.0] : [1.0, 0.48, 0.14];
         spawnShockwave(ff.x, ff.y, ff.z, col, ff.radius * 1.65, 0.65);
+        spawnDome(ff.x, getTerrainHeight(ff.x, ff.z), ff.z, col, ff.radius * 1.55, 0.72);
+        deformGroundCrater(ff.x, ff.z, clamp(ff.radius * 0.7, 4.2, 8.0), 0.85, ff.el, col);
         spawnGPUBurst(ff.x, ff.y, ff.z, col, 80, 18, 66, 0.95, 2, 3);
         applyRadialImpulse(ff.x, ff.y, ff.z, ff.radius * 1.6, 48, 55, ff.el, 12);
         triggerDistortion(ff.x, ff.y, ff.z, 1.7);
@@ -5400,7 +5683,7 @@ function update(dt) {
       const a = rand() * Math.PI * 2;
       spawnLightning(ff.x, ff.y, ff.z, ff.x + Math.cos(a)*ff.radius, ff.y + (rand()-0.5)*4, ff.z + Math.sin(a)*ff.radius, [1.0, 0.86, 0.32], 0.2, 1.3);
     }
-    // Apply pull/swirl/lift forces to enemies & rigid bodies!
+    // Apply pull/swirl/lift forces to enemies, rigid bodies & trees!
     ff.tick -= dt;
     const doDmg = ff.tick <= 0;
     if (doDmg) ff.tick = 0.38;
@@ -5425,6 +5708,24 @@ function update(dt) {
         b.vz += (dz/d * pull + dx/d * pull * 0.65) * dt;
         b.vy += (ff.liftForce / b.mass) * dt;
         b.vry += 3.5 * dt;
+      }
+    }
+    for (const tr of TREES) {
+      if (tr.dead || tr.falling) continue;
+      const dx = ff.x - tr.x, dz = ff.z - tr.z;
+      const d = Math.hypot(dx, dz);
+      if (d < ff.radius + 2.0) {
+        const nx = dx / (d || 1), nz = dz / (d || 1);
+        const f = clamp((1.0 - d / (ff.radius + 2.0)) * 5.8, 0.8, 5.8);
+        tr.swayVx += (nx * f - nz * f * 0.65) * dt * 2.4;
+        tr.swayVz += (nz * f + nx * f * 0.65) * dt * 2.4;
+        if (ff.type === 'fire_tornado' || ff.el === 'ember') tr.burnTimer = Math.max(tr.burnTimer, 5.5);
+        else if (ff.type === 'blizzard' || ff.el === 'frost') tr.freezeTimer = Math.max(tr.freezeTimer, 6.0);
+        if (doDmg) {
+          tr.hp -= ff.dmgPerSec * 0.42;
+          tr.hitFlash = 0.45;
+          if (tr.hp <= 0) fellTree(tr, -nx + nz * 0.5, -nz - nx * 0.5);
+        }
       }
     }
   }
@@ -5586,6 +5887,72 @@ function update(dt) {
     s.r = lerp(s.maxR, 0.5, s.life / s.maxLife);
     if (s.life <= 0) shockwaves.splice(i, 1);
   }
+  for (let i = domeWaves.length - 1; i >= 0; i--) {
+    const d = domeWaves[i];
+    d.life -= dt;
+    const u = 1 - Math.max(0, d.life) / d.maxLife;
+    d.r = lerp(0.4, d.maxR, 1 - (1 - u) * (1 - u));
+    if (d.life <= 0) domeWaves.splice(i, 1);
+  }
+  for (let i = groundDecals.length - 1; i >= 0; i--) {
+    groundDecals[i].life -= dt;
+    if (groundDecals[i].life <= 0) groundDecals.splice(i, 1);
+  }
+  // Update Destructible Trees (sway physics, burning embers, frost, timber falling & regrowth!)
+  for (const tr of TREES) {
+    if (tr.hitFlash > 0) tr.hitFlash = Math.max(0, tr.hitFlash - dt * 3.8);
+    if (tr.dead) {
+      tr.respawnTimer -= dt;
+      if (tr.respawnTimer <= 0) {
+        tr.dead = false;
+        tr.falling = false;
+        tr.fallAngle = 0;
+        tr.fallVel = 0;
+        tr.hp = tr.maxHp;
+        tr.burnTimer = 0;
+        tr.freezeTimer = 0;
+        tr.regrowScale = 0.08;
+        tr.col.r = (tr.kind === 'willow' ? 0.62 : 0.56) * tr.scale;
+      }
+      continue;
+    }
+    if (tr.regrowScale < 1.0) tr.regrowScale = Math.min(1.0, tr.regrowScale + dt * 0.55);
+    if (tr.falling) {
+      tr.fallVel += 9.5 * dt;
+      tr.fallAngle += tr.fallVel * dt;
+      if (tr.fallAngle >= Math.PI * 0.47) {
+        const hitX = tr.x + tr.fallDirX * 3.8 * tr.scale;
+        const hitZ = tr.z + tr.fallDirZ * 3.8 * tr.scale;
+        const hitY = getTerrainHeight(hitX, hitZ);
+        tr.dead = true;
+        tr.falling = false;
+        tr.respawnTimer = 42;
+        screenShake = Math.max(screenShake, 0.28);
+        audio.playExplosion(hitX, hitY, hitZ, 0.55);
+        spawnShockwave(hitX, hitY + 0.16, hitZ, [0.76, 0.66, 0.48], 4.2, 0.45);
+        const leafCol = tr.snow ? [0.88, 0.95, 1.0] : [0.24, 0.62, 0.30];
+        spawnGPUBurst(hitX, hitY + 0.6, hitZ, leafCol, 28, 7.5, 42, 0.92, 4, 3.5);
+        spawnGPUBurst(hitX, hitY + 0.3, hitZ, [0.58, 0.48, 0.34], 14, 5.5, 46, 0.85, 2, 2.5);
+        deformGroundCrater(hitX, hitZ, 2.5, 0.22, 'wind', [0.52, 0.44, 0.30]);
+      }
+      continue;
+    }
+    // Spring-damper wind & blast sway return
+    const damp = Math.exp(-3.4 * dt);
+    tr.swayVx = (tr.swayVx - tr.swayX * 26 * dt) * damp;
+    tr.swayVz = (tr.swayVz - tr.swayZ * 26 * dt) * damp;
+    tr.swayX = clamp(tr.swayX + tr.swayVx * dt, -0.45, 0.45);
+    tr.swayZ = clamp(tr.swayZ + tr.swayVz * dt, -0.45, 0.45);
+    if (tr.freezeTimer > 0) tr.freezeTimer = Math.max(0, tr.freezeTimer - dt);
+    if (tr.burnTimer > 0) {
+      tr.burnTimer = Math.max(0, tr.burnTimer - dt);
+      tr.hp -= 14 * dt;
+      if (Math.random() < 0.35) {
+        spawnGPUBurst(tr.x + (rand()-0.5)*1.4*tr.scale, tr.y + (1.6 + rand()*2.6)*tr.scale, tr.z + (rand()-0.5)*1.4*tr.scale, [1.0, 0.48 + rand()*0.35, 0.1], 1, 2.0, 32, 0.55, -2.8, 1.5);
+      }
+      if (tr.hp <= 0) fellTree(tr, rand() - 0.5, rand() - 0.5);
+    }
+  }
 
   // Update Water Ripples
   for (let i = 0; i < 4; i++) {
@@ -5693,7 +6060,11 @@ function explodeProjectile(p) {
     triggerFusionEffect(p.fusionId, p.x, p.y, p.z, p.radius, p.duration || 1.0, p.dmg, p.impulse || 20);
     return;
   }
-  if (p.isOrb || p.mod.id === 'vortex' || p.mod.id === 'tornado' || p.cat.id === 'colossal') {
+  const gy = getTerrainHeight(p.x, p.z);
+  const heavy = p.isOrb || p.mod.id === 'vortex' || p.mod.id === 'tornado' || p.cat.id === 'colossal';
+  deformGroundCrater(p.x, p.z, clamp(p.radius * (heavy ? 0.56 : 0.36), heavy ? 2.6 : 1.7, 6.2), heavy ? 0.52 : 0.24, p.el.id, rgb);
+  spawnDome(p.x, Math.max(gy, p.y - 0.5), p.z, rgb, heavy ? p.radius * 1.12 : Math.max(1.8, p.radius * 0.68), heavy ? 0.52 : 0.34);
+  if (heavy) {
     spawnShockwave(p.x, p.y, p.z, rgb, p.radius, 0.42);
     triggerDistortion(p.x, p.y, p.z, 0.7);
     if (p.mod.id === 'tornado') spawnForceField('fire_tornado', p.x, p.y, p.z, p.radius * 0.9, 3.8 * (p.duration||1), rgb, p.el.id, p.dmg * 0.36, 18, 14);
@@ -5826,6 +6197,32 @@ function drawGroundQuad(x, y, z, r, rgb, alpha, mode, rot = 0) {
   gl.drawArrays(gl.TRIANGLES, 0, 6);
 }
 
+function drawOrientedQuad(x, y, z, r, yaw, rgb, alpha, mode, rot = 0) {
+  const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+  const c = Math.cos(rot) * r, s = Math.sin(rot) * r;
+  // 2D rotated square axes mapped onto (right, up) plane facing hero yaw
+  const ax = c * rx, ay = s, az = c * rz;
+  const bx = -s * rx, by = c, bz = -s * rz;
+  const p0x = -ax - bx, p0y = -ay - by, p0z = -az - bz;
+  const p1x =  ax - bx, p1y =  ay - by, p1z =  az - bz;
+  const p2x =  ax + bx, p2y =  ay + by, p2z =  az + bz;
+  const p3x = -ax + bx, p3y = -ay + by, p3z = -az + bz;
+  partPosScratch[0]=x+p0x; partPosScratch[1]=y+p0y; partPosScratch[2]=z+p0z;
+  partPosScratch[3]=x+p1x; partPosScratch[4]=y+p1y; partPosScratch[5]=z+p1z;
+  partPosScratch[6]=x+p2x; partPosScratch[7]=y+p2y; partPosScratch[8]=z+p2z;
+  partPosScratch[9]=x+p0x; partPosScratch[10]=y+p0y; partPosScratch[11]=z+p0z;
+  partPosScratch[12]=x+p2x; partPosScratch[13]=y+p2y; partPosScratch[14]=z+p2z;
+  partPosScratch[15]=x+p3x; partPosScratch[16]=y+p3y; partPosScratch[17]=z+p3z;
+  gl.disable(gl.CULL_FACE);
+  gl.bindBuffer(gl.ARRAY_BUFFER, partPosBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, partPosScratch, gl.DYNAMIC_DRAW);
+  gl.vertexAttribPointer(progPart.attribs.aPos, 3, gl.FLOAT, false, 0, 0);
+  gl.uniform4f(progPart.uniforms.uColor, rgb[0], rgb[1], rgb[2], alpha);
+  gl.uniform1f(progPart.uniforms.uMode, mode);
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+  gl.enable(gl.CULL_FACE);
+}
+
 // Analytical 3D 2-Bone Inverse Kinematics Solver (Law of Cosines)
 function solve2BoneIK(root, target, L1, L2, pole) {
   const tx = target[0] - root[0], ty = target[1] - root[1], tz = target[2] - root[2];
@@ -5857,8 +6254,8 @@ function drawBoneSeg(a, b, sx, sz, col, hf, outThick = 0.024, emb = 0.03) {
   const len = Math.hypot(dx, dy, dz) || 0.05;
   const pYaw = Math.atan2(dx, dz);
   const pPitch = Math.atan2(Math.hypot(dx, dz), dy);
-  m4.trs(modelMat, mx, my, mz, pPitch, pYaw, 0, sx, len * 1.08, sz);
-  drawMesh(MESH.box, modelMat, col, emb, hf, 1, 0, 3, 0.34, outThick);
+  m4.trs(modelMat, mx, my, mz, pPitch, pYaw, 0, sx * 1.12, len * 0.98, sz * 1.12);
+  drawMesh(MESH.capsule, modelMat, col, emb, hf, 1, 0, 3, 0.34, outThick);
 }
 
 function drawPlayer(activeEl) {
@@ -5867,13 +6264,20 @@ function drawPlayer(activeEl) {
   const skin = SKINS.find(s => s.id === heroSkinId) || SKINS[1];
   const spd = Math.hypot(player.vx, player.vz);
   const breathe = Math.sin(simTime * 2.4) * 0.018;
-  const bob = player.grounded ? (spd > 0.35 ? Math.abs(Math.sin(player.walkTime)) * 0.11 : breathe) : Math.sin(simTime * 3) * 0.07;
-  const lean = player.dashTimer > 0 ? 0.34 : (spd * 0.016);
+  const stCharge = charStudioOpen && studioPose === 'charge';
+  const stCast = charStudioOpen && studioPose === 'cast';
+  const cType = stCast ? 'orb' : (player.castType || 'bolt');
+  const cDur = player.castDur || 0.44;
+  const cFrac = stCast ? (0.5 + Math.sin(simTime * 3.4) * 0.25) : (player.castAnim > 0 ? Math.sin((player.castAnim / cDur) * Math.PI) : 0);
+  const castRaise = cFrac > 0 ? cFrac * (cType === 'meteor' ? 1.15 : cType === 'nova' ? 0.52 : 0.92) : ((charging || stCharge) ? (stCharge ? 0.52 + Math.sin(simTime * 4) * 0.08 : 0.22 + chargeLevel * 0.34) : 0);
+  const castCrouch = (charging ? chargeLevel * 0.14 : (stCharge ? 0.10 : 0)) + (cType === 'nova' ? cFrac * 0.22 : cFrac * 0.06);
+  const castLean = (cType === 'nova' ? cFrac * 0.26 : cType === 'meteor' ? -cFrac * 0.14 : cFrac * 0.22) + (stCharge ? 0.08 : 0);
+  const bob = (player.grounded ? (spd > 0.35 ? Math.abs(Math.sin(player.walkTime)) * 0.11 : breathe) : Math.sin(simTime * 3) * 0.07) - castCrouch;
+  const lean = (player.dashTimer > 0 ? 0.34 : (spd * 0.016)) + castLean;
   const px = player.x, pz = player.z, yaw = player.yaw;
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const hf = player.hitFlash;
   const swing = player.grounded ? Math.sin(player.walkTime) * Math.min(0.66, spd * 0.07) : 0.24;
-  const castRaise = player.castAnim > 0 ? Math.sin(player.castAnim / 0.35 * Math.PI) * 0.78 : (charging ? chargeLevel * 0.38 : 0);
 
   // Subtle heroic contrapposto stance when standing still (looks awesome on Character Design screen!)
   const isIdle = player.grounded && spd < 0.35;
@@ -5901,9 +6305,9 @@ function drawPlayer(activeEl) {
     const ik = solve2BoneIK(hip, [ft.x, ft.y, ft.z], legL1, legL2, kneePole);
     // Tailored dark trousers / thigh
     drawBoneSeg(hip, ik.mid, 0.165, 0.175, of.coatDark, hf, 0.022, 0.02);
-    // Sculpted gold-rimmed knee guard
-    m4.trs(modelMat, ik.mid[0] + sy * 0.06, ik.mid[1], ik.mid[2] + cy * 0.06, 0, yaw, 0, 0.14, 0.11, 0.10);
-    drawMesh(MESH.sphere, modelMat, of.trim, 0.18, hf, 1, 0, 3, 0.35, 0.014);
+    // Sleek gold-trimmed knee shield plate
+    m4.trs(modelMat, ik.mid[0] + sy * 0.08, ik.mid[1], ik.mid[2] + cy * 0.08, 0, yaw, 0, 0.095, 0.085, 0.055);
+    drawMesh(MESH.sphere, modelMat, [of.trim[0]*0.86, of.trim[1]*0.80, of.trim[2]*0.66], 0.08, hf, 1, 0, 3, 0.3, 0.012);
     // Leather boot shaft + top folded cuff + gold buckle strap
     drawBoneSeg(ik.mid, ik.end, 0.175, 0.185, of.boots, hf, 0.024, 0.02);
     const cuff = [lerp(ik.mid[0], ik.end[0], 0.24), lerp(ik.mid[1], ik.end[1], 0.24), lerp(ik.mid[2], ik.end[2], 0.24)];
@@ -5982,16 +6386,35 @@ function drawPlayer(activeEl) {
   m4.trs(modelMat, ...pt(0, 1.46, -0.02), lean, yaw, 0, 0.24, 0.16, 0.22);
   drawMesh(MESH.ring, modelMat, of.coatDark, 0.04, hf, 1, 0, 3, 0.35, 0.016);
   for (const sgn of [-1, 1]) {
-    m4.trs(modelMat, ...pt(0.36 * sgn, 1.39, 0), lean, yaw, -0.26 * sgn, 0.20, 0.125, 0.22);
+    m4.trs(modelMat, ...pt(0.36 * sgn, 1.39, 0), lean, yaw, -0.26 * sgn, 0.21, 0.135, 0.23);
     drawMesh(MESH.sphere, modelMat, of.coatDark, 0.05, hf, 1, 0, 3, 0.4, 0.024);
-    m4.trs(modelMat, ...pt(0.39 * sgn, 1.36, 0), lean, yaw, -0.26 * sgn, 0.185, 0.04, 0.21);
+    m4.trs(modelMat, ...pt(0.39 * sgn, 1.36, 0), lean, yaw, -0.26 * sgn, 0.195, 0.045, 0.22);
     drawMesh(MESH.sphere, modelMat, of.trim, 0.24, 0, 1, 0, 0, 0, 0);
+    // Gold shoulder epaulet fringe tassels
+    for (const tz of [-0.07, 0.0, 0.07]) {
+      m4.trs(modelMat, ...pt(0.45 * sgn, 1.29, tz), lean, yaw, -0.14 * sgn, 0.024, 0.11, 0.024);
+      drawMesh(MESH.capsule, modelMat, of.trim, 0.26, 0, 1, 0, 0, 0, 0);
+    }
   }
-  // Glowing elemental chest brooch + cravat ribbon
+  // Glowing elemental chest brooch + double-layer collar cravat ribbon
   m4.trs(modelMat, ...pt(0, 1.34, 0.275), lean, yaw, 0, 0.095, 0.115, 0.055);
   drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.94, 0, 1, 0, 0, 0, 0);
-  m4.trs(modelMat, ...pt(0, 1.34, 0.245), lean, yaw, 0, 0.082, 0.082, 0.032);
+  m4.trs(modelMat, ...pt(0, 1.34, 0.245), lean, yaw, 0, 0.088, 0.088, 0.036);
   drawMesh(MESH.sphere, modelMat, of.trim, 0.28, 0, 1, 0, 0, 0, 0);
+  m4.trs(modelMat, ...pt(-0.07, 1.22, 0.25), lean + 0.12, yaw, 0.18, 0.055, 0.22, 0.025);
+  drawMesh(MESH.box, modelMat, of.cape, 0.06, hf, 1, 0, 3, 0.2, 0);
+  m4.trs(modelMat, ...pt(0.07, 1.24, 0.25), lean + 0.12, yaw, -0.18, 0.055, 0.19, 0.025);
+  drawMesh(MESH.box, modelMat, activeEl.rgb, 0.42, 0, 1, 0, 0, 0, 0);
+  // Hanging Waist Rune Lantern on left hip belt (glows softly with active element!)
+  const lSway = Math.sin(simTime * 3.1) * 0.08;
+  m4.trs(modelMat, ...pt(-0.28, 0.62, 0.20), lean + lSway, yaw, 0.15, 0.024, 0.22, 0.024);
+  drawMesh(MESH.box, modelMat, of.trim, 0.2, 0, 1, 0, 0, 0, 0);
+  m4.trs(modelMat, ...pt(-0.29, 0.49, 0.21 + lSway * 0.2), lean + lSway, yaw, 0, 0.075, 0.095, 0.075);
+  drawMesh(MESH.sphere, modelMat, activeEl.rgb, 0.92, 0, 0.92, 0, 0, 0, 0.012);
+  m4.trs(modelMat, ...pt(-0.29, 0.56, 0.21 + lSway * 0.2), lean + lSway, yaw, 0, 0.088, 0.026, 0.088);
+  drawMesh(MESH.torso, modelMat, [0.22, 0.18, 0.14], 0.05, 0, 1, 0, 0, 0, 0);
+  m4.trs(modelMat, ...pt(-0.29, 0.41, 0.21 + lSway * 0.2), lean + lSway, yaw, 0, 0.082, 0.026, 0.082);
+  drawMesh(MESH.torso, modelMat, [0.22, 0.18, 0.14], 0.05, 0, 1, 0, 0, 0, 0);
 
   // 4. Dual 2-Bone IK Arms (Left arm poised/casting sigil, Right arm locked to weapon grip!)
   const lShoulder = pt(-0.34, 1.36, 0);
@@ -6007,10 +6430,12 @@ function drawPlayer(activeEl) {
   // Gold wrist cuff on left forearm
   m4.trs(modelMat, lerp(lIK.mid[0], lIK.end[0], 0.76), lerp(lIK.mid[1], lIK.end[1], 0.76), lerp(lIK.mid[2], lIK.end[2], 0.76), 0, yaw, 0, 0.145, 0.055, 0.15);
   drawMesh(MESH.box, modelMat, of.trim, 0.2, 0, 1, 0, 0, 0, 0);
-  if (castRaise > 0.18 || (charStudioOpen && Math.sin(simTime * 1.6) > 0.45)) {
-    const sAmt = castRaise > 0.18 ? 0.26 : 0.18;
-    m4.trs(modelMat, lIK.end[0] + sy * 0.16, lIK.end[1] + 0.08, lIK.end[2] + cy * 0.16, simTime * 3.8, yaw, 0, sAmt, sAmt, 0.04);
-    drawMesh(MESH.halo, modelMat, activeEl.rgb, 0.92, 0, 0.9, 0, 0, 0, 0);
+  if (castRaise > 0.18 || stCharge || stCast) {
+    const sAmt = (stCast || castRaise > 0.45) ? 0.30 : 0.22;
+    m4.trs(modelMat, lIK.end[0] + sy * 0.18, lIK.end[1] + 0.08, lIK.end[2] + cy * 0.18, simTime * 4.2, yaw, 0, sAmt, sAmt, 0.04);
+    drawMesh(MESH.halo, modelMat, activeEl.rgb, 0.96, 0, 0.95, 0, 0, 0, 0);
+    m4.trs(modelMat, lIK.end[0] + sy * 0.18, lIK.end[1] + 0.08, lIK.end[2] + cy * 0.18, -simTime * 5.0, yaw, 0, 0.09 + sAmt * 0.22, 0.09 + sAmt * 0.22, 0.09 + sAmt * 0.22);
+    drawMesh(MESH.sphere, modelMat, [1.0, 0.96, 0.80], 0.98, 0, 1, 0, 0, 0, 0);
   }
 
   const rShoulder = pt(0.34, 1.36, 0);
@@ -6065,47 +6490,62 @@ function drawPlayer(activeEl) {
   const headTilt = isIdle ? Math.sin(simTime * 1.3) * 0.03 : 0;
   m4.trs(modelMat, ...pt(0, 1.50, 0.01), 0, yaw, 0, 0.11, 0.18, 0.11);
   drawMesh(MESH.torso, modelMat, skin.rgb, 0.02, hf, 1, 0, 3, 0.25, 0.016);
-  // Head oval
+  // Head oval + cute peeking ears
   m4.trs(modelMat, ...pt(0, 1.76, 0.01), headTilt, yaw, 0, 0.295, 0.315, 0.285);
   drawMesh(MESH.sphere, modelMat, skin.rgb, 0.04, hf, 1, 0, 3, 0.34, 0.032);
-  // 3-layer anime eyes + eyebrow arcs + gentle cheek blush
+  for (const sgn of [-1, 1]) {
+    m4.trs(modelMat, ...pt(0.285 * sgn, 1.74, -0.02), 0, yaw, 0.2 * sgn, 0.055, 0.072, 0.036);
+    drawMesh(MESH.sphere, modelMat, skin.rgb, 0.03, hf, 1, 0, 3, 0.25, 0.016);
+    // Gold ear stud
+    m4.trs(modelMat, ...pt(0.305 * sgn, 1.69, -0.01), 0, yaw, 0, 0.022, 0.022, 0.022);
+    drawMesh(MESH.sphere, modelMat, of.trim, 0.35, 0, 1, 0, 0, 0, 0);
+  }
+  // 4-layer anime eyes (lash, iris, dark pupil, twin catchlights) + brows + blush
   for (const sgn of [-1, 1]) {
     // Upper dark lash & eye socket
     m4.trs(modelMat, ...pt(0.105 * sgn, 1.77, 0.258), 0, yaw, 0, 0.056, 0.072, 0.028);
     drawMesh(MESH.sphere, modelMat, [0.09, 0.11, 0.17], 0.04, 0, 1, 0, 0, 0, 0);
+    // Swept outer upper eyelash flick
+    m4.trs(modelMat, ...pt(0.145 * sgn, 1.815, 0.258), 0, yaw, 0.32 * sgn, 0.048, 0.016, 0.022);
+    drawMesh(MESH.box, modelMat, [0.08, 0.09, 0.14], 0.02, 0, 1, 0, 0, 0, 0);
     // Vivid elemental iris
-    m4.trs(modelMat, ...pt(0.105 * sgn, 1.76, 0.273), 0, yaw, 0, 0.040, 0.050, 0.022);
-    drawMesh(MESH.sphere, modelMat, activeEl.rgb, 0.45, 0, 1, 0, 0, 0, 0);
+    m4.trs(modelMat, ...pt(0.105 * sgn, 1.76, 0.273), 0, yaw, 0, 0.041, 0.051, 0.022);
+    drawMesh(MESH.sphere, modelMat, activeEl.rgb, 0.48, 0, 1, 0, 0, 0, 0);
+    // Crisp dark inner pupil dot
+    m4.trs(modelMat, ...pt(0.105 * sgn, 1.762, 0.281), 0, yaw, 0, 0.020, 0.026, 0.014);
+    drawMesh(MESH.sphere, modelMat, [0.05, 0.06, 0.11], 0.02, 0, 1, 0, 0, 0, 0);
     // Crisp primary & secondary catchlights
-    m4.trs(modelMat, ...pt(0.105 * sgn + 0.016, 1.792, 0.284), 0, yaw, 0, 0.017, 0.019, 0.012);
+    m4.trs(modelMat, ...pt(0.105 * sgn + 0.017, 1.792, 0.288), 0, yaw, 0, 0.017, 0.019, 0.012);
     drawMesh(MESH.sphere, modelMat, [1, 1, 1], 0.96, 0, 1, 0, 0, 0, 0);
-    m4.trs(modelMat, ...pt(0.105 * sgn - 0.014, 1.738, 0.284), 0, yaw, 0, 0.009, 0.009, 0.009);
+    m4.trs(modelMat, ...pt(0.105 * sgn - 0.014, 1.738, 0.288), 0, yaw, 0, 0.009, 0.009, 0.009);
     drawMesh(MESH.sphere, modelMat, [1, 0.98, 0.92], 0.85, 0, 1, 0, 0, 0, 0);
     // Expressive eyebrow matching hair tone
-    m4.trs(modelMat, ...pt(0.108 * sgn, 1.855, 0.252), 0, yaw, -0.14 * sgn, 0.088, 0.018, 0.02);
+    m4.trs(modelMat, ...pt(0.108 * sgn, 1.855, 0.252), 0, yaw, -0.14 * sgn, 0.088, 0.016, 0.02);
     drawMesh(MESH.box, modelMat, hair.rgb, 0.02, 0, 1, 0, 0, 0, 0);
     // Soft rosy cheek blush
-    m4.trs(modelMat, ...pt(0.165 * sgn, 1.70, 0.238), 0, yaw, 0, 0.048, 0.024, 0.015);
-    drawMesh(MESH.sphere, modelMat, [0.96, 0.56, 0.56], 0.16, 0, 0.55, 0, 0, 0, 0);
+    m4.trs(modelMat, ...pt(0.168 * sgn, 1.70, 0.238), 0, yaw, 0, 0.044, 0.021, 0.014);
+    drawMesh(MESH.sphere, modelMat, [0.96, 0.54, 0.56], 0.14, 0, 0.42, 0, 0, 0, 0);
   }
-  // Subtle warm smile dash
-  m4.trs(modelMat, ...pt(0, 1.655, 0.275), 0.1, yaw, 0, 0.068, 0.014, 0.018);
-  drawMesh(MESH.box, modelMat, [0.68, 0.34, 0.34], 0.04, 0, 1, 0, 0, 0, 0);
+  // Tiny delicate nose bridge highlight + warm smile
+  m4.trs(modelMat, ...pt(0, 1.718, 0.292), 0, yaw, 0, 0.016, 0.018, 0.022);
+  drawMesh(MESH.sphere, modelMat, [skin.rgb[0]*0.96, skin.rgb[1]*0.86, skin.rgb[2]*0.82], 0.04, 0, 1, 0, 0, 0, 0);
+  m4.trs(modelMat, ...pt(0, 1.656, 0.278), 0.1, yaw, 0, 0.058, 0.012, 0.016);
+  drawMesh(MESH.box, modelMat, [0.72, 0.34, 0.34], 0.05, 0, 1, 0, 0, 0, 0);
 
   // 7. Layered Sculpted Hair (4 selectable styles!)
   const ptSway = Math.sin(simTime * 3.4 + player.walkTime * 0.5) * 0.07 + Math.min(0.42, spd * 0.032);
   // Base crown volume
   m4.trs(modelMat, ...pt(0, 1.84, -0.035), -0.08, yaw, 0, 0.325, 0.265, 0.325);
   drawMesh(MESH.sphere, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.36, 0.026);
-  // Swept layered front bangs (3 distinct tapered locks draping gracefully down over forehead!)
-  m4.trs(modelMat, ...pt(0, 2.02, 0.16), Math.PI - 0.24, yaw, 0.06, 0.125, 0.22, 0.10);
-  drawMesh(MESH.cone, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.3, 0.014);
+  // Swept layered front bangs (smooth overlapping rounded locks draping over forehead!)
+  m4.trs(modelMat, ...pt(0, 1.915, 0.228), -0.32, yaw, 0.06, 0.095, 0.145, 0.055);
+  drawMesh(MESH.sphere, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.3, 0.012);
   for (const sgn of [-1, 1]) {
-    m4.trs(modelMat, ...pt(0.14 * sgn, 2.01, 0.15), Math.PI - 0.22, yaw, -0.22 * sgn, 0.115, 0.21, 0.10);
-    drawMesh(MESH.cone, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.3, 0.014);
+    m4.trs(modelMat, ...pt(0.115 * sgn, 1.905, 0.215), -0.28, yaw + 0.18 * sgn, -0.28 * sgn, 0.115, 0.155, 0.062);
+    drawMesh(MESH.sphere, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.3, 0.012);
     // Face-framing side locks
-    m4.trs(modelMat, ...pt(0.26 * sgn, 1.68, 0.09), 0.08, yaw, 0.10 * sgn, 0.095, 0.34, 0.12);
-    drawMesh(MESH.box, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.32, 0.016);
+    m4.trs(modelMat, ...pt(0.255 * sgn, 1.69, 0.095), 0.08, yaw, 0.10 * sgn, 0.082, 0.21, 0.088);
+    drawMesh(MESH.sphere, modelMat, hair.rgb, 0.04, hf, 1, 0, 3, 0.32, 0.016);
   }
   if (heroHairStyle === 'ponytail') {
     m4.trs(modelMat, ...pt(0, 1.76, -0.29), 0.2, yaw, 0, 0.105, 0.065, 0.095);
@@ -6140,17 +6580,17 @@ function drawPlayer(activeEl) {
 
   // 8. Selectable Headgear (Mage Hat / Traveler Hood / Astral Diadem / None)
   if (heroHatStyle === 'hat') {
-    m4.trs(modelMat, ...pt(0, 2.00, 0), -0.10, yaw, 0, 0.84, 0.86, 0.84);
-    drawMesh(MESH.hatBrim, modelMat, of.coatDark, 0.05, hf, 1, 0, 3, 0.45, 0.030);
-    m4.trs(modelMat, ...pt(0, 2.00, 0), -0.10, yaw, 0, 0.83, 0.26, 0.83);
-    drawMesh(MESH.halo, modelMat, of.trim, 0.26, 0, 1, 0, 0, 0, 0);
-    m4.trs(modelMat, ...pt(0, 2.11, -0.04), -0.18, yaw, 0, 0.44, 0.94, 0.44);
-    drawMesh(MESH.hatBrim, modelMat, of.trim, 0.26, 0, 1, 0, 3, 0.3, 0.02);
-    m4.trs(modelMat, ...pt(0, 2.17, 0.41), -0.18, yaw, 0, 0.14, 0.15, 0.08);
+    m4.trs(modelMat, ...pt(0, 2.02, 0), -0.10, yaw, 0, 0.88, 1.0, 0.88);
+    drawMesh(MESH.brimWave, modelMat, of.coatDark, 0.05, hf, 1, 0, 3, 0.45, 0.024);
+    m4.trs(modelMat, ...pt(0, 1.99, 0), -0.10, yaw, 0, 0.85, 0.14, 0.85);
+    drawMesh(MESH.halo, modelMat, of.trim, 0.24, 0, 1, 0, 0, 0, 0);
+    m4.trs(modelMat, ...pt(0, 2.09, -0.04), -0.18, yaw, 0, 0.44, 0.94, 0.44);
+    drawMesh(MESH.hatBrim, modelMat, of.trim, 0.28, 0, 1, 0, 3, 0.3, 0.02);
+    m4.trs(modelMat, ...pt(0, 2.15, 0.41), -0.18, yaw, 0, 0.14, 0.15, 0.08);
     drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.95, 0, 1, 0, 0, 0, 0);
-    m4.trs(modelMat, ...pt(0, 2.13, -0.08), -0.25, yaw, 0, 0.84, 1.04, 0.84);
-    drawMesh(MESH.hatTip, modelMat, of.coat, 0.05, hf, 1, 0, 3, 0.48, 0.038);
-    m4.trs(modelMat, ...pt(0, 3.18 + Math.sin(simTime * 3.5) * 0.04, -0.35), simTime * 1.4, simTime * 2.1, 0, 0.14, 0.14, 0.14);
+    m4.trs(modelMat, ...pt(0, 2.11, -0.08), -0.25, yaw, 0, 0.84, 1.04, 0.84);
+    drawMesh(MESH.hatTip, modelMat, of.coat, 0.05, hf, 1, 0, 3, 0.48, 0.036);
+    m4.trs(modelMat, ...pt(0, 3.16 + Math.sin(simTime * 3.5) * 0.04, -0.35), simTime * 1.4, simTime * 2.1, 0, 0.14, 0.14, 0.14);
     drawMesh(MESH.crystal, modelMat, [1.0, 0.92, 0.48], 0.96, 0, 1, 0, 0, 0, 0);
   } else if (heroHatStyle === 'hood') {
     // Pulled-back cowl framing face & hair clearly without obscuring eyes!
@@ -6180,10 +6620,14 @@ function drawPlayer(activeEl) {
   }
 
   // 9. Selectable Signature Weapon (Astrolabe Staff / Sunblade Scepter / Rune Halberd)
-  const stX = px + cy * 0.62 + sy * (0.28 + castRaise * 0.42);
-  const stY = py + 0.24 + castRaise * 0.38;
-  const stZ = pz - sy * 0.62 + cy * (0.28 + castRaise * 0.42);
-  const stPitch = 0.14 + castRaise * 0.68;
+  const stX = px + cy * 0.68 + sy * (0.30 + castRaise * 0.42);
+  const stY = py + 0.22 + castRaise * 0.34;
+  const stZ = pz - sy * 0.68 + cy * (0.30 + castRaise * 0.42);
+  const stPitch = cType === 'meteor' && cFrac > 0.1
+    ? (0.14 - cFrac * 0.34)
+    : cType === 'nova' && cFrac > 0.1
+      ? (0.14 - cFrac * 0.08)
+      : (0.12 + castRaise * 0.40);
   m4.trs(modelMat, stX, stY, stZ, stPitch, yaw, 0, 1.0, 1.08, 1.0);
   drawMesh(MESH.staff, modelMat, heroWeaponStyle === 'wand' ? [0.92, 0.88, 0.78] : [1, 1, 1], 0, 0, 1, 0, heroWeaponStyle === 'wand' ? 3 : 2, 0.3, 0.015);
   const sinP = Math.sin(stPitch), cosP = Math.cos(stPitch);
@@ -6484,6 +6928,72 @@ function render() {
   drawMesh(terrainMesh, modelMat, [1,1,1], 0, 0, 1, 0, 1, 0, 0);
   drawMesh(staticWorldMesh, modelMat, [1,1,1], 0, 0, 1, 0, 2, 0.22, 0);
   drawMesh(foliageMesh, modelMat, [1,1,1], 0, 0, 1, 0, 4, 0.20, 0);
+  // Live Destructible Trees (swaying, burning, freezing, toppling, cut stumps & saplings!)
+  for (let ti = 0; ti < TREES.length; ti++) {
+    const tr = TREES[ti];
+    if (Math.hypot(tr.x - cam.x, tr.z - cam.z) > 105) continue;
+    const sc = tr.scale;
+    if (tr.dead) {
+      // Sculpted wooden stump + pale cut tree-ring top face
+      const sr = (tr.kind === 'willow' ? 0.56 : 0.44) * sc;
+      m4.trs(modelMat, tr.x, tr.y - 0.02, tr.z, 0, tr.phase, 0, sr * 1.18, 0.68 * sc, sr * 1.18);
+      drawMesh(MESH.robe, modelMat, [0.34, 0.23, 0.14], 0, 0, 1, 0, 3, 0.24, 0);
+      m4.trs(modelMat, tr.x, tr.y + 0.60 * sc, tr.z, 0, tr.phase, 0, sr * 1.32, 0.12 * sc, sr * 1.32);
+      drawMesh(MESH.torso, modelMat, [0.76, 0.61, 0.40], 0.04, 0, 1, 0, 3, 0.16, 0);
+      if (tr.respawnTimer < 10) {
+        const sg = clamp((10 - tr.respawnTimer) / 10, 0.15, 1.0) * sc;
+        m4.trs(modelMat, tr.x, tr.y + 0.64 * sc, tr.z, 0, tr.phase, 0, 0.22 * sg, 0.55 * sg, 0.22 * sg);
+        drawMesh(MESH.cone, modelMat, [0.32, 0.78, 0.36], 0.12, 0, 1, 0, 0, 0.2, 0);
+      }
+      continue;
+    }
+    const rsc = sc * tr.regrowScale;
+    const ambX = Math.sin(simTime * 1.15 + tr.phase) * 0.022;
+    const ambZ = Math.cos(simTime * 0.92 + tr.phase) * 0.018;
+    const dx = tr.swayX + ambX + (tr.falling ? tr.fallDirX * tr.fallAngle : 0);
+    const dz = tr.swayZ + ambZ + (tr.falling ? tr.fallDirZ * tr.fallAngle : 0);
+    const tiltAng = Math.min(Math.PI * 0.47, Math.hypot(dx, dz));
+    const tiltYaw = Math.atan2(dx, dz);
+    const cy = Math.cos(tiltYaw), sy = Math.sin(tiltYaw);
+    const cx = Math.cos(tiltAng), sx = Math.sin(tiltAng);
+    const ux = sy * sx, uy = cx, uz = cy * sx;
+    const rxv = cy, rzv = -sy;
+    const fx = sy * cx, fy = -sx, fz = cy * cx;
+    const tPart = (mesh, lx, ly, lz, sxm, sym, szm, col, emb, tm, rim) => {
+      const lx1 = lx * rsc, ly1 = ly * rsc, lz1 = lz * rsc;
+      m4.trs(modelMat, tr.x + rxv*lx1 + ux*ly1 + fx*lz1, tr.y + uy*ly1 + fy*lz1, tr.z + rzv*lx1 + uz*ly1 + fz*lz1, tiltAng, tiltYaw, 0, sxm*rsc, sym*rsc, szm*rsc);
+      drawMesh(mesh, modelMat, col, emb, tr.hitFlash, 1, 0, tm, rim, 0);
+    };
+    const isBurn = tr.burnTimer > 0, isFrz = tr.freezeTimer > 0;
+    const fEmb = isBurn ? (0.48 + Math.sin(simTime * 12 + tr.phase) * 0.16) : isFrz ? 0.18 : 0;
+    const tintLeaf = (base) => isBurn ? [Math.min(1, base[0]*0.9 + 0.65), base[1]*0.42 + 0.14, base[2]*0.18]
+      : isFrz ? [base[0]*0.35 + 0.56, base[1]*0.35 + 0.66, 0.98] : base;
+    const barkCol = isBurn ? [0.24, 0.14, 0.09] : isFrz ? [0.46, 0.56, 0.66] : [0.36, 0.25, 0.15];
+    if (tr.kind === 'pine') {
+      // Flared roots + trunk + 4 lush layered cones
+      tPart(MESH.robe, 0, 0, 0, 0.48, 0.72, 0.48, barkCol, fEmb * 0.3, 3, 0.22);
+      tPart(MESH.robe, 0, 0.38, 0, 0.34, 2.15, 0.34, barkCol, fEmb * 0.3, 3, 0.20);
+      const c1 = tr.snow ? [0.74, 0.85, 0.92] : [0.14, 0.42, 0.23];
+      const c2 = tr.snow ? [0.83, 0.91, 0.96] : [0.20, 0.52, 0.28];
+      const c3 = tr.snow ? [0.91, 0.96, 0.99] : [0.27, 0.60, 0.32];
+      const c4 = tr.snow ? [0.97, 0.99, 1.00] : [0.35, 0.68, 0.37];
+      tPart(MESH.cone, 0, 1.45, 0, 2.02, 2.75, 2.02, tintLeaf(c1), fEmb, 4, 0.20);
+      tPart(MESH.cone, 0, 2.75, 0, 1.60, 2.45, 1.60, tintLeaf(c2), fEmb, 4, 0.20);
+      tPart(MESH.cone, 0, 4.02, 0, 1.18, 2.15, 1.18, tintLeaf(c3), fEmb, 4, 0.20);
+      tPart(MESH.cone, 0, 5.10, 0, 0.74, 1.62, 0.74, tintLeaf(c4), fEmb, 4, 0.20);
+    } else {
+      // Sculpted Willow (flared roots, trunk, triple layered canopy + hanging vines!)
+      tPart(MESH.robe, 0, 0, 0, 0.66, 0.85, 0.66, barkCol, fEmb * 0.3, 3, 0.22);
+      tPart(MESH.robe, 0, 0.42, 0, 0.44, 2.68, 0.44, barkCol, fEmb * 0.3, 3, 0.20);
+      tPart(MESH.sphere, 0, 3.65, 0, 2.38, 1.62, 2.24, tintLeaf([0.27, 0.66, 0.43]), fEmb, 4, 0.22);
+      tPart(MESH.sphere, 0.95, 3.15, 0.65, 1.38, 1.24, 1.35, tintLeaf([0.35, 0.73, 0.46]), fEmb, 4, 0.22);
+      tPart(MESH.sphere, -0.85, 3.25, -0.55, 1.28, 1.14, 1.22, tintLeaf([0.23, 0.59, 0.39]), fEmb, 4, 0.22);
+      tPart(MESH.box, 1.48, 2.05, 0.22, 0.14, 1.65, 0.14, tintLeaf([0.32, 0.70, 0.42]), fEmb * 0.8, 0, 0);
+      tPart(MESH.box, -1.32, 2.15, 0.78, 0.14, 1.48, 0.14, tintLeaf([0.32, 0.70, 0.42]), fEmb * 0.8, 0, 0);
+      tPart(MESH.box, 0.25, 2.10, -1.42, 0.14, 1.52, 0.14, tintLeaf([0.30, 0.68, 0.40]), fEmb * 0.8, 0, 0);
+    }
+  }
+  m4.identity(modelMat);
   drawMesh(grassMesh, modelMat, [1,1,1], 0.06, 0, 1, 0.36, 0, 0, 0);
   drawMesh(emissiveWorldMesh, modelMat, [1,1,1], 0.72, 0, 1, 0, 0, 0, 0);
 
@@ -6560,12 +7070,14 @@ function render() {
 
   // Player Wizard (Verlet cloth cape + scarf + anime outline!)
   drawPlayer(activeEl);
-  if (charging) {
-    const cst = computeSpellStats(spellSlots[chargeSlot]);
-    const cr = 0.28 + chargeLevel * 0.58;
-    m4.trs(modelMat, player.x + Math.sin(player.yaw)*0.95, player.y + 1.9, player.z + Math.cos(player.yaw)*0.95, simTime*5, simTime*4, 0, cr, cr, cr);
+  if (charging || (charStudioOpen && studioPose === 'charge')) {
+    const cst = computeSpellStats(spellSlots[charging ? chargeSlot : player.activeSlot]);
+    const lv = charging ? chargeLevel : (0.62 + Math.sin(simTime * 4) * 0.14);
+    const cr = 0.28 + lv * 0.56;
+    const ox = player.x + Math.sin(player.yaw)*0.95, oy = player.y + 1.72, oz = player.z + Math.cos(player.yaw)*0.95;
+    m4.trs(modelMat, ox, oy, oz, simTime*5, simTime*4, 0, cr, cr, cr);
     drawMesh(MESH.sphere, modelMat, cst.rgb, 1.0, 0, 1, 0, 0, 0, 0.03);
-    m4.trs(modelMat, player.x + Math.sin(player.yaw)*0.95, player.y + 1.9, player.z + Math.cos(player.yaw)*0.95, simTime*6, -simTime*5, 0, cr*1.55, cr*1.55, cr*1.55);
+    m4.trs(modelMat, ox, oy, oz, simTime*6, -simTime*5, 0, cr*1.55, cr*1.55, cr*1.55);
     drawMesh(MESH.halo, modelMat, [1.0, 0.94, 0.58], 0.95, 0, 1, 0, 0, 0, 0);
   }
 
@@ -6602,23 +7114,37 @@ function render() {
       m4.trs(modelMat, ff.x, ff.y, ff.z, simTime*6, simTime*5, 0, sz, sz, sz);
       drawMesh(MESH.sphere, modelMat, [1.0, lerp(0.5,0.95,k), lerp(0.1,0.5,k)], 1.0, 0, 1, 0, 0, 0, 0);
     } else if (ff.type === 'fire_tornado' || ff.type === 'blizzard') {
-      for (let ri = 0; ri < 5; ri++) {
-        const rr = 1.2 + ri * 0.9;
-        const ry = ff.y + ri * 1.45 + Math.sin(simTime * 8 + ri) * 0.18;
-        m4.trs(modelMat, ff.x, ry, ff.z, Math.sin(simTime*4+ri)*0.12, simTime*(6-ri*0.6)+ri, 0, rr, 1.0, rr);
-        drawMesh(MESH.halo, modelMat, ff.rgb, 0.95, 0, 1, 0, 0, 0, 0);
+      for (let ri = 0; ri < 7; ri++) {
+        const rr = 0.9 + ri * 0.82 + Math.sin(simTime * 5 + ri * 1.1) * 0.25;
+        const ry = ff.y + ri * 1.25 + Math.sin(simTime * 8 + ri) * 0.16;
+        const col = ri % 2 === 0 ? ff.rgb : (ff.type === 'fire_tornado' ? [1.0, 0.84, 0.28] : [0.92, 0.98, 1.0]);
+        m4.trs(modelMat, ff.x + Math.sin(simTime*4+ri)*0.22, ry, ff.z + Math.cos(simTime*4+ri)*0.22, Math.sin(simTime*5+ri)*0.16, simTime*(ri%2===0?7:-6)+ri, Math.cos(simTime*4+ri)*0.1, rr, 0.95, rr);
+        drawMesh(MESH.halo, modelMat, col, 0.96, 0, 1, 0, 0, 0, 0);
       }
+      m4.trs(modelMat, ff.x, ff.y + 0.5, ff.z, 0, simTime * 4.5, 0, 1.15, 7.2, 1.15);
+      drawMesh(MESH.beamCyl, modelMat, ff.rgb, 0.92, 0, 0.34, 0, 0, 0, 0);
     }
   }
 
-  // Spell Projectiles & Meteors
+  // Spell Projectiles & Meteors (with counter-rotating animated rune halos!)
   for (const p of projectiles) {
+    const rgb = p.rgb || p.el.rgb;
     m4.trs(modelMat, p.x, p.y, p.z, simTime * 6, simTime * 4, 0, p.scale, p.scale, p.scale);
-    drawMesh(p.isOrb ? MESH.sphere : MESH.crystal, modelMat, p.rgb || p.el.rgb, 1.0, 0, 1, 0, 0, 0, 0.03);
+    drawMesh(p.isOrb ? MESH.sphere : MESH.crystal, modelMat, rgb, 1.0, 0, 1, 0, 0, 0, 0.03);
+    const hr = p.scale * (p.isOrb ? 1.85 : 1.65);
+    m4.trs(modelMat, p.x, p.y, p.z, simTime * 7, -simTime * 5, 0.4, hr, hr, hr);
+    drawMesh(MESH.halo, modelMat, [1.0, 0.96, 0.78], 0.92, 0, 1, 0, 0, 0, 0);
+    if (p.isOrb) {
+      m4.trs(modelMat, p.x, p.y, p.z, -simTime * 5, simTime * 6, -0.5, hr * 1.28, hr * 1.28, hr * 1.28);
+      drawMesh(MESH.halo, modelMat, rgb, 0.88, 0, 1, 0, 0, 0, 0);
+    }
   }
   for (const m of meteors) {
+    const rgb = m.rgb || m.el.rgb;
     m4.trs(modelMat, m.x, m.y, m.z, simTime * 4, simTime * 3, 0, m.scale, m.scale, m.scale);
-    drawMesh(MESH.sphere, modelMat, m.rgb || m.el.rgb, 1.0, 0, 1, 0, 0, 0, 0.04);
+    drawMesh(MESH.sphere, modelMat, rgb, 1.0, 0, 1, 0, 0, 0, 0.04);
+    m4.trs(modelMat, m.x, m.y, m.z, simTime * 5, -simTime * 4, 0.3, m.scale * 1.55, m.scale * 1.55, m.scale * 1.55);
+    drawMesh(MESH.halo, modelMat, [1.0, 0.90, 0.42], 0.96, 0, 1, 0, 0, 0, 0);
   }
 
   // 2b. Crisp Anime Inverted-Hull Silhouette Outline Pass!
@@ -6648,7 +7174,7 @@ function render() {
   gl.vertexAttribPointer(progWater.attribs.aPos, 3, gl.FLOAT, false, 0, 0);
   gl.drawArrays(gl.TRIANGLES, 0, waterMesh.count);
 
-  // 4. Beams, Procedural Jagged Lightning Bolts & Energy Ribbon Trails!
+  // 4. Beams, Procedural Jagged Lightning Bolts, Energy Trails & 3D Expanding Shockwave Domes!
   gl.useProgram(progWorld.p);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
   gl.depthMask(false);
@@ -6661,6 +7187,15 @@ function render() {
   for (const b of beams) {
     const a = b.life / b.maxLife;
     drawSeg(b.x1, b.y1, b.z1, b.x2, b.y2, b.z2, b.width * a, b.rgb, a * 0.92);
+    // Spinning arcane glyph rings along active beam shaft!
+    const bYaw = Math.atan2(b.x2 - b.x1, b.z2 - b.z1);
+    for (let bi = 1; bi <= 4; bi++) {
+      const f = bi * 0.2;
+      const rx = lerp(b.x1, b.x2, f), ry = lerp(b.y1, b.y2, f), rz = lerp(b.z1, b.z2, f);
+      const rs = (0.7 + bi * 0.22) * a;
+      m4.trs(modelMat, rx, ry, rz, Math.PI * 0.5, bYaw, simTime * 7 + bi, rs, rs, rs);
+      drawMesh(MESH.halo, modelMat, [1.0, 0.96, 0.78], 1.0, 0, a * 0.85, 0, 0, 0, 0);
+    }
   }
   for (const lb of lightningBolts) {
     const a = lb.life / lb.maxLife;
@@ -6677,8 +7212,18 @@ function render() {
       drawSeg(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p.scale * 0.42 * tFrac, p.rgb || p.el.rgb, tFrac * 0.65);
     }
   }
+  // 3D Expanding Hemisphere Energy Domes!
+  gl.disable(gl.CULL_FACE);
+  for (const dm of domeWaves) {
+    const a = clamp(dm.life / dm.maxLife, 0, 1);
+    m4.trs(modelMat, dm.x, dm.y - 0.15, dm.z, 0, simTime * 2.5, 0, dm.r, dm.r * 0.78, dm.r);
+    drawMesh(MESH.dome, modelMat, dm.rgb, 1.0, 0, a * 0.38, 0, 0, 0, 0);
+    m4.trs(modelMat, dm.x, dm.y + 0.25, dm.z, Math.PI * 0.5, simTime * 4.0, 0, dm.r * 0.92, dm.r * 0.92, 0.28);
+    drawMesh(MESH.halo, modelMat, [1.0, 0.96, 0.82], 1.0, 0, a * 0.72, 0, 0, 0, 0);
+  }
+  gl.enable(gl.CULL_FACE);
 
-  // 5. Contact Shadows, Elemental Surface Pools & Rotating Arcane Rune Circles
+  // 5. Contact Shadows, Ground Scorch Decals, Elemental Pools & Rotating Arcane Rune Circles
   gl.useProgram(progPart.p);
   gl.uniformMatrix4fv(progPart.uniforms.uVP, false, vpMat);
   gl.disableVertexAttribArray(2);
@@ -6688,6 +7233,11 @@ function render() {
   gl.vertexAttribPointer(progPart.attribs.aUV, 2, gl.FLOAT, false, 0, 0);
 
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  // Persistent ground crater scorch/frost marks!
+  for (const gd of groundDecals) {
+    const fade = clamp(gd.life / 4.5, 0, 1);
+    drawGroundQuad(gd.x, gd.y, gd.z, gd.r, gd.rgb, 0.82 * fade, 0, gd.rot);
+  }
   drawGroundQuad(player.x, getTerrainHeight(player.x, player.z) + 0.08, player.z, 0.98, [0.05, 0.08, 0.12], 0.92, 2);
   for (const e of enemies) {
     if (e.dead) continue;
@@ -6706,6 +7256,13 @@ function render() {
   }
 
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  for (const gd of groundDecals) {
+    if (gd.glow <= 0) continue;
+    const emberFade = clamp((gd.life - (gd.maxLife - 12)) / 12, 0, 1);
+    if (emberFade > 0.02) {
+      drawGroundQuad(gd.x, gd.y + 0.02, gd.z, gd.r * 0.88, gd.glowRgb, 0.42 * emberFade * gd.glow, 1, gd.rot + simTime * 0.1);
+    }
+  }
   const altarY = getTerrainHeight(0, 0) + 0.42;
   drawGroundQuad(0, altarY, 0, 5.2, [0.98, 0.84, 0.36], 0.56, 3, simTime * 0.35);
   for (const sh of SHRINES) {
@@ -6713,14 +7270,26 @@ function render() {
     const done = attunedShrines.has(sh.id);
     drawGroundQuad(sh.x, sy, sh.z, 4.9, done ? [1.0, 0.88, 0.38] : sh.color, done ? 0.65 : 0.72, 3, -simTime * 0.5 + sh.x);
   }
-  if (player.castAnim > 0) {
-    drawGroundQuad(player.x, player.y + 0.15, player.z, 2.5 + (0.35 - player.castAnim) * 2.8, activeEl.rgb, player.castAnim / 0.35, 3, simTime * 4.0);
+  const stPoseMagic = charStudioOpen && (studioPose === 'charge' || studioPose === 'cast');
+  if (player.castAnim > 0 || charging || stPoseMagic) {
+    const dur = player.castDur || 0.44;
+    const pAmt = player.castAnim > 0 ? clamp(player.castAnim / dur, 0, 1) : (charging ? 0.45 + chargeLevel * 0.55 : 0.82);
+    const gRad = player.castAnim > 0 ? (2.2 + (1 - pAmt) * 2.8) : (2.1 + Math.sin(simTime * 5) * 0.25);
+    drawGroundQuad(player.x, player.y + 0.15, player.z, gRad, activeEl.rgb, pAmt * 0.92, 3, simTime * (player.castAnim > 0 ? 4.5 : 2.2));
+    // Vertical aimed arcane mandala sigil hovering in front of caster!
+    const fy = player.yaw;
+    const sx = player.x + Math.sin(fy) * 1.45, sz = player.z + Math.cos(fy) * 1.45;
+    const sy = player.y + 1.55;
+    const mSize = 1.05 + (charging ? chargeLevel * 0.55 : (stPoseMagic && studioPose === 'cast' ? 0.45 : 0.25));
+    drawOrientedQuad(sx, sy, sz, mSize, fy, activeEl.rgb, pAmt * 0.9, 3, simTime * 3.4);
+    drawOrientedQuad(sx + Math.sin(fy)*0.12, sy, sz + Math.cos(fy)*0.12, mSize * 0.68, fy, [1.0, 0.96, 0.72], pAmt * 0.78, 3, -simTime * 5.2);
   }
   if (lockedEnemy && !lockedEnemy.dead) {
     drawGroundQuad(lockedEnemy.x, getTerrainHeight(lockedEnemy.x, lockedEnemy.z) + 0.18, lockedEnemy.z, lockedEnemy.rad + 1.3, [1.0, 0.85, 0.35], 0.92, 3, simTime * 1.8);
   }
   for (const s of shockwaves) {
     drawGroundQuad(s.x, s.y, s.z, s.r, s.rgb, s.life / s.maxLife, 3, simTime * 2.0);
+    drawGroundQuad(s.x, s.y + 0.04, s.z, s.r * 0.86, [1.0, 0.96, 0.82], (s.life / s.maxLife) * 0.65, 1, -simTime * 3.0);
   }
 
   const right = [viewMat[0], viewMat[4], viewMat[8]];
@@ -7384,6 +7953,20 @@ function renderCharStudio() {
     p.outfit === heroOutfitId && p.hair === heroHairId && p.skin === heroSkinId &&
     p.hairStyle === heroHairStyle && p.hat === heroHatStyle && p.weapon === heroWeaponStyle
   );
+  mkPills('studio-poses', STUDIO_POSES, studioPose, v => {
+    studioPose = v.id;
+    studioIdleTimer = 3.2;
+    const el = byId(ELEMENTS, spellSlots[player.activeSlot].element);
+    if (v.id === 'cast') {
+      spawnDome(player.x, player.y, player.z, el.rgb, 5.2, 0.62);
+      spawnShockwave(player.x, player.y + 0.16, player.z, el.rgb, 4.8, 0.56);
+      spawnGPUBurst(player.x + Math.sin(player.yaw)*1.1, player.y + 1.55, player.z + Math.cos(player.yaw)*1.1, el.rgb, 36, 9, 44, 0.58, 2, 2.5);
+      audio.playCast(el.id, 'orb', player.x, player.y, player.z, 0.6);
+    } else if (v.id === 'charge') {
+      spawnGPUBurst(player.x + Math.sin(player.yaw)*0.95, player.y + 1.65, player.z + Math.cos(player.yaw)*0.95, el.rgb, 20, 4, 34, 0.45, -1.5, 1.5);
+      audio.playChime([440, 554]);
+    }
+  });
   mkPills('studio-presets', HERO_PRESETS, matchedPreset ? matchedPreset.id : '', p => {
     heroOutfitId = p.outfit; heroHairId = p.hair; heroSkinId = p.skin;
     heroHairStyle = p.hairStyle; heroHatStyle = p.hat; heroWeaponStyle = p.weapon;
@@ -7422,6 +8005,7 @@ function closeCharStudio() {
   if (nameIn && nameIn.value.trim()) heroName = nameIn.value.trim().slice(0, 18);
   const firstEntry = !started;
   charStudioOpen = false;
+  studioPose = 'idle';
   started = true;
   saveProgress();
   document.body.classList.remove('hud-hidden');
