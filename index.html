@@ -3838,11 +3838,23 @@ const VFX_FS = `${FPREC}
       col = mix(baseShell, vec3(1.0, 0.96, 0.86), clamp(fres * 0.36 + hotRim * 0.50, 0.0, 1.0));
       float rimCutoff = smoothstep(0.0, 0.22, ndv);
       aOut *= rimCutoff * clamp(0.12 + 0.74 * fres + 0.28 * hotCore, 0.0, 0.92);
-    } else {
+    } else if (uVfxMode < 2.5) {
       // Helical Vortex Funnel or Beam Plasma Sheath
       vec3 streakCol = mix(uCol1 * 0.85, uCol2, clamp(turb * 0.72 + fres * 0.42, 0.0, 1.0));
       col = mix(streakCol, vec3(1.0, 0.95, 0.84), clamp(hotCore * 0.48 + fres * 0.32 + hotRim * 0.45, 0.0, 0.90));
       aOut *= smoothstep(0.02, 0.26, ndv) * clamp(0.20 + 0.65 * fres + 0.48 * hotCore, 0.0, 0.92);
+    } else if (uVfxMode < 3.5) {
+      // Mode 3: Beam / Wind Ribbon Swirling Plasma Sheath
+      vec3 streakCol = mix(uCol1 * 0.88, uCol2, clamp(turb * 0.68 + fres * 0.48, 0.0, 1.0));
+      col = mix(streakCol, vec3(1.0, 0.97, 0.90), clamp(hotCore * 0.52 + fres * 0.38, 0.0, 0.92));
+      aOut *= smoothstep(0.02, 0.22, ndv) * clamp(0.22 + 0.62 * fres + 0.42 * hotCore, 0.0, 0.94);
+    } else {
+      // Mode 4: Event Horizon Dark Core + Relativistic Photon Ring (Black Hole / Eclipse!)
+      float photonRing = smoothstep(0.18, 0.56, fres) * smoothstep(0.98, 0.58, fres);
+      float darkCore = smoothstep(0.42, 0.72, ndv);
+      vec3 rimCol = mix(uCol1, uCol2, clamp(turb * 0.65 + photonRing * 0.55, 0.0, 1.0));
+      col = mix(rimCol * (0.95 + hotCore * 0.55), vec3(0.01, 0.005, 0.025), darkCore);
+      aOut = uAlpha * clamp(darkCore * 0.96 + photonRing * 0.92 + fres * 0.35, 0.0, 0.99);
     }
 
     if (uSoftGround > 0.5) {
@@ -5768,6 +5780,16 @@ const forceFields = [];   // Black Holes, Fire Tornados, Blizzards, Gravity Well
 const envPools = [];      // Persistent Lava, Electrified Water, Fire, Ice slicks, Steam clouds
 const lightningBolts = [];// Procedural midpoint-displacement 3D electric arcs
 const energyTrails = [];  // Ribbon trails behind fast projectiles & dash
+const dyingEnemies = [];  // Shattering/ragdoll enemy death animations
+const fallenLogs = [];    // Resting fallen mossy/charred tree logs after timber crash
+const fireflies = Array.from({ length: 28 }, (_, i) => ({
+  baseX: (Math.sin(i * 12.7) * 0.5) * 76,
+  baseZ: (Math.cos(i * 7.3) * 0.5) * 76,
+  phase: i * 1.13,
+  spd: 0.55 + (i % 5) * 0.14,
+  hOff: 0.8 + (i % 4) * 0.55,
+  col: i % 3 === 0 ? [0.55, 0.96, 1.0] : [1.0, 0.90, 0.42],
+}));
 const waterRipples = [    // 4 dynamic fluid ripple wave emitters
   { x: 0, z: 0, age: 99, str: 0 },
   { x: 0, z: 0, age: 99, str: 0 },
@@ -6045,6 +6067,165 @@ function spawnFireVFX(x, y, z, c1, c2, scale = 1.0, isImpact = false) {
   }
 }
 
+// Unified Multi-Element Cinematic Pooled VFX Emitters (Ice, Water, Lightning, Wind, Void, Earth, Light!)
+function spawnElementalVFX(elId, x, y, z, c1, c2, scale = 1.0, isImpact = false) {
+  if (elId === 'ember') { spawnFireVFX(x, y, z, c1, c2, scale, isImpact); return; }
+  const bud = qualityLevel === 'low' ? 0.42 : qualityLevel === 'med' ? 0.72 : 1.0;
+  const col1 = c1 || [0.4, 0.85, 1.0];
+  const col2 = c2 || col1;
+  const sc = clamp(scale, 0.65, 2.2);
+
+  if (elId === 'water') {
+    const drops = isImpact ? Math.max(5, Math.round(24 * bud)) : Math.max(1, Math.round(3 * bud));
+    for (let i = 0; i < drops; i++) {
+      const a = rand() * Math.PI * 2;
+      const sp = isImpact ? (3.5 + rand() * 9.5) * Math.sqrt(sc) : 2.2 + rand() * 2.5;
+      spawnPoolParticle(glowPool, {
+        x: x + Math.cos(a) * 0.25 * sc, y: y + rand() * 0.35, z: z + Math.sin(a) * 0.25 * sc,
+        vx: Math.cos(a) * sp, vy: isImpact ? (5.5 + rand() * 8.5) : (1.2 + rand() * 2.2), vz: Math.sin(a) * sp,
+        c1: i % 3 === 0 ? [0.92, 0.99, 1.0] : col1, c2: col2,
+        alpha: isImpact ? 0.92 : 0.78, size: (isImpact ? 24 + rand() * 18 : 18 + rand() * 12) * Math.sqrt(sc),
+        growRate: isImpact ? 0.15 : -0.35, life: isImpact ? 0.58 + rand() * 0.34 : 0.34 + rand() * 0.18,
+        grav: isImpact ? 19.0 : 12.0, drag: 0.7, turb: 1.4, kind: i % 5 === 0 ? 5 : 0, mode: 0,
+      });
+    }
+    if (isImpact) {
+      spawnPoolParticle(smokePool, {
+        x, y: y + 0.18, z, vx: 0, vy: 1.1, vz: 0,
+        c1: [0.88, 0.96, 1.0], c2: col2, alpha: 0.72,
+        size: 68 * sc, growRate: 1.45, life: 0.72, grav: -0.6, drag: 2.0, turb: 1.0, kind: 5, mode: 0,
+      });
+      if (getTerrainHeight(x, z) < WATER_LEVEL + 0.8) addWaterRipple(x, z, clamp(1.1 * sc, 0.6, 1.9));
+    }
+  } else if (elId === 'frost') {
+    const shards = isImpact ? Math.max(5, Math.round(22 * bud)) : Math.max(1, Math.round(2 * bud));
+    for (let i = 0; i < shards; i++) {
+      const a = rand() * Math.PI * 2;
+      const sp = isImpact ? (3.2 + rand() * 8.2) * Math.sqrt(sc) : 1.4 + rand() * 2.0;
+      spawnPoolParticle(glowPool, {
+        x: x + (rand() - 0.5) * 0.5 * sc, y: y + rand() * 0.45, z: z + (rand() - 0.5) * 0.5 * sc,
+        vx: Math.cos(a) * sp, vy: isImpact ? (3.0 + rand() * 6.5) : (-0.4 + rand() * 1.4), vz: Math.sin(a) * sp,
+        c1: i % 2 === 0 ? [0.92, 0.99, 1.0] : col1, c2: col2,
+        alpha: 0.96, size: (isImpact ? 28 + rand() * 18 : 22 + rand() * 12) * Math.sqrt(sc),
+        growRate: isImpact ? -0.25 : -0.3, life: isImpact ? 0.65 + rand() * 0.38 : 0.42 + rand() * 0.22,
+        grav: isImpact ? 9.5 : 3.4, drag: 1.6, turb: 1.8, kind: 4, mode: 0,
+      });
+    }
+    const mistN = isImpact ? Math.max(2, Math.round(8 * bud)) : (rand() < 0.35 ? 1 : 0);
+    for (let i = 0; i < mistN; i++) {
+      spawnPoolParticle(smokePool, {
+        x: x + (rand() - 0.5) * 1.6 * sc, y: y + 0.3 + rand() * 0.5, z: z + (rand() - 0.5) * 1.6 * sc,
+        vx: (rand() - 0.5) * 2.2, vy: 0.8 + rand() * 1.2, vz: (rand() - 0.5) * 2.2,
+        c1: [0.64, 0.86, 1.0], c2: [0.42, 0.68, 0.90], alpha: isImpact ? 0.32 : 0.20,
+        size: (isImpact ? 44 : 28) * sc, growRate: 0.92, life: isImpact ? 1.15 : 0.58,
+        grav: -0.6, drag: 1.4, turb: 1.8, kind: 3, mode: 0,
+      });
+    }
+  } else if (elId === 'tempest') {
+    const sparks = isImpact ? Math.max(5, Math.round(20 * bud)) : Math.max(1, Math.round(3 * bud));
+    for (let i = 0; i < sparks; i++) {
+      const a = rand() * Math.PI * 2;
+      const sp = isImpact ? (6.5 + rand() * 13.0) * Math.sqrt(sc) : 3.5 + rand() * 4.5;
+      spawnPoolParticle(glowPool, {
+        x, y: y + 0.15, z,
+        vx: Math.cos(a) * sp, vy: (rand() - 0.15) * sp * 0.85, vz: Math.sin(a) * sp,
+        c1: i % 2 === 0 ? [0.95, 0.98, 1.0] : col1, c2: col2,
+        alpha: 0.88, size: (isImpact ? 18 + rand() * 12 : 13 + rand() * 9) * Math.sqrt(sc),
+        growRate: -0.75, life: isImpact ? 0.24 + rand() * 0.20 : 0.15 + rand() * 0.10,
+        grav: 2.0, drag: 2.8, turb: 6.5, kind: 4, mode: 0,
+      });
+    }
+    if (isImpact) {
+      spawnForkLightning(x, y + 0.8, z, col2, clamp(4.8 * sc, 3.2, 8.5), qualityLevel === 'low' ? 3 : 5);
+      spawnPoolParticle(smokePool, {
+        x, y: y + 0.2, z, vx: 0, vy: 1.6, vz: 0,
+        c1: [0.22, 0.24, 0.30], c2: [0.08, 0.09, 0.12], alpha: 0.62,
+        size: 52 * sc, growRate: 1.2, life: 0.88, grav: -1.4, drag: 1.8, turb: 2.2, kind: 3, mode: 0,
+      });
+    } else if (rand() < 0.38 && lightningBolts.length < 22) {
+      spawnLightning(x, y, z, x + (rand() - 0.5) * 2.8 * sc, y + (rand() - 0.5) * 2.4 * sc, z + (rand() - 0.5) * 2.8 * sc, col2, 0.10, 0.65);
+    }
+  } else if (elId === 'wind') {
+    const cnt = isImpact ? Math.max(4, Math.round(14 * bud)) : 1;
+    for (let i = 0; i < cnt; i++) {
+      const a = (i / cnt) * Math.PI * 2 + simTime * 6.0;
+      const rr = isImpact ? (1.0 + rand() * 1.8) * sc : 0.85 * sc;
+      spawnPoolParticle(glowPool, {
+        x: x + Math.cos(a) * rr, y: y + 0.2 + rand() * (isImpact ? 1.5 : 0.5), z: z + Math.sin(a) * rr,
+        vx: -Math.sin(a) * (isImpact ? 8.5 : 4.2), vy: isImpact ? (2.8 + rand() * 3.5) : 0.8, vz: Math.cos(a) * (isImpact ? 8.5 : 4.2),
+        c1: [0.88, 0.99, 0.94], c2: col1,
+        alpha: 0.82, size: (isImpact ? 44 : 30) * Math.sqrt(sc), growRate: 0.75,
+        life: isImpact ? 0.52 + rand() * 0.28 : 0.36, grav: -1.4, drag: 1.6, turb: 3.4, kind: 5, mode: 0,
+      });
+    }
+    if (isImpact) {
+      // Kicked-up swirling dust & emerald leaf flakes
+      for (let i = 0; i < Math.max(2, Math.round(8 * bud)); i++) {
+        const a = rand() * Math.PI * 2;
+        spawnPoolParticle(smokePool, {
+          x: x + Math.cos(a) * 1.2 * sc, y: y + 0.25, z: z + Math.sin(a) * 1.2 * sc,
+          vx: Math.cos(a) * 6.5, vy: 2.2 + rand() * 2.5, vz: Math.sin(a) * 6.5,
+          c1: [0.68, 0.64, 0.52], c2: [0.46, 0.44, 0.38], alpha: 0.55,
+          size: 46 * sc, growRate: 1.1, life: 0.88, grav: -0.6, drag: 1.8, turb: 3.0, kind: 3, mode: 0,
+        });
+      }
+    }
+  } else if (elId === 'gravity' || elId === 'darkness' || elId === 'void') {
+    const cnt = isImpact ? Math.max(4, Math.round(18 * bud)) : 2;
+    for (let i = 0; i < cnt; i++) {
+      const a = rand() * Math.PI * 2;
+      const rr = (isImpact ? 2.4 + rand() * 2.2 : 1.0 + rand() * 0.8) * sc;
+      spawnGPUPull(x + Math.cos(a) * rr, y + (rand() - 0.5) * 2.4 * sc, z + Math.sin(a) * rr, x, y + 0.6, z, i % 3 === 0 ? col2 : col1, 1, (isImpact ? 28 : 20) * Math.sqrt(sc), isImpact ? 0.55 : 0.32, { kind: 4, c2: [0.85, 0.72, 1.0] });
+    }
+    if (isImpact) {
+      triggerDistortion(x, y + 0.6, z, clamp(1.15 * sc, 0.65, 1.65));
+      spawnPoolParticle(smokePool, {
+        x, y: y + 0.4, z, vx: 0, vy: 0.5, vz: 0,
+        c1: [0.10, 0.05, 0.18], c2: [0.02, 0.01, 0.04], alpha: 0.78,
+        size: 72 * sc, growRate: -0.45, life: 0.82, grav: 0, drag: 2.0, turb: 2.4, kind: 3, mode: 0,
+      });
+    }
+  } else if (elId === 'earth') {
+    const clods = isImpact ? Math.max(4, Math.round(16 * bud)) : 2;
+    for (let i = 0; i < clods; i++) {
+      const a = rand() * Math.PI * 2;
+      const sp = isImpact ? (3.5 + rand() * 8.0) * Math.sqrt(sc) : 1.8;
+      spawnPoolParticle(smokePool, {
+        x: x + Math.cos(a) * 0.4 * sc, y: y + 0.2, z: z + Math.sin(a) * 0.4 * sc,
+        vx: Math.cos(a) * sp, vy: isImpact ? (2.8 + rand() * 4.5) : 0.8, vz: Math.sin(a) * sp,
+        c1: [0.62, 0.50, 0.34], c2: [0.34, 0.26, 0.18], alpha: 0.80,
+        size: (isImpact ? 50 + rand() * 26 : 30) * Math.sqrt(sc), growRate: 1.0,
+        life: isImpact ? 1.05 + rand() * 0.55 : 0.45, grav: 1.5, drag: 1.7, turb: 1.8, kind: 3, mode: 0,
+      });
+    }
+    if (isImpact) spawnPoolParticle(glowPool, {
+      x, y: y + 0.22, z, vx: 0, vy: 0.4, vz: 0,
+      c1: [0.95, 0.78, 0.42], c2: col1, alpha: 0.72,
+      size: 74 * sc, growRate: 1.35, life: 0.55, grav: 0, drag: 2.0, turb: 1.0, kind: 5, mode: 0,
+    });
+  } else {
+    // Light / Radiant / Arcane
+    const cnt = isImpact ? Math.max(4, Math.round(20 * bud)) : 2;
+    for (let i = 0; i < cnt; i++) {
+      const a = rand() * Math.PI * 2;
+      const sp = isImpact ? (4.0 + rand() * 9.5) * Math.sqrt(sc) : 1.8 + rand() * 1.8;
+      spawnPoolParticle(glowPool, {
+        x, y: y + 0.25, z,
+        vx: Math.cos(a) * sp, vy: isImpact ? (2.2 + rand() * 6.0) : 0.6, vz: Math.sin(a) * sp,
+        c1: i % 2 === 0 ? [1.0, 0.98, 0.88] : col1, c2: col2,
+        alpha: 0.98, size: (isImpact ? 28 + rand() * 16 : 22) * Math.sqrt(sc),
+        growRate: -0.35, life: isImpact ? 0.58 + rand() * 0.34 : 0.34,
+        grav: -0.6, drag: 1.8, turb: 2.2, kind: 4, mode: 0,
+      });
+    }
+    if (isImpact) spawnPoolParticle(glowPool, {
+      x, y: y + 0.25, z, vx: 0, vy: 0.5, vz: 0,
+      c1: [1.0, 0.95, 0.72], c2: col2, alpha: 0.84,
+      size: 72 * sc, growRate: 1.5, life: 0.48, grav: 0, drag: 2.0, turb: 0.6, kind: 5, mode: 0,
+    });
+  }
+}
+
 function spawnMuzzleFlash(x, y, z, size, rgb, rgb2, life = 0.22) {
   if (muzzleFlashes.length >= 10) muzzleFlashes.shift();
   muzzleFlashes.push({ x, y, z, size, rgb, rgb2: rgb2 || [1, 0.97, 0.85], life, maxLife: life });
@@ -6192,25 +6373,54 @@ function shatterBody(b, hitVx = 0, hitVy = 4, hitVz = 0) {
   if (b.dead) return;
   b.dead = true; b.respawnTimer = 35; b.fuse = 0;
   audio.playCrack(b.x, b.y, b.z);
-  spawnGPUBurst(b.x, b.y, b.z, b.glow ? [0.45, 0.94, 1.0] : b.col, 24, 9.5, 42, 0.65, 9, 3.0);
-  // Spawn tumbling sculpted 3D shard debris fragments!
-  const fragCount = qualityLevel === 'low' ? 4 : 8;
+  const dustCol = b.kind === 'boulder' ? [0.62, 0.58, 0.52] : b.kind === 'geode' ? [0.45, 0.94, 1.0] : [0.58, 0.44, 0.28];
+  spawnGPUBurst(b.x, b.y, b.z, b.glow ? [0.45, 0.94, 1.0] : b.col, 24, 9.5, 42, 0.65, 9, 3.0, { kind: b.kind === 'geode' ? 4 : 0 });
+  // Billowing destruction dust puff!
+  spawnPoolParticle(smokePool, {
+    x: b.x, y: b.y + 0.25, z: b.z,
+    vx: hitVx * 0.15, vy: 1.8 + rand() * 1.4, vz: hitVz * 0.15,
+    c1: dustCol, c2: [0.30, 0.26, 0.22], alpha: 0.72,
+    size: b.kind === 'boulder' ? 76 : 56, growRate: 1.25,
+    life: 1.15, grav: -0.9, drag: 1.5, turb: 2.0, kind: 3, mode: 0,
+  });
+  // Spawn material-authentic sculpted 3D shards (planks for crates/barrels, wedges for boulders, faceted gems for geodes!)
+  const fragCount = qualityLevel === 'low' ? 5 : 10;
   for (let i = 0; i < fragCount; i++) {
-    if (debris.length > 90) debris.shift();
+    if (debris.length > 120) debris.shift();
+    let sx = 0.24 + rand() * 0.24, sy = 0.20 + rand() * 0.24, sz = 0.22 + rand() * 0.24;
+    let fragCol = b.col;
+    if (b.kind === 'crate' || b.kind === 'barrel') {
+      // Long flat wooden staves & planks + dark iron hoop pieces
+      if (i % 4 === 0) { sx = 0.48; sy = 0.08; sz = 0.14; fragCol = [0.22, 0.22, 0.26]; }
+      else { sx = 0.14 + rand() * 0.10; sy = 0.56 + rand() * 0.28; sz = 0.08; fragCol = [0.58 + rand() * 0.14, 0.38 + rand() * 0.10, 0.20]; }
+    } else if (b.kind === 'geode') {
+      sx = 0.16 + rand() * 0.14; sy = 0.38 + rand() * 0.28; sz = 0.16 + rand() * 0.14;
+      fragCol = i % 2 === 0 ? [0.46, 0.94, 1.0] : [0.28, 0.66, 0.98];
+    } else if (b.kind === 'boulder') {
+      sx = 0.30 + rand() * 0.28; sy = 0.24 + rand() * 0.24; sz = 0.28 + rand() * 0.26;
+      const g = 0.42 + rand() * 0.18; fragCol = [g, g * 0.98, g * 0.92];
+    } else if (b.kind === 'urn') {
+      sx = 0.24 + rand() * 0.18; sy = 0.08; sz = 0.24 + rand() * 0.18;
+      fragCol = [0.80 + rand() * 0.10, 0.58 + rand() * 0.10, 0.38];
+    }
     debris.push({
-      x: b.x + (rand()-0.5)*0.7, y: b.y + rand()*0.5, z: b.z + (rand()-0.5)*0.7,
-      vx: hitVx * 0.45 + (rand()-0.5)*12,
-      vy: Math.max(3.5, hitVy * 0.5) + rand()*8,
-      vz: hitVz * 0.45 + (rand()-0.5)*12,
-      rx: rand()*6, ry: rand()*6, rz: rand()*6,
-      vrx: (rand()-0.5)*14, vry: (rand()-0.5)*14, vrz: (rand()-0.5)*14,
-      sx: 0.24 + rand()*0.26, sy: 0.20 + rand()*0.28, sz: 0.22 + rand()*0.26,
-      col: b.col, glow: b.kind === 'barrel' ? 0.65 : (b.glow || 0), life: 3.4 + rand()*1.6, maxLife: 5.0,
+      x: b.x + (rand() - 0.5) * 0.7, y: b.y + rand() * 0.5, z: b.z + (rand() - 0.5) * 0.7,
+      vx: hitVx * 0.48 + (rand() - 0.5) * 14,
+      vy: Math.max(4.0, hitVy * 0.55) + rand() * 8.5,
+      vz: hitVz * 0.48 + (rand() - 0.5) * 14,
+      rx: rand() * 6, ry: rand() * 6, rz: rand() * 6,
+      vrx: (rand() - 0.5) * 16, vry: (rand() - 0.5) * 16, vrz: (rand() - 0.5) * 16,
+      sx, sy, sz,
+      col: fragCol, glow: b.kind === 'barrel' ? 0.72 : (b.glow || 0), life: 3.6 + rand() * 1.8, maxLife: 5.4,
     });
   }
   if (b.kind === 'geode') {
     orbDrops.push({ x: b.x, y: b.y + 0.5, z: b.z, vy: 5, xp: 20, mp: 22, hp: 12, life: 22 });
     spawnShockwave(b.x, b.y, b.z, [0.4, 0.92, 1.0], 6.5, 0.36);
+    spawnElementalVFX('frost', b.x, b.y + 0.3, b.z, [0.42, 0.92, 1.0], [0.88, 0.98, 1.0], 1.15, true);
+  } else if (b.kind === 'boulder') {
+    spawnShockwave(b.x, getTerrainHeight(b.x, b.z) + 0.16, b.z, [0.76, 0.70, 0.58], 4.8, 0.38);
+    screenShake = Math.max(screenShake, 0.14);
   } else if (b.kind === 'barrel') {
     // Chain-Reaction Arcane Barrel Detonation!
     const bx = b.x, by = b.y, bz = b.z;
@@ -6218,6 +6428,7 @@ function shatterBody(b, hitVx = 0, hitVy = 4, hitVz = 0) {
     spawnShockwave(bx, by + 0.15, bz, [1.0, 0.46, 0.14], 9.2, 0.52);
     spawnDome(bx, getTerrainHeight(bx, bz), bz, [1.0, 0.42, 0.10], 8.6, 0.58);
     deformGroundCrater(bx, bz, 4.4, 0.62, 'ember', [1.0, 0.44, 0.12]);
+    spawnFireVFX(bx, by + 0.5, bz, [1.0, 0.34, 0.08], [1.0, 0.86, 0.24], 1.65, true);
     spawnGPUBurst(bx, by + 0.6, bz, [1.0, 0.52, 0.12], 52, 15, 58, 0.85, 6, 4);
     triggerDistortion(bx, by + 0.5, bz, 1.15);
     triggerHitStop(0.04, 0.45, 0.65);
@@ -6535,13 +6746,17 @@ function applyDamage(enemy, rawDmg, el, mod, cat, fromPos, allowChain = true) {
     player.mp = Math.min(player.maxMp, player.mp + Math.round(heal * 0.5));
   }
 
-  // Push / pull physics
+  // Push / pull physics + directional hit-stagger lean!
   if (enemy.type !== 'dummy' && fromPos) {
     const dx = enemy.x - fromPos.x, dz = enemy.z - fromPos.z;
     const d = Math.hypot(dx, dz) || 1;
     const force = (mod.id === 'vortex' || el.id === 'gravity') ? -11 : 7.5;
     enemy.vx += (dx / d) * force;
     enemy.vz += (dz / d) * force;
+    enemy.hitDirX = dx / d;
+    enemy.hitDirZ = dz / d;
+    enemy.hitStagger = 1.0;
+    enemy.atkTelegraph = 0; // Heavy spell hit interrupts enemy windup!
   }
 
   // Chain lightning/elemental jump!
@@ -6567,7 +6782,19 @@ function applyDamage(enemy, rawDmg, el, mod, cat, fromPos, allowChain = true) {
       enemy.dead = true;
       enemy.respawnTimer = 26;
       if (lockedEnemy === enemy) lockedEnemy = null;
-      spawnBurst(enemy.x, enemy.y + 0.8, enemy.z, enemy.col, 24, 11, 0.85, 0.7);
+      // Ragdoll death spin-collapse & shattering shard burst!
+      dyingEnemies.push({
+        type: enemy.type, x: enemy.x, y: enemy.y, z: enemy.z,
+        vx: (enemy.vx || 0) * 0.8 + (rand() - 0.5) * 4,
+        vy: Math.max(4.5, (enemy.vy || 0) + 5.5),
+        vz: (enemy.vz || 0) * 0.8 + (rand() - 0.5) * 4,
+        rotX: 0, rotY: Math.atan2(player.x - enemy.x, player.z - enemy.z), rotZ: 0,
+        vRotX: (rand() - 0.5) * 11, vRotY: (rand() - 0.5) * 14, vRotZ: (rand() - 0.5) * 9,
+        scale: enemy.scale, col: enemy.col, elCol: el.rgb,
+        life: 0.72, maxLife: 0.72,
+      });
+      spawnElementalVFX(el.id, enemy.x, enemy.y + 0.8, enemy.z, el.rgb, enemy.col, clamp(enemy.scale * 0.9, 0.8, 1.5), true);
+      spawnBurst(enemy.x, enemy.y + 0.8, enemy.z, enemy.col, 18, 11, 0.85, 0.7);
       // Spawn glowing essence orbs
       for (let i = 0; i < 3; i++) {
         orbDrops.push({
@@ -6588,24 +6815,29 @@ function applyDamage(enemy, rawDmg, el, mod, cat, fromPos, allowChain = true) {
 function fellTree(tr, dirX = 1, dirZ = 0) {
   if (tr.falling || tr.dead) return;
   tr.falling = true;
-  tr.fallVel = 1.65;
+  tr.fallVel = 1.85;
+  tr.fallBounced = false;
   const dl = Math.hypot(dirX, dirZ) || 1;
   tr.fallDirX = dirX / dl;
   tr.fallDirZ = dirZ / dl;
   tr.col.r = 0; // open path once snapped!
   audio.playCrack(tr.x, tr.y + 1.8, tr.z);
-  // Burst of wood splinters & green/snow leaves!
-  const leafCol = tr.snow ? [0.88, 0.95, 1.0] : [0.24, 0.62, 0.30];
-  spawnGPUBurst(tr.x, tr.y + 1.2 * tr.scale, tr.z, [0.48, 0.32, 0.18], 16, 8.5, 36, 0.72, 10, 2);
-  spawnGPUBurst(tr.x, tr.y + 3.2 * tr.scale, tr.z, leafCol, 22, 7.5, 42, 0.95, 3.5, 4);
-  for (let i = 0; i < 4; i++) {
-    if (debris.length > 90) debris.shift();
+  // Burst of wood splinters, billowing sawdust & green/sakura/snow leaves!
+  const leafCol = tr.kind === 'sakura' ? [1.0, 0.72, 0.86] : tr.snow ? [0.88, 0.95, 1.0] : [0.24, 0.62, 0.30];
+  spawnGPUBurst(tr.x, tr.y + 1.2 * tr.scale, tr.z, [0.48, 0.32, 0.18], 18, 9.2, 36, 0.72, 10, 2.5);
+  spawnGPUBurst(tr.x, tr.y + 3.2 * tr.scale, tr.z, leafCol, 28, 8.0, 42, 1.05, 3.5, 4.2);
+  spawnPoolParticle(smokePool, {
+    x: tr.x, y: tr.y + 0.9 * tr.scale, z: tr.z, vx: tr.fallDirX * 1.5, vy: 1.8, vz: tr.fallDirZ * 1.5,
+    c1: [0.64, 0.50, 0.32], c2: [0.34, 0.24, 0.16], alpha: 0.68, size: 54, growRate: 1.1, life: 0.95, grav: -0.6, drag: 1.6, turb: 2.0, kind: 3, mode: 0,
+  });
+  for (let i = 0; i < 6; i++) {
+    if (debris.length > 120) debris.shift();
     debris.push({
-      x: tr.x + (rand() - 0.5) * 0.6, y: tr.y + 0.8 + rand() * 0.8, z: tr.z + (rand() - 0.5) * 0.6,
-      vx: tr.fallDirX * (2 + rand() * 4) + (rand() - 0.5) * 5, vy: 4 + rand() * 5, vz: tr.fallDirZ * (2 + rand() * 4) + (rand() - 0.5) * 5,
+      x: tr.x + (rand() - 0.5) * 0.6, y: tr.y + 0.8 + rand() * 0.9, z: tr.z + (rand() - 0.5) * 0.6,
+      vx: tr.fallDirX * (2.5 + rand() * 4.5) + (rand() - 0.5) * 6, vy: 4.5 + rand() * 5.5, vz: tr.fallDirZ * (2.5 + rand() * 4.5) + (rand() - 0.5) * 6,
       rx: rand() * 6, ry: rand() * 6, rz: rand() * 6,
-      vrx: (rand() - 0.5) * 10, vry: (rand() - 0.5) * 10, vrz: (rand() - 0.5) * 10,
-      sx: 0.22, sy: 0.58, sz: 0.22, col: [0.42, 0.28, 0.16], glow: tr.burnTimer > 0 ? 0.5 : 0, life: 4.0, maxLife: 4.0,
+      vrx: (rand() - 0.5) * 12, vry: (rand() - 0.5) * 12, vrz: (rand() - 0.5) * 12,
+      sx: 0.18, sy: 0.68 + rand() * 0.28, sz: 0.14, col: tr.burnTimer > 0 ? [0.18, 0.12, 0.10] : [0.44, 0.29, 0.16], glow: tr.burnTimer > 0 ? 0.62 : 0, life: 4.4, maxLife: 4.4,
     });
   }
 }
@@ -6933,8 +7165,8 @@ function launchSpellPayload(ctx) {
     }
     addHeatZone(ox, oy, oz, 3.2 + st.size * 1.4, 0.62 + chargeBoost * 0.25, 0.34);
   } else {
-    spawnGPUBurst(ox, oy, oz, st.rgb, 18 + Math.round(chargeBoost * 24), (8 + chargeBoost * 6) * relJitter, 40 * st.size * relJitter, 0.36, 2, 1, { c2: st.rgb2 });
-    spawnGPUBurst(ox, oy, oz, st.rgb2, 12 + Math.round(chargeBoost * 16), (11 + chargeBoost * 5) * relJitter, 34 * relJitter, 0.28, 0.5, 0.5, { c2: st.rgb });
+    spawnElementalVFX(st.el.id, ox, oy, oz, st.rgb, st.rgb2, (0.9 + st.size * 0.35 + chargeBoost * 0.4) * relJitter, false);
+    spawnGPUBurst(ox, oy, oz, st.rgb, 12 + Math.round(chargeBoost * 16), (8 + chargeBoost * 6) * relJitter, 34 * st.size * relJitter, 0.32, 2, 1, { c2: st.rgb2, kind: (st.el.id === 'frost' || st.el.id === 'tempest' || st.el.id === 'light') ? 4 : 0 });
   }
   spawnShockwave(ox, Math.max(oy - 0.8, getTerrainHeight(ox, oz) + 0.2), oz, st.rgb2, (2.6 + st.size * 1.4 + chargeBoost * 1.8) * relJitter, 0.28);
 
@@ -7585,6 +7817,7 @@ function update(dt) {
       continue;
     }
     e.hitFlash = Math.max(0, e.hitFlash - dt * 4.5);
+    e.hitStagger = Math.max(0, (e.hitStagger || 0) - dt * 3.8);
     if (e.statusTimer > 0) {
       e.statusTimer -= dt;
       if (e.status === 'ember') {
@@ -7594,7 +7827,7 @@ function update(dt) {
           const b = 6 + player.level;
           e.hp -= b;
           spawnFloat(e.x, e.y + e.scale + 0.7, e.z, `${b}`, '#ff8c42', 12);
-          spawnBurst(e.x, e.y + 0.8, e.z, [1.0, 0.48, 0.16], 4, 3, 0.35, 0.35);
+          spawnFireVFX(e.x, e.y + 0.7, e.z, [1.0, 0.42, 0.12], [1.0, 0.86, 0.25], 0.55, false);
           if (e.hp <= 0 && e.type !== 'dummy') { e.dead = true; e.respawnTimer = 26; }
         }
       }
@@ -7603,12 +7836,35 @@ function update(dt) {
     e.slowTimer = Math.max(0, e.slowTimer - dt);
     e.stunTimer = Math.max(0, e.stunTimer - dt);
 
-    // AI
+    // AI with readable attack windup telegraph & lunge leap!
     if (e.type !== 'dummy' && e.stunTimer <= 0) {
       const dx = player.x - e.x, dz = player.z - e.z;
       const dist = Math.hypot(dx, dz);
       const speedMul = e.slowTimer > 0 ? 0.45 : 1.0;
-      if (started && dist < 24 && dist > 2.2) {
+      if ((e.atkTelegraph || 0) > 0) {
+        e.atkTelegraph -= dt;
+        e.vx *= Math.pow(0.08, dt); e.vz *= Math.pow(0.08, dt);
+        if (e.atkTelegraph <= 0) {
+          // Execute lunge strike!
+          if (started && dist < 3.6 + e.rad && player.dashTimer <= 0) {
+            player.hp -= e.dmg;
+            player.hitFlash = 1.0;
+            screenShake = Math.max(screenShake, 0.24);
+            spawnFloat(player.x, player.y + 2.4, player.z, `-${e.dmg}`, '#ff6b6b', 15);
+            spawnGPUBurst(player.x, player.y + 1.0, player.z, [1.0, 0.36, 0.28], 10, 6.5, 28, 0.28, 2, 1, { kind: 4 });
+            if (player.hp <= 0) {
+              player.hp = player.maxHp;
+              player.mp = player.maxMp;
+              player.x = 0; player.z = 7.5;
+              player.y = getTerrainHeight(0, 7.5);
+              showToast('Returned safely to Sunmeadow Sanctuary');
+            }
+          }
+          e.vx += (dx / (dist || 1)) * 7.5;
+          e.vz += (dz / (dist || 1)) * 7.5;
+          e.atkCd = 1.55;
+        }
+      } else if (started && dist < 24 && dist > 2.2) {
         e.vx = lerp(e.vx, (dx / dist) * e.spd * speedMul, dt * 3.5);
         e.vz = lerp(e.vz, (dz / dist) * e.spd * speedMul, dt * 3.5);
       } else if (dist > 28) {
@@ -7625,21 +7881,12 @@ function update(dt) {
       }
 
       e.atkCd -= dt;
-      if (started && dist < 3.1 + e.rad && e.atkCd <= 0 && player.dashTimer <= 0) {
-        e.atkCd = 1.6;
-        player.hp -= e.dmg;
-        player.hitFlash = 1.0;
-        screenShake = Math.max(screenShake, 0.22);
-        spawnFloat(player.x, player.y + 2.4, player.z, `-${e.dmg}`, '#ff6b6b', 15);
-        if (player.hp <= 0) {
-          player.hp = player.maxHp;
-          player.mp = player.maxMp;
-          player.x = 0; player.z = 7.5;
-          player.y = getTerrainHeight(0, 7.5);
-          showToast('Returned safely to Sunmeadow Sanctuary');
-        }
+      if (started && dist < 3.1 + e.rad && e.atkCd <= 0 && !(e.atkTelegraph > 0) && player.dashTimer <= 0) {
+        e.atkTelegraph = 0.42;
+        e.hitFlash = Math.max(e.hitFlash, 0.35);
       }
     } else {
+      e.atkTelegraph = 0;
       e.vx *= Math.pow(0.05, dt); e.vz *= Math.pow(0.05, dt);
     }
 
@@ -7649,17 +7896,26 @@ function update(dt) {
     if ((e.airY || 0) > 0 || (e.vy || 0) > 0) {
       e.vy = (e.vy || 0) - 24.0 * dt;
       e.airY = (e.airY || 0) + e.vy * dt;
+      e.airSpin = (e.airSpin || 0) + dt * 5.8;
       if (e.airY <= 0) {
         if (e.vy < -5.5) {
-          spawnGPUBurst(e.x, baseH + 0.15, e.z, [0.85, 0.80, 0.68], 6, 4.0, 26, 0.35, 3, 1.2);
-          if (baseH < WATER_LEVEL) addWaterRipple(e.x, e.z, 0.65);
-          e.vy = -e.vy * 0.24;
+          spawnGPUBurst(e.x, baseH + 0.15, e.z, [0.85, 0.80, 0.68], 8, 5.2, 30, 0.40, 3, 1.8);
+          spawnPoolParticle(smokePool, {
+            x: e.x, y: baseH + 0.2, z: e.z, vx: 0, vy: 0.7, vz: 0,
+            c1: [0.68, 0.62, 0.50], c2: [0.44, 0.38, 0.30], alpha: 0.58,
+            size: 46 * e.scale, growRate: 1.2, life: 0.62, grav: 0, drag: 1.8, turb: 1.4, kind: 5, mode: 0,
+          });
+          if (baseH < WATER_LEVEL) addWaterRipple(e.x, e.z, 0.75);
+          e.vy = -e.vy * 0.28;
           e.airY = 0.02;
         } else {
           e.airY = 0;
           e.vy = 0;
+          e.airSpin = 0;
         }
       }
+    } else {
+      e.airSpin = lerp(e.airSpin || 0, 0, Math.min(1, dt * 10));
     }
     e.y = baseH + (e.floats ? 1.55 + Math.sin(simTime * 2.5 + e.phase) * 0.45 : e.scale * 0.65) + (e.airY || 0);
   }
@@ -8098,6 +8354,15 @@ function update(dt) {
     if (b.y < gy) {
       const nor = getTerrainNormal(b.x, b.z);
       b.y = gy;
+      if (b.vy < -4.2) {
+        const dSize = b.kind === 'boulder' ? 58 : 38;
+        spawnPoolParticle(smokePool, {
+          x: b.x, y: gy + 0.1, z: b.z, vx: b.vx * 0.2, vy: 1.0, vz: b.vz * 0.2,
+          c1: [0.68, 0.62, 0.50], c2: [0.42, 0.36, 0.28], alpha: 0.58,
+          size: dSize, growRate: 1.2, life: 0.72, grav: -0.4, drag: 1.6, turb: 1.4, kind: 5, mode: 0,
+        });
+        if (b.kind === 'boulder') screenShake = Math.max(screenShake, 0.08);
+      }
       if (b.vy < -1.5) b.vy = -b.vy * b.bounce; else b.vy = 0;
       // Slope roll acceleration
       b.vx += nor[0] * 14.0 * dt;
@@ -8268,24 +8533,47 @@ function update(dt) {
     }
     if (tr.regrowScale < 1.0) tr.regrowScale = Math.min(1.0, tr.regrowScale + dt * 0.55);
     if (tr.falling) {
-      tr.fallVel += 9.5 * dt;
+      tr.fallVel += 10.5 * dt;
       tr.fallAngle += tr.fallVel * dt;
       if (tr.fallAngle >= Math.PI * 0.47) {
         const hitX = tr.x + tr.fallDirX * 3.8 * tr.scale;
         const hitZ = tr.z + tr.fallDirZ * 3.8 * tr.scale;
         const hitY = getTerrainHeight(hitX, hitZ);
-        tr.dead = true;
-        tr.falling = false;
-        tr.respawnTimer = 42;
-        screenShake = Math.max(screenShake, 0.28);
-        audio.playExplosion(hitX, hitY, hitZ, 0.55);
-        spawnShockwave(hitX, hitY + 0.16, hitZ, [0.76, 0.66, 0.48], 4.2, 0.45);
-        const leafCol = tr.snow ? [0.88, 0.95, 1.0] : [0.24, 0.62, 0.30];
-        spawnGPUBurst(hitX, hitY + 0.6, hitZ, leafCol, 28, 7.5, 42, 0.92, 4, 3.5);
-        spawnGPUBurst(hitX, hitY + 0.3, hitZ, [0.58, 0.48, 0.34], 14, 5.5, 46, 0.85, 2, 2.5);
-        deformGroundCrater(hitX, hitZ, 2.5, 0.22, 'wind', [0.52, 0.44, 0.30]);
-        // Domino tree-fall impact pushes barrels, crates, enemies, lanterns & nearby trees!
-        applyRadialImpulse(hitX, hitY + 0.4, hitZ, 5.2, 20, 26, tr.burnTimer > 0 ? 'ember' : 'earth', 6.5);
+        if (!tr.fallBounced) {
+          // Realistic timber ground impact + first heavy rebound bounce!
+          tr.fallBounced = true;
+          tr.fallAngle = Math.PI * 0.46;
+          tr.fallVel = -Math.max(1.4, tr.fallVel * 0.28);
+          screenShake = Math.max(screenShake, 0.34);
+          audio.playExplosion(hitX, hitY, hitZ, 0.62);
+          spawnShockwave(hitX, hitY + 0.16, hitZ, [0.76, 0.66, 0.48], 5.0, 0.48);
+          const leafCol = tr.kind === 'sakura' ? [1.0, 0.72, 0.86] : tr.snow ? [0.88, 0.95, 1.0] : [0.24, 0.62, 0.30];
+          spawnGPUBurst(hitX, hitY + 0.6, hitZ, leafCol, 34, 8.2, 42, 1.0, 4, 4.0);
+          spawnPoolParticle(smokePool, {
+            x: hitX, y: hitY + 0.3, z: hitZ, vx: tr.fallDirX * 1.4, vy: 1.4, vz: tr.fallDirZ * 1.4,
+            c1: [0.64, 0.52, 0.36], c2: [0.36, 0.28, 0.20], alpha: 0.76, size: 78, growRate: 1.35, life: 1.25, grav: -0.6, drag: 1.5, turb: 2.2, kind: 3, mode: 0,
+          });
+          deformGroundCrater(hitX, hitZ, 2.8, 0.26, tr.burnTimer > 0 ? 'ember' : 'wind', [0.56, 0.44, 0.30]);
+          // Domino crush along the full fallen trunk line (midpoint + tip)!
+          const midX = tr.x + tr.fallDirX * 2.0 * tr.scale, midZ = tr.z + tr.fallDirZ * 2.0 * tr.scale;
+          applyRadialImpulse(midX, getTerrainHeight(midX, midZ) + 0.5, midZ, 3.8, 16, 22, tr.burnTimer > 0 ? 'ember' : 'earth', 5.5);
+          applyRadialImpulse(hitX, hitY + 0.4, hitZ, 5.8, 22, 30, tr.burnTimer > 0 ? 'ember' : 'earth', 7.0);
+        } else {
+          tr.dead = true;
+          tr.falling = false;
+          tr.respawnTimer = 42;
+          // Leave a physical resting fallen log for 14 seconds!
+          if (fallenLogs.length > 10) fallenLogs.shift();
+          fallenLogs.push({
+            x: tr.x + tr.fallDirX * 2.2 * tr.scale,
+            y: getTerrainHeight(tr.x + tr.fallDirX * 2.2 * tr.scale, tr.z + tr.fallDirZ * 2.2 * tr.scale) + 0.32 * tr.scale,
+            z: tr.z + tr.fallDirZ * 2.2 * tr.scale,
+            yaw: Math.atan2(tr.fallDirX, tr.fallDirZ),
+            scale: tr.scale,
+            charred: tr.burnTimer > 0,
+            life: 14.0, maxLife: 14.0,
+          });
+        }
       }
       continue;
     }
@@ -8299,11 +8587,57 @@ function update(dt) {
     if (tr.burnTimer > 0) {
       tr.burnTimer = Math.max(0, tr.burnTimer - dt);
       tr.hp -= 14 * dt;
-      if (Math.random() < 0.35) {
-        spawnGPUBurst(tr.x + (rand()-0.5)*1.4*tr.scale, tr.y + (1.6 + rand()*2.6)*tr.scale, tr.z + (rand()-0.5)*1.4*tr.scale, [1.0, 0.48 + rand()*0.35, 0.1], 1, 2.0, 32, 0.55, -2.8, 1.5);
+      if (Math.random() < 0.38) {
+        spawnGPUBurst(tr.x + (rand()-0.5)*1.4*tr.scale, tr.y + (1.6 + rand()*2.6)*tr.scale, tr.z + (rand()-0.5)*1.4*tr.scale, [1.0, 0.48 + rand()*0.35, 0.1], 1, 2.0, 32, 0.55, -2.8, 1.5, { kind: 1 });
+      }
+      // Realistic wildfire ember propagation to nearby dry trees!
+      if (Math.random() < 0.015) {
+        for (const t2 of TREES) {
+          if (t2 === tr || t2.dead || t2.burnTimer > 0 || t2.freezeTimer > 0 || t2.snow) continue;
+          if (Math.hypot(t2.x - tr.x, t2.z - tr.z) < 7.8) {
+            t2.burnTimer = 5.5;
+            spawnLightning(tr.x, tr.y + 3.0 * tr.scale, tr.z, t2.x, t2.y + 3.0 * t2.scale, t2.z, [1.0, 0.62, 0.18], 0.16, 0.8);
+            break;
+          }
+        }
       }
       if (tr.hp <= 0) fellTree(tr, rand() - 0.5, rand() - 0.5);
     }
+  }
+
+  // Update Dying Enemy Ragdoll Shatters
+  for (let i = dyingEnemies.length - 1; i >= 0; i--) {
+    const de = dyingEnemies[i];
+    de.life -= dt;
+    if (de.life <= 0) {
+      spawnGPUBurst(de.x, de.y + 0.4, de.z, de.elCol || de.col, 14, 7.5, 34, 0.45, 5, 2.5, { kind: 4 });
+      dyingEnemies.splice(i, 1);
+      continue;
+    }
+    de.vy -= 22.0 * dt;
+    de.x += de.vx * dt; de.y += de.vy * dt; de.z += de.vz * dt;
+    de.rotX += de.vRotX * dt; de.rotY += de.vRotY * dt; de.rotZ += de.vRotZ * dt;
+    const gh = getTerrainHeight(de.x, de.z) + 0.35 * de.scale;
+    if (de.y < gh) { de.y = gh; de.vy = Math.abs(de.vy) * 0.36; de.vx *= 0.72; de.vz *= 0.72; }
+  }
+
+  // Update Fallen Resting Tree Logs
+  for (let i = fallenLogs.length - 1; i >= 0; i--) {
+    const fl = fallenLogs[i];
+    fl.life -= dt;
+    if (fl.charred && Math.random() < 0.08) {
+      spawnPoolParticle(smokePool, {
+        x: fl.x + (rand() - 0.5) * 1.6, y: fl.y + 0.3, z: fl.z + (rand() - 0.5) * 1.6,
+        vx: windGust.x * 0.5, vy: 1.0 + rand() * 0.8, vz: windGust.z * 0.5,
+        c1: [0.22, 0.20, 0.19], c2: [0.10, 0.09, 0.10], alpha: 0.45, size: 32, growRate: 0.9, life: 0.9, grav: -0.6, drag: 1.2, turb: 1.6, kind: 3, mode: 0,
+      });
+    }
+    if (fl.life <= 0) fallenLogs.splice(i, 1);
+  }
+
+  // Update Bird Startle Recovery
+  for (const bd of BIRDS) {
+    if (bd.scared > 0) bd.scared = Math.max(0, bd.scared - dt);
   }
 
   // Update Water Ripples
@@ -8683,19 +9017,16 @@ function triggerImpactEffect(impactMode, x, y, z, radius, duration, dmg, imp, el
   // Distinct per-element impact signature (even on Auto impact!)
   if (elId === 'ember') {
     spawnFireVFX(x, gy + 0.55, z, rgb, c2, clamp((radius || 4) / 4.8, 0.85, 1.85), true);
-  } else if (elId === 'frost') {
-    spawnIceSpikes(x, gy, z, Math.max(2.6, radius * 0.65), c2, 4, 2.2 * dur);
-    spawnGPUBurst(x, gy + 0.6, z, [0.80, 0.96, 1.0], 14, 7.5, 28, 0.55, 8, 4.5);
-  } else if (elId === 'tempest') {
-    spawnForkLightning(x, gy + 1.2, z, c2, Math.max(4.2, radius * 0.95), 3);
-  } else if (elId === 'wind') {
-    for (let w = 0; w < 10; w++) {
-      const a = (w / 10) * Math.PI * 2;
-      spawnGPUBurst(x + Math.cos(a) * 1.4, gy + 0.5, z + Math.sin(a) * 1.4, c2, 1, 7, 30, 0.45, -1.5, 3.8);
+  } else {
+    spawnElementalVFX(elId, x, gy + 0.55, z, rgb, c2, clamp((radius || 4) / 4.6, 0.9, 1.9), true);
+    if (elId === 'frost') {
+      spawnIceSpikes(x, gy, z, Math.max(2.6, radius * 0.65), c2, 5, 2.5 * dur);
+    } else if (elId === 'wind') {
+      for (let w = 0; w < 10; w++) {
+        const a = (w / 10) * Math.PI * 2;
+        spawnGPUBurst(x + Math.cos(a) * 1.4, gy + 0.5, z + Math.sin(a) * 1.4, c2, 1, 7, 30, 0.45, -1.5, 3.8, { kind: 4 });
+      }
     }
-  } else if (elId === 'water') {
-    spawnGPUBurst(x, gy + 0.35, z, [0.35, 0.85, 1.0], 20, 8.5, 30, 0.58, 16, 6.5);
-    if (getTerrainHeight(x, z) < WATER_LEVEL + 0.6) addWaterRipple(x, z, 1.35);
   }
 }
 
@@ -8705,11 +9036,9 @@ function explodeProjectile(p) {
   const sz = p.sizeMul || 1.0;
   const gy = getTerrainHeight(p.x, p.z);
   const heavy = p.isOrb || p.mod.id === 'vortex' || p.mod.id === 'tornado' || p.cat.id === 'colossal' || sz >= 1.35;
-  if (p.el.id === 'ember') {
-    spawnMuzzleFlash(p.x, Math.max(gy + 0.35, p.y), p.z, (p.isOrb ? 3.8 : 2.3) * sz, rgb, rgb2, 0.18);
-  } else {
-    spawnGPUBurst(p.x, p.y, p.z, rgb, p.isOrb ? 34 : 18, (p.isOrb ? 12 : 8) * (0.8 + sz * 0.25), (p.isOrb ? 54 : 40) * sz, 0.58, 5, 2, { c2: rgb2 });
-    spawnGPUBurst(p.x, p.y, p.z, rgb2, p.isOrb ? 16 : 8, 9, 32 * sz, 0.44, 3, 2.5, { c2: rgb });
+  spawnMuzzleFlash(p.x, Math.max(gy + 0.35, p.y), p.z, (p.isOrb ? 3.8 : 2.3) * sz, rgb, rgb2, 0.18);
+  if (p.el.id !== 'ember') {
+    spawnElementalVFX(p.el.id, p.x, p.y, p.z, rgb, rgb2, clamp(sz * (p.isOrb ? 1.35 : 0.95), 0.75, 1.95), true);
   }
   spawnGroundGlow(p.x, Math.max(gy, WATER_LEVEL) + 0.14, p.z, Math.max(2.6, p.radius * 0.95), rgb2, heavy ? 0.95 : 0.62);
   // Sculpted tumbling debris shards on impact
@@ -9581,16 +9910,18 @@ function drawPlayer(activeEl) {
 function drawEnemy(e) {
   const faceYaw = Math.atan2(player.x - e.x, player.z - e.z);
   const cy = Math.cos(faceYaw), sy = Math.sin(faceYaw);
-  const hf = e.hitFlash;
+  const tele = e.atkTelegraph > 0 ? clamp(1.0 - e.atkTelegraph / 0.42, 0, 1) : 0;
+  const hf = Math.max(e.hitFlash, tele * 0.58 * (0.5 + 0.5 * Math.sin(simTime * 34)));
   const t = simTime;
-  const hitRecoil = hf > 0 ? Math.sin(hf * Math.PI) * 0.28 : 0;
-  const airPitch = (e.airY > 0.08 || Math.abs(e.vy || 0) > 0.8) ? clamp((e.vy || 0) * -0.055, -0.45, 0.45) : 0;
-  const bob = e.floats ? Math.sin(t * 2.6 + e.phase) * 0.10 : Math.abs(Math.sin(t * 4.5 + e.phase)) * 0.12;
+  const hitRecoil = (e.hitFlash > 0 ? Math.sin(e.hitFlash * Math.PI) * 0.28 : 0) + (e.hitStagger || 0) * 0.24;
+  const airPitch = (e.airY > 0.08 || Math.abs(e.vy || 0) > 0.8) ? clamp((e.vy || 0) * -0.055, -0.45, 0.45) + Math.sin(e.airSpin || 0) * 0.45 : 0;
+  const teleSquash = tele * 0.22;
+  const bob = (e.floats ? Math.sin(t * 2.6 + e.phase) * 0.10 : Math.abs(Math.sin(t * 4.5 + e.phase)) * 0.12) - teleSquash * 0.6;
   const ey = e.y + bob;
-  const ex = e.x + (e.floats ? Math.sin(t * 1.9 + e.phase) * 0.08 : 0);
-  const ez = e.z + (e.floats ? Math.cos(t * 1.5 + e.phase) * 0.08 : 0);
-  const eSqY = 1.0 - hitRecoil * 0.35;
-  const eSqXZ = 1.0 + hitRecoil * 0.18;
+  const ex = e.x + (e.floats ? Math.sin(t * 1.9 + e.phase) * 0.08 : 0) - sy * tele * 0.26;
+  const ez = e.z + (e.floats ? Math.cos(t * 1.5 + e.phase) * 0.08 : 0) - cy * tele * 0.26;
+  const eSqY = Math.max(0.65, 1.0 - hitRecoil * 0.35 - teleSquash);
+  const eSqXZ = 1.0 + hitRecoil * 0.18 + teleSquash * 0.62;
 
   if (e.type === 'dummy') {
     // Sculpted Runic Target Monolith + twin counter-rotating golden rings (wobbles when struck!)
@@ -10336,37 +10667,77 @@ function render() {
     drawVfxMesh(MESH.sphere, modelMat, pc.st.rgb, pc.st.rgb2, 0.68, 0.20, 0.20, 2.0, 0, 0.14, 1.0);
   }
 
-  // Volumetric Fire Projectiles & Meteors (white-hot turbulent core + dissolving dual-color flame shell!)
+  // Volumetric Multi-Element Projectiles & Meteors (Fire, Water Fresnel, Ice Crystal, Lightning Plasma, Wind Ribbon, Black Hole Void!)
   for (const p of projectiles) {
-    if (!p.el || p.el.id !== 'ember') continue;
+    if (!p.el) continue;
+    const elId = p.el.id;
     const c1 = p.rgb || p.el.rgb;
     const c2 = p.rgb2 || [1.0, 0.90, 0.35];
     const rp = p.rotPhase || 0;
-    const flick = 0.92 + Math.sin(simTime * 34 + (p.vfxSeed || 0)) * 0.12;
-    const sCore = p.scale * (p.isOrb ? 0.56 : 0.48) * flick;
-    m4.trs(modelMat, p.x, p.y, p.z, rp * 0.7, rp, rp * 0.4, sCore, sCore * 1.08, sCore);
-    drawVfxMesh(MESH.sphere, modelMat, c2, [1.0, 0.96, 0.80], 0.72, 0.18, 0.20, 2.0, 0, 0.16, 1.0);
-    const sShell = p.scale * (p.isOrb ? 0.94 : 0.82) * flick;
-    m4.trs(modelMat, p.x, p.y, p.z, -rp * 0.5, rp * 1.3, 0.3, sShell, sShell * 1.15, sShell);
-    drawVfxMesh(MESH.sphere, modelMat, c1, c2, 0.58, 0.34, 0.26, 2.2, 0, 0.24, 1.0);
-    if (p.isOrb) {
-      const sAura = p.scale * 1.18;
-      m4.trs(modelMat, p.x, p.y, p.z, simTime * 2.5, -simTime * 3.2, 0, sAura, sAura, sAura);
-      drawVfxMesh(MESH.sphere, modelMat, c1, c2, 0.24, 0.28, 0.18, 2.8, 1, 0.08, 1.0);
+    if (elId === 'ember') {
+      const flick = 0.92 + Math.sin(simTime * 34 + (p.vfxSeed || 0)) * 0.12;
+      const sCore = p.scale * (p.isOrb ? 0.56 : 0.48) * flick;
+      m4.trs(modelMat, p.x, p.y, p.z, rp * 0.7, rp, rp * 0.4, sCore, sCore * 1.08, sCore);
+      drawVfxMesh(MESH.sphere, modelMat, c2, [1.0, 0.96, 0.80], 0.72, 0.18, 0.20, 2.0, 0, 0.16, 1.0);
+      const sShell = p.scale * (p.isOrb ? 0.94 : 0.82) * flick;
+      m4.trs(modelMat, p.x, p.y, p.z, -rp * 0.5, rp * 1.3, 0.3, sShell, sShell * 1.15, sShell);
+      drawVfxMesh(MESH.sphere, modelMat, c1, c2, 0.58, 0.34, 0.26, 2.2, 0, 0.24, 1.0);
+      if (p.isOrb) {
+        const sAura = p.scale * 1.18;
+        m4.trs(modelMat, p.x, p.y, p.z, simTime * 2.5, -simTime * 3.2, 0, sAura, sAura, sAura);
+        drawVfxMesh(MESH.sphere, modelMat, c1, c2, 0.24, 0.28, 0.18, 2.8, 1, 0.08, 1.0);
+      }
+    } else if (elId === 'water') {
+      const sW = p.scale * (p.isOrb ? 1.08 : 0.90);
+      m4.trs(modelMat, p.x, p.y, p.z, rp * 0.4, rp * 0.8, 0, sW, sW * 0.96, sW);
+      drawVfxMesh(MESH.sphere, modelMat, c1, [0.90, 0.99, 1.0], 0.68, 0.14, 0.18, 2.4, 1, 0.06, 1.0);
+      m4.trs(modelMat, p.x, p.y, p.z, -rp * 0.7, rp * 1.1, 0.2, sW * 0.66, sW * 0.66, sW * 0.66);
+      drawVfxMesh(MESH.sphere, modelMat, c2, [1.0, 1.0, 1.0], 0.42, 0.26, 0.20, 2.0, 3, 0.10, 1.0);
+    } else if (elId === 'frost') {
+      const sF = p.scale * (p.isOrb ? 1.02 : 0.86);
+      m4.trs(modelMat, p.x, p.y, p.z, rp, rp * 1.3, 0.4, sF * 0.82, sF * 1.25, sF * 0.82);
+      drawVfxMesh(MESH.crystal, modelMat, c1, [0.94, 1.0, 1.0], 0.82, 0.12, 0.18, 2.2, 1, 0.08, 1.0);
+      m4.trs(modelMat, p.x, p.y, p.z, -rp * 0.5, -rp, 0, sF * 1.18, sF * 1.18, sF * 1.18);
+      drawVfxMesh(MESH.sphere, modelMat, c2, [0.9, 0.98, 1.0], 0.28, 0.30, 0.20, 2.6, 1, 0.06, 1.0);
+    } else if (elId === 'tempest') {
+      const f = 0.85 + Math.sin(simTime * 48 + (p.vfxSeed || 0)) * 0.2;
+      const sT = p.scale * f * (p.isOrb ? 0.92 : 0.76);
+      m4.trs(modelMat, p.x, p.y, p.z, rp * 1.4, rp * 2.1, 0, sT, sT, sT);
+      drawVfxMesh(MESH.sphere, modelMat, c2, [1.0, 1.0, 0.92], 0.84, 0.12, 0.22, 1.9, 3, 0.20, 1.0);
+      m4.trs(modelMat, p.x, p.y, p.z, simTime * 6.0, -simTime * 4.5, 0.5, sT * 1.45, sT * 1.45, sT * 1.45);
+      drawVfxMesh(MESH.halo, modelMat, c1, c2, 0.72, 0.16, 0.14, 2.4, 1, 0.12, 1.0);
+    } else if (elId === 'wind') {
+      const sWi = p.scale * (p.isOrb ? 1.12 : 0.92);
+      m4.trs(modelMat, p.x, p.y, p.z, simTime * 5.2, rp * 1.8, 0.4, sWi, sWi * 0.35, sWi);
+      drawVfxMesh(MESH.halo, modelMat, c1, c2, 0.76, 0.16, 0.20, 2.2, 3, 0.14, 1.0);
+      m4.trs(modelMat, p.x, p.y, p.z, -simTime * 4.5, rp * 1.2, -0.5, sWi * 0.82, sWi * 0.82, sWi * 0.82);
+      drawVfxMesh(MESH.sphere, modelMat, c2, [0.95, 1.0, 0.97], 0.26, 0.32, 0.20, 2.8, 1, 0.10, 1.0);
+    } else if (elId === 'gravity' || elId === 'darkness' || elId === 'void') {
+      const sV = p.scale * (p.isOrb ? 1.15 : 0.94);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      m4.trs(modelMat, p.x, p.y, p.z, rp * 0.4, rp, 0, sV * 0.72, sV * 0.72, sV * 0.72);
+      drawVfxMesh(MESH.sphere, modelMat, c1, c2, 0.95, 0.08, 0.18, 2.2, 4, 0.12, 1.0);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      m4.trs(modelMat, p.x, p.y, p.z, 0.42, simTime * 5.2, 0.22, sV * 1.48, sV * 0.28, sV * 1.48);
+      drawVfxMesh(MESH.halo, modelMat, c2, c1, 0.86, 0.14, 0.18, 2.2, 3, 0.14, 1.0);
     }
   }
   for (const m of meteors) {
-    if (!m.el || m.el.id !== 'ember') continue;
+    if (!m.el) continue;
     const c1 = m.rgb || m.el.rgb;
     const c2 = m.rgb2 || [1.0, 0.90, 0.42];
     const rp = m.rotPhase || simTime * 3;
-    m4.trs(modelMat, m.x, m.y, m.z, rp, rp * 0.7, 0, m.scale * 0.58, m.scale * 0.58, m.scale * 0.58);
-    drawVfxMesh(MESH.sphere, modelMat, c2, [1.0, 0.96, 0.82], 0.74, 0.16, 0.18, 1.9, 0, 0.20, 1.0);
-    m4.trs(modelMat, m.x, m.y, m.z, -rp * 0.6, rp * 1.2, 0.3, m.scale * 1.05, m.scale * 1.12, m.scale * 1.05);
-    drawVfxMesh(MESH.sphere, modelMat, c1, c2, 0.62, 0.34, 0.26, 2.2, 0, 0.30, 1.0);
+    if (m.el.id === 'ember') {
+      m4.trs(modelMat, m.x, m.y, m.z, rp, rp * 0.7, 0, m.scale * 0.58, m.scale * 0.58, m.scale * 0.58);
+      drawVfxMesh(MESH.sphere, modelMat, c2, [1.0, 0.96, 0.82], 0.74, 0.16, 0.18, 1.9, 0, 0.20, 1.0);
+      m4.trs(modelMat, m.x, m.y, m.z, -rp * 0.6, rp * 1.2, 0.3, m.scale * 1.05, m.scale * 1.12, m.scale * 1.05);
+      drawVfxMesh(MESH.sphere, modelMat, c1, c2, 0.62, 0.34, 0.26, 2.2, 0, 0.30, 1.0);
+    } else {
+      m4.trs(modelMat, m.x, m.y, m.z, rp, rp * 0.9, 0, m.scale * 0.96, m.scale * 0.96, m.scale * 0.96);
+      drawVfxMesh(MESH.sphere, modelMat, c1, c2, 0.68, 0.20, 0.22, 2.2, 1, 0.18, 1.0);
+    }
   }
   for (const b of beams) {
-    if (b.elId !== 'ember') continue;
     const a = b.life / b.maxLife;
     const dx = b.x2 - b.x1, dy = b.y2 - b.y1, dz = b.z2 - b.z1;
     const len = Math.hypot(dx, dy, dz) || 0.01;
@@ -10387,7 +10758,7 @@ function render() {
     }
   }
 
-  // Animated Scrolling Fresnel Vortex Funnels & Energy Shells!
+  // Animated Scrolling Fresnel Vortex Funnels & True Event-Horizon Black Holes / Eclipses!
   for (const ff of forceFields) {
     if (ff.type === 'fire_tornado' || ff.type === 'blizzard') {
       const altCol = ff.type === 'fire_tornado' ? [1.0, 0.76, 0.22] : [0.46, 0.86, 1.0];
@@ -10398,10 +10769,28 @@ function render() {
       m4.trs(modelMat, ff.x, ff.y, ff.z, -Math.sin(simTime * 4) * 0.05, -simTime * 6.2, Math.cos(simTime * 3.5) * 0.04, 0.54, 1.18, 0.54);
       drawVfxMesh(MESH.vortexFunnel, modelMat, [1.0, 0.95, 0.78], altCol, 0.68, 0.20, 0.16, 1.8, 2, 0.14, 1.0);
     } else if (ff.type === 'black_hole' || ff.type === 'eclipse') {
+      const isBH = ff.type === 'black_hole';
+      const sc = isBH ? 2.15 : 2.65;
+      const ringCol = isBH ? [0.84, 0.52, 1.0] : [1.0, 0.80, 0.26];
+      const hotDisk = isBH ? [1.0, 0.84, 0.62] : [1.0, 0.96, 0.78];
+      // Pitch-black Event Horizon Sphere with gravitational photon ring!
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      m4.trs(modelMat, ff.x, ff.y, ff.z, simTime * 0.8, -simTime * 1.4, 0, sc, sc, sc);
+      drawVfxMesh(MESH.sphere, modelMat, ff.rgb, ringCol, 0.99, 0.08, 0.14, 2.2, 4, 0.10, 1.0);
+      // Glowing tilted Relativistic Accretion Disk + Polar Corona Ring!
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-      const sc = ff.type === 'black_hole' ? 2.65 : 3.15;
-      m4.trs(modelMat, ff.x, ff.y, ff.z, simTime * 1.8, -simTime * 2.4, 0, sc, sc, sc);
-      drawVfxMesh(MESH.sphere, modelMat, ff.rgb, [1.0, 0.88, 0.6], 0.52, 0.22, 0.18, 2.6, 1, 0.10, 1.0);
+      m4.trs(modelMat, ff.x, ff.y, ff.z, 0.34, simTime * 3.4, 0.18, sc * 2.15, sc * 0.24, sc * 2.15);
+      drawVfxMesh(MESH.halo, modelMat, ringCol, hotDisk, 0.72, 0.16, 0.20, 2.0, 3, 0.12, 1.0);
+      m4.trs(modelMat, ff.x, ff.y, ff.z, -0.52, -simTime * 2.6, 0.44, sc * 1.48, sc * 0.18, sc * 1.48);
+      drawVfxMesh(MESH.halo, modelMat, ff.rgb, hotDisk, 0.50, 0.22, 0.18, 2.4, 3, 0.10, 1.0);
+    } else if (ff.type === 'collapsing_fireball') {
+      const pulse = 1.0 + Math.sin(simTime * 18) * 0.14;
+      const sc = clamp((ff.life / ff.maxLife) * 2.8 + 0.6, 0.6, 3.2) * pulse;
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      m4.trs(modelMat, ff.x, ff.y, ff.z, simTime * 3.2, -simTime * 2.4, 0, sc, sc, sc);
+      drawVfxMesh(MESH.sphere, modelMat, [1.0, 0.36, 0.08], [1.0, 0.94, 0.62], 0.78, 0.16, 0.22, 2.0, 0, 0.24, 1.0);
+      m4.trs(modelMat, ff.x, ff.y, ff.z, 0.4, simTime * 4.5, 0, sc * 1.45, sc * 1.45, sc * 1.45);
+      drawVfxMesh(MESH.sphere, modelMat, [1.0, 0.64, 0.18], [1.0, 0.96, 0.80], 0.44, 0.28, 0.18, 2.6, 1, 0.10, 1.0);
     }
   }
   // 3D Expanding Fresnel Energy Domes!
