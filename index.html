@@ -1548,7 +1548,7 @@
       <button class="hud-btn icon-only" id="btn-hero" title="Hero Character Design (C)">👤</button>
       <button class="hud-btn icon-only" id="btn-gesture" title="Gesture Casting (R)">✎</button>
       <button class="hud-btn" id="btn-quality" title="Adaptive Graphics Quality" style="padding:7px 9px;font-size:11px;">AUTO</button>
-      <button class="hud-btn icon-only" id="btn-time" title="Change Time of Day">☀</button>
+      <button class="hud-btn icon-only" id="btn-time" title="Change Time of Day">🌦</button>
       <button class="hud-btn icon-only" id="btn-touch-toggle" title="Toggle Touch Controls">📱</button>
       <button class="hud-btn icon-only" id="btn-audio" title="Toggle Sound">🔊</button>
     </div>
@@ -2530,6 +2530,20 @@ const m4 = {
     out[14] = (2 * far * near) * nf;
     return out;
   },
+  ortho(out, left, right, bottom, top, near, far) {
+    const lr = 1.0 / (left - right);
+    const bt = 1.0 / (bottom - top);
+    const nf = 1.0 / (near - far);
+    out.fill(0);
+    out[0] = -2 * lr;
+    out[5] = -2 * bt;
+    out[10] = 2 * nf;
+    out[12] = (left + right) * lr;
+    out[13] = (top + bottom) * bt;
+    out[14] = (far + near) * nf;
+    out[15] = 1;
+    return out;
+  },
   lookAt(out, ex, ey, ez, cx, cy, cz, ux, uy, uz) {
     let zx = ex - cx, zy = ey - cy, zz = ez - cz;
     let l = Math.hypot(zx, zy, zz) || 1;
@@ -2911,12 +2925,49 @@ function createProg(vs, fs) {
 const _hpFmt = gl.getShaderPrecisionFormat && gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
 const FPREC = (_hpFmt && _hpFmt.precision > 0) ? 'precision highp float;' : 'precision mediump float;';
 
-// World lit shader with Wind Gust Field, 4-Layer RGBA Splat Mapping, cel shading & aerial perspective
+// Real-Time Directional 16-bit Packed RGBA Soft Shadow Shader
+const SHADOW_VS = `${FPREC}
+  attribute vec3 aPos;
+  attribute vec3 aNor;
+  uniform mat4 uLightVP;
+  uniform mat4 uModel;
+  uniform float uTime;
+  uniform float uWind;
+  varying float vDepth;
+  void main() {
+    vec3 pos = aPos;
+    if (uWind > 0.0) {
+      float flex = clamp(length(aNor) - 1.0, 0.0, 1.0);
+      vec2 wdir = vec2(0.84, 0.54);
+      float gust = 0.55 + (sin(dot(pos.xz, wdir) * 0.14 - uTime * 1.45) * 0.5 + 0.5) * 1.15;
+      float sway = sin(uTime * 2.4 + pos.x * 0.42 + pos.z * 0.36) * uWind * gust;
+      float bend = flex * flex;
+      pos.x += sway * wdir.x * bend * 1.65;
+      pos.z += sway * wdir.y * bend * 1.65;
+    }
+    vec4 lp = uLightVP * uModel * vec4(pos, 1.0);
+    vDepth = lp.z * 0.5 + 0.5;
+    gl_Position = lp;
+  }
+`;
+const SHADOW_FS = `${FPREC}
+  varying float vDepth;
+  void main() {
+    float d = clamp(vDepth, 0.0, 0.99999);
+    float s = d * 255.0;
+    float hi = floor(s) / 255.0;
+    float lo = fract(s);
+    gl_FragColor = vec4(hi, lo, 0.0, 1.0);
+  }
+`;
+
+// World lit shader with Normal Map, PBR Roughness (wet gleams, matte stays matte), AO, Soft Shadows & Aerial Perspective
 const WORLD_VS = `${FPREC}
   attribute vec3 aPos;
   attribute vec3 aNor;
   attribute vec3 aCol;
   uniform mat4 uVP;
+  uniform mat4 uLightVP;
   uniform mat4 uModel;
   uniform mat3 uNormalMat;
   uniform float uTime;
@@ -2924,6 +2975,7 @@ const WORLD_VS = `${FPREC}
   varying vec3 vNor;
   varying vec3 vCol;
   varying vec3 vWorldPos;
+  varying vec4 vShadowCoord;
   void main() {
     vec3 pos = aPos;
     if (uWind > 0.0) {
@@ -2943,6 +2995,7 @@ const WORLD_VS = `${FPREC}
     vWorldPos = wp.xyz;
     vNor = normalize(uNormalMat * aNor);
     vCol = aCol;
+    vShadowCoord = uLightVP * vec4(wp.xyz + vNor * 0.14, 1.0);
     gl_Position = uVP * wp;
   }
 `;
@@ -2950,11 +3003,14 @@ const WORLD_FS = `${FPREC}
   varying vec3 vNor;
   varying vec3 vCol;
   varying vec3 vWorldPos;
+  varying vec4 vShadowCoord;
   uniform vec3 uLightDir;
   uniform vec3 uSunColor;
   uniform vec3 uSkyColor;
   uniform vec3 uGroundColor;
   uniform vec3 uFogColor;
+  uniform vec3 uZenith;
+  uniform vec3 uHorizon;
   uniform float uFogNear;
   uniform float uFogFar;
   uniform vec3 uTint;
@@ -2964,15 +3020,95 @@ const WORLD_FS = `${FPREC}
   uniform float uAlpha;
   uniform sampler2D uTexGrass;
   uniform sampler2D uTexStone;
+  uniform sampler2D uTexNormal;
+  uniform sampler2D uTexShadow;
   uniform sampler2D uTexSplat;
   uniform sampler2D uTexNoise;
-  uniform float uTexMode; // 0=none, 1=terrain splat, 2=stone/props, 3=character cel, 4=foliage, 5=animated Fresnel energy/vortex
+  uniform sampler2D uTexHeight;
+  uniform float uTexMode; // 0=none, 1=terrain splat, 2=stone/props, 3=character/wood cel, 4=foliage, 5=animated Fresnel energy/vortex
   uniform float uInkRim;
   uniform float uTime;
+  uniform float uShadowAmt;
+  uniform float uShadowRes;
+  uniform float uWetness;
+  uniform float uMonsoon;
   uniform vec4 uDynPos[6];
   uniform vec3 uDynCol[6];
+
+  vec3 evalHDRIEnv(vec3 dir, vec3 sunDir) {
+    float elev = clamp(dir.y, 0.0, 1.0);
+    float od = exp(-elev * (2.6 + uMonsoon * 1.1));
+    vec3 sky = mix(uZenith, uHorizon, od);
+    float mu = max(dot(dir, sunDir), 0.0001);
+    sky += uSunColor * pow(mu, 8.0) * (0.28 + 0.32 * (1.0 - uMonsoon * 0.4));
+    if (uMonsoon > 0.1) {
+      float cloudN = texture2D(uTexNoise, dir.xz / max(0.28, elev + 0.25) * 0.45 + vec2(uTime * 0.015, uTime * 0.006)).r;
+      sky = mix(sky, mix(uZenith * 0.85, uHorizon * 0.72, smoothstep(0.15, 0.65, cloudN)), uMonsoon * smoothstep(0.05, 0.55, elev) * 0.55);
+    }
+    return sky;
+  }
+
+  float samplePackedShadow(vec2 uv) {
+    vec4 s = texture2D(uTexShadow, uv);
+    return s.r + s.g / 255.0;
+  }
+
+  float computeSoftShadow(vec3 n, vec3 lightDir) {
+    if (uShadowAmt < 0.05) return 1.0;
+    vec3 sc = vShadowCoord.xyz / max(0.0001, vShadowCoord.w) * 0.5 + 0.5;
+    if (sc.x <= 0.01 || sc.x >= 0.99 || sc.y <= 0.01 || sc.y >= 0.99 || sc.z <= 0.0 || sc.z >= 1.0) {
+      // Outside ortho shadow box: fast 3-step terrain heightmap horizon shadow ray trace!
+      float hOcc = 1.0;
+      for (int hi = 1; hi <= 3; hi++) {
+        vec3 rp = vWorldPos + lightDir * (float(hi) * 4.5);
+        vec2 huv = clamp((rp.xz + 126.0) / 252.0, 0.0, 1.0);
+        float th = texture2D(uTexHeight, huv).r * 48.0 - 4.0;
+        hOcc = min(hOcc, smoothstep(-1.4, 0.6, rp.y - th));
+      }
+      return mix(1.0, hOcc, uShadowAmt * 0.78);
+    }
+    float ndl = max(dot(n, lightDir), 0.0);
+    float bias = max(0.0024, 0.0072 * (1.0 - ndl));
+    float texel = 1.75 / max(256.0, uShadowRes);
+    float ang = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.28318;
+    float cs = cos(ang), sn = sin(ang);
+    mat2 rot = mat2(cs, -sn, sn, cs);
+    float vis = 0.0;
+    // 8-tap rotated Poisson / Vogel PCF kernel for silky penumbra soft shadows
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.62, -0.35)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.25, -0.78)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.80, -0.15)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.22,  0.12)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.74,  0.48)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.14,  0.86)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.56,  0.52)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.12, -0.92)) * texel));
+    float pcf = vis * 0.125;
+    float edgeFade = smoothstep(0.0, 0.10, min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y)));
+    return mix(1.0, pcf, uShadowAmt * edgeFade);
+  }
+
+  float computeAO(vec3 n, float microAO) {
+    // 4-tap 3D Terrain Concavity Ambient Occlusion around fragment
+    vec2 hUV = clamp((vWorldPos.xz + 126.0) / 252.0, 0.0, 1.0);
+    float du = 2.6 / 252.0;
+    float hC = texture2D(uTexHeight, hUV).r * 48.0 - 4.0;
+    float h0 = texture2D(uTexHeight, clamp(hUV + vec2( du, 0.0), 0.0, 1.0)).r * 48.0 - 4.0;
+    float h1 = texture2D(uTexHeight, clamp(hUV + vec2(-du, 0.0), 0.0, 1.0)).r * 48.0 - 4.0;
+    float h2 = texture2D(uTexHeight, clamp(hUV + vec2(0.0,  du), 0.0, 1.0)).r * 48.0 - 4.0;
+    float h3 = texture2D(uTexHeight, clamp(hUV + vec2(0.0, -du), 0.0, 1.0)).r * 48.0 - 4.0;
+    float avgH = (h0 + h1 + h2 + h3) * 0.25;
+    float cavity = max(0.0, avgH - max(vWorldPos.y, hC));
+    float terrainAO = clamp(1.0 - smoothstep(0.15, 2.2, cavity) * 0.56, 0.42, 1.0);
+    // Ground-base crevice occlusion on buildings, arches & prop bottoms
+    float groundCrevice = smoothstep(-0.2, 0.85, vWorldPos.y - hC);
+    float baseAO = mix(0.68, 1.0, (uTexMode > 1.5 && uTexMode < 2.5) ? groundCrevice : 1.0);
+    return clamp(microAO * terrainAO * baseAO, 0.30, 1.0);
+  }
+
   void main() {
-    vec3 n = normalize(vNor);
+    vec3 geomN = normalize(vNor);
+    vec3 n = geomN;
     vec3 base = vCol * uTint;
     vec3 viewDir = normalize(uCamPos - vWorldPos);
 
@@ -2990,7 +3126,18 @@ const WORLD_FS = `${FPREC}
       return;
     }
 
-    // Seamless world-space procedural textures & 4-Layer RGBA Splat Mapping!
+    // Tangent-space frame for Normal Map sampling
+    vec3 T = normalize(abs(geomN.y) < 0.95 ? cross(vec3(0.0, 1.0, 0.0), geomN) : vec3(1.0, 0.0, 0.0));
+    vec3 B = normalize(cross(geomN, T));
+    vec3 aw = abs(geomN);
+    vec2 triUV = (aw.y > aw.x && aw.y > aw.z) ? vWorldPos.xz : (aw.x > aw.z ? vWorldPos.zy : vWorldPos.xy);
+
+    // Default material PBR parameters: matte objects have high roughness (tyre/bark/cloth/stone stays matte!)
+    float roughness = 0.88;
+    float microAO = 1.0;
+    float wetness = 0.0;
+
+    // Seamless world-space procedural textures, Normal Map, Micro AO & 4-Layer RGBA Splat Mapping!
     if (uTexMode > 0.5 && uTexMode < 1.5) {
       vec2 splatUV = clamp((vWorldPos.xz + 126.0) / 252.0, 0.0, 1.0);
       vec4 splat = texture2D(uTexSplat, splatUV);
@@ -3001,59 +3148,120 @@ const WORLD_FS = `${FPREC}
       float nMacro = texture2D(uTexNoise, vWorldPos.xz * 0.018).r;
       float wRipple = smoothstep(0.32, 0.78, sin(vWorldPos.x * 0.22 + vWorldPos.z * 0.16 - uTime * 1.6 + nMacro * 3.0) * 0.5 + 0.5);
       vec3 gTex = texture2D(uTexGrass, vWorldPos.xz * 0.14).rgb * mix(0.88, 1.15, nMacro) * mix(vec3(0.95, 1.0, 0.96), vec3(1.10, 1.12, 0.92), wRipple * 0.48);
-      // Layer 1 (G): Organic stratified cliff rock (no masonry brick lines on mountains!)
+      // Layer 1 (G): Organic stratified cliff rock
       float nRock = texture2D(uTexNoise, vec2((vWorldPos.x + vWorldPos.z) * 0.06, vWorldPos.y * 0.14)).g;
       float strata = sin(vWorldPos.y * 1.45 + nRock * 4.5) * 0.08 + 0.96;
       vec3 rTex = mix(vec3(0.76, 0.75, 0.73), texture2D(uTexNoise, vWorldPos.xz * 0.09).rrr * 1.18, 0.52) * strata;
       // Layer 2 (B): Crisp weathered cobblestone plaza & radiating shrine paths
       vec3 cTex = texture2D(uTexStone, vWorldPos.xz * 0.16).rgb;
-      // Layer 3 (A): Soft sandy shoreline / sparkling Frostveil alpine snow
+      // Layer 3 (A): Shoreline / Frostveil alpine snow
       float grain = texture2D(uTexNoise, vWorldPos.xz * 0.24).b;
       vec3 sTex = vec3(0.94, 0.95, 0.92) * mix(0.92, 1.08, grain);
 
       vec3 detail = gTex * splat.r + rTex * splat.g + cTex * splat.b + sTex * splat.a;
       base *= mix(vec3(1.0), detail * 1.14, 0.78);
+
+      // Normal map & Roughness map on terrain (dry grass/cliff matte 0.88; stone 0.72; monsoon wet puddles 0.07!)
+      vec4 nr = texture2D(uTexNormal, triUV * 0.34);
+      vec2 tn = (nr.rg * 2.0 - 1.0) * (0.28 + 0.24 * splat.g + 0.26 * splat.b);
+      n = normalize(n + T * tn.x + B * tn.y);
+      microAO = mix(0.62, 1.0, nr.b);
+      float baseTerrainRough = 0.90 * splat.r + 0.84 * splat.g + 0.68 * splat.b + 0.24 * splat.a;
+      float flatGround = smoothstep(0.76, 0.96, geomN.y);
+      float puddleN = texture2D(uTexNoise, vWorldPos.xz * 0.055).g;
+      float shoreWet = smoothstep(0.95, -0.15, vWorldPos.y);
+      float rainFilm = uWetness * flatGround * (splat.b * 0.85 + splat.r * 0.22 + shoreWet * 0.85);
+      float puddle = smoothstep(0.50, 0.32, puddleN) * flatGround * uWetness * (splat.b * 0.95 + splat.a * 0.7 + splat.r * 0.28);
+      wetness = clamp(max(puddle, rainFilm * 0.55), 0.0, 1.0);
+      roughness = mix(baseTerrainRough * mix(0.84, 1.08, nr.a), 0.06, clamp(puddle * 1.15 + rainFilm * 0.45, 0.0, 0.96));
+      // Wet cobblestone darkening + subtle animated raindrop concentric ripples inside puddles!
+      base *= mix(1.0, 0.70, wetness * 0.65);
+      if (puddle > 0.15) {
+        float rip1 = sin(length(fract(vWorldPos.xz * 0.55) - 0.5) * 34.0 - uTime * 9.0) * exp(-fract(uTime * 1.4 + puddleN) * 2.5);
+        vec3 puddleNrm = normalize(vec3(rip1 * 0.09, 1.0, -rip1 * 0.09));
+        n = normalize(mix(n, puddleNrm, smoothstep(0.15, 0.65, puddle)));
+      }
     } else if (uTexMode > 1.5 && uTexMode < 2.5) {
-      // Props, stone arches, pillars, boulders, golems: triplanar stone grain + soft moss/weathering
-      vec3 aw = abs(n);
-      vec2 uv = (aw.y > aw.x && aw.y > aw.z) ? vWorldPos.xz : (aw.x > aw.z ? vWorldPos.zy : vWorldPos.xy);
-      vec3 sTex = texture2D(uTexStone, uv * 0.24).rgb;
+      // Props, stone arches, pillars, boulders, crates: triplanar stone + normal map + moss + matte roughness!
+      vec4 nr = texture2D(uTexNormal, triUV * 0.44);
+      vec3 sTex = texture2D(uTexStone, triUV * 0.24).rgb;
       float moss = smoothstep(0.55, 0.92, n.y) * texture2D(uTexNoise, vWorldPos.xz * 0.18).r * 0.16;
       base *= mix(vec3(1.0), sTex * 1.08, 0.62);
       base = mix(base, vec3(0.28, 0.44, 0.24), moss * (1.0 - step(0.1, uEmissive)));
+      vec2 tn = (nr.rg * 2.0 - 1.0) * 0.40;
+      n = normalize(n + T * tn.x + B * tn.y);
+      microAO = mix(0.58, 1.0, nr.b);
+      // Matte stone/boulders stay high roughness (only upward rain-washed stone ledges glisten slightly)
+      float topWet = smoothstep(0.65, 0.98, geomN.y) * uWetness;
+      roughness = mix(mix(0.76, 0.94, nr.a), 0.18, topWet * 0.65);
+      wetness = topWet * 0.45;
+      base *= mix(1.0, 0.78, wetness * 0.5);
+    } else if (uTexMode > 2.5 && uTexMode < 3.5) {
+      // Hero / character cloth / wood boats / trunks / barrels: matte cloth/bark/rubber roughness (no shiny tire look!)
+      vec4 nr = texture2D(uTexNormal, triUV * 0.52);
+      vec2 tn = (nr.rg * 2.0 - 1.0) * 0.18;
+      n = normalize(n + T * tn.x + B * tn.y);
+      microAO = mix(0.80, 1.0, nr.b);
+      roughness = clamp(0.82 + nr.a * 0.12, 0.78, 0.95);
     } else if (uTexMode > 3.5) {
-      // Trees & foliage: soft painterly organic grass/leaf stipple + dappled noise variation
-      vec3 aw = abs(n);
-      vec2 uv = (aw.y > aw.x && aw.y > aw.z) ? vWorldPos.xz : (aw.x > aw.z ? vWorldPos.zy : vWorldPos.xy);
-      vec3 fTex = texture2D(uTexGrass, uv * 0.26).rgb;
+      // Trees & foliage: organic leaf stipple + normal breakup + rain-sheened foliage
+      vec4 nr = texture2D(uTexNormal, triUV * 0.45);
+      vec3 fTex = texture2D(uTexGrass, triUV * 0.26).rgb;
       float dapple = mix(0.88, 1.14, texture2D(uTexNoise, vWorldPos.xz * 0.22 + vWorldPos.y * 0.15).g);
       base *= mix(vec3(1.0), fTex * 1.06, 0.48) * dapple;
+      vec2 tn = (nr.rg * 2.0 - 1.0) * 0.24;
+      n = normalize(n + T * tn.x + B * tn.y);
+      microAO = mix(0.70, 1.0, nr.b);
+      roughness = mix(0.78, 0.36, uWetness * 0.45);
+    } else {
+      // Mode 0: Crystals, gems, shrines, UI/trims (gems shine cleanly!)
+      roughness = (uEmissive > 0.3) ? 0.14 : 0.78;
     }
 
     float rawNdl = dot(n, uLightDir);
     float ndl = max(rawNdl, 0.0);
-    // Stylized anime cel + soft wrap hybrid shading (rich sunlit/shadow contrast)
+    float shadow = computeSoftShadow(geomN, normalize(uLightDir));
+    float ao = computeAO(n, microAO);
+
+    // Stylized anime cel + soft wrap hybrid shading (soft shadow attenuates direct sun cleanly!)
     float wrapDiff = smoothstep(-0.12, 0.72, rawNdl);
     float celBand = mix(0.26, mix(0.68, 1.0, smoothstep(0.45, 0.56, rawNdl)), smoothstep(0.04, 0.15, rawNdl));
-    float diff = mix(wrapDiff, celBand, (uTexMode > 2.5) ? 0.56 : 0.36);
+    float diff = mix(wrapDiff, celBand, (uTexMode > 2.5) ? 0.56 : 0.36) * shadow;
 
     float hemi = n.y * 0.5 + 0.5;
-    vec3 amb = mix(uGroundColor, uSkyColor, hemi);
+    vec3 amb = mix(uGroundColor, uSkyColor, hemi) * ao;
 
-    float ndv = max(dot(n, viewDir), 0.0);
+    // Physically based GGX Microfacet Specular (low-roughness water/puddles shine, matte rock/tyre/bark stay velvety!)
+    float ndv = max(dot(n, viewDir), 0.001);
     float rim = pow(max(1.0 - ndv, 0.0001), 2.8);
     vec3 halfV = normalize(uLightDir + viewDir);
-    float spec = smoothstep(0.56, 0.72, pow(max(dot(n, halfV), 0.0001), 26.0)) * 0.30 * ndl;
+    float ndh = max(dot(n, halfV), 0.0);
+    float rClamp = clamp(roughness, 0.05, 0.96);
+    float a = rClamp * rClamp;
+    float a2 = a * a;
+    float denom = ndh * ndh * (a2 - 1.0) + 1.0;
+    float ndf = a2 / max(3.14159 * denom * denom, 0.001);
+    float schlick = pow(max(1.0 - ndv, 0.0001), 4.0);
+    float specWeight = mix(0.015, 0.62, pow(1.0 - rClamp, 2.2));
+    float spec = min(ndf * specWeight, 2.4) * ndl * shadow;
 
-    vec3 lit = base * (amb * 0.50 + uSunColor * (0.12 + diff * 0.78)) + uSunColor * spec;
+    vec3 lit = base * (amb * 0.54 + uSunColor * (0.10 + diff * 0.80)) + uSunColor * spec;
+
+    // HDRI Sky & Wet Puddle Environment Reflection (real mirror glint where roughness is low!)
+    if (wetness > 0.02 || rClamp < 0.25) {
+      vec3 reflDir = reflect(-viewDir, n);
+      vec3 envRefl = evalHDRIEnv(reflDir, normalize(uLightDir));
+      float rAmt = clamp((wetness * 0.68 + (1.0 - rClamp) * 0.40) * mix(0.14, 1.0, schlick), 0.0, 0.72);
+      lit = mix(lit, envRefl * 0.95 + lit * 0.15, rAmt);
+    }
 
     // Backlit foliage subsurface translucency when leaves catch the sun!
     if (uTexMode > 3.5) {
       float backSun = pow(max(dot(-viewDir, uLightDir), 0.0001), 3.0);
-      lit += base * uSunColor * (backSun * 0.36);
+      lit += base * uSunColor * (backSun * 0.36 * (0.4 + 0.6 * shadow));
     }
 
-    // 6 Live Dynamic Magic & Sanctuary Point Lights (spells, explosions, beams, braziers, campfires!)
+    // 6 Live Dynamic Magic & Sanctuary Point Lights (wet surfaces catch intense specular glints!)
     for (int li = 0; li < 6; li++) {
       vec3 ld = uDynPos[li].xyz - vWorldPos;
       float ld2 = dot(ld, ld);
@@ -3063,14 +3271,15 @@ const WORLD_FS = `${FPREC}
         float rawLd = dot(n, lDir);
         float lndl = smoothstep(-0.35, 0.85, rawLd) * 0.82 + 0.18;
         vec3 lh = normalize(lDir + viewDir);
-        float lSpec = pow(max(dot(n, lh), 0.0001), 18.0) * 0.38 * step(0.4, uTexMode);
+        float lnh = max(dot(n, lh), 0.0);
+        float lGloss = pow(lnh, mix(6.0, 96.0, 1.0 - rClamp)) * mix(0.04, 1.15, 1.0 - rClamp);
         float treeCatch = (uTexMode > 3.5) ? (0.42 * pow(max(dot(-viewDir, lDir), 0.0), 2.0) + 0.24) : 0.0;
-        float heroCatch = (uTexMode > 2.5 && uTexMode < 3.5) ? (rim * 0.45) : (rim * 0.24);
-        lit += base * uDynCol[li] * (att * (lndl * 1.48 + treeCatch)) + uDynCol[li] * (att * (lSpec + heroCatch));
+        float heroCatch = (uTexMode > 2.5 && uTexMode < 3.5) ? (rim * 0.45) : (rim * 0.22);
+        lit += base * uDynCol[li] * (att * (lndl * 1.48 + treeCatch)) + uDynCol[li] * (att * (lGloss + heroCatch));
       }
     }
-    // Crisp sunlit rim highlight
-    lit += mix(uSkyColor, uSunColor, 0.52) * smoothstep(0.32, 0.68, rim) * 0.26;
+    // Crisp sunlit rim highlight modulated by AO & shadow
+    lit += mix(uSkyColor, uSunColor, 0.52) * smoothstep(0.32, 0.68, rim) * 0.24 * (0.55 + 0.45 * shadow);
 
     // Subtle dark-ink contour crease on silhouettes (anime cel polish)
     if (uInkRim > 0.01 && uEmissive < 0.5) {
@@ -3081,10 +3290,10 @@ const WORLD_FS = `${FPREC}
     lit = mix(lit, base * 1.32, uEmissive);
     lit = mix(lit, vec3(1.0, 0.96, 0.88), uHitFlash);
 
-    // Balanced filmic highlight rolloff + crisp saturation
-    lit = lit / (lit + vec3(1.02)) * 1.66;
+    // Balanced HDR color preserve (final ACES & cinematic color grading applied in POST_FS!)
+    lit = lit / (lit + vec3(1.12)) * 1.72;
     float luma = dot(lit, vec3(0.299, 0.587, 0.114));
-    lit = mix(vec3(luma), lit, 1.15);
+    lit = mix(vec3(luma), lit, 1.12);
 
     // Directional Atmospheric Scattering Aerial Perspective (warm toward sun, cool Rayleigh blue away!)
     vec3 ray = vWorldPos - uCamPos;
@@ -3092,7 +3301,7 @@ const WORLD_FS = `${FPREC}
     float fog = clamp((dist - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);
     fog = 1.0 - exp(-fog * fog * 2.1);
     float mieDot = max(dot(ray / max(dist, 0.001), normalize(uLightDir)), 0.0001);
-    vec3 scatterCol = mix(uFogColor, uSunColor * 1.08, pow(mieDot, 4.0) * 0.36);
+    vec3 scatterCol = mix(uFogColor, uSunColor * 1.08, pow(mieDot, 4.0) * (0.36 + uMonsoon * 0.16));
     vec3 finalCol = mix(lit, scatterCol, clamp(fog * 0.92, 0.0, 0.94));
     gl_FragColor = vec4(finalCol, uAlpha);
   }
@@ -3137,15 +3346,16 @@ const SKY_FS = `${FPREC}
   uniform float uTime;
   uniform float uStarAmt;
   uniform float uCloudSteps;
+  uniform float uMonsoon;
   uniform sampler2D uTexNoise;
 
   float cloudDensity(vec2 p) {
-    vec2 drift1 = vec2(uTime * 0.011, uTime * 0.004);
-    vec2 drift2 = vec2(-uTime * 0.007, uTime * 0.009);
+    vec2 drift1 = vec2(uTime * (0.011 + uMonsoon * 0.016), uTime * 0.004);
+    vec2 drift2 = vec2(-uTime * 0.007, uTime * (0.009 + uMonsoon * 0.012));
     float n1 = texture2D(uTexNoise, p * 0.17 + drift1).g;
     float n2 = texture2D(uTexNoise, p * 0.42 + drift2).r;
-    float d = n1 * 0.72 + n2 * 0.34 - 0.48;
-    return clamp(d * 2.35, 0.0, 1.0);
+    float d = n1 * 0.72 + n2 * 0.34 - (0.48 - uMonsoon * 0.13);
+    return clamp(d * (2.35 + uMonsoon * 0.45), 0.0, 1.0);
   }
 
   void main() {
@@ -3154,59 +3364,74 @@ const SKY_FS = `${FPREC}
     float mu = dot(d, sunDir);
     float muPos = max(mu, 0.0001);
 
-    // 1. Rayleigh + Mie Atmospheric Scattering
+    // 1. HDRI Atmospheric Dome: Rayleigh + Mie + Monsoon Evening Horizon Sunset Break
     float elev = clamp(d.y, 0.0, 1.0);
-    float opticalDepth = exp(-elev * 3.15);
+    float opticalDepth = exp(-elev * (3.15 + uMonsoon * 0.85));
     vec3 rayleigh = mix(uZenith, uHorizon, opticalDepth);
-    // Warm sunset/sunrise ozone & horizon scatter boost when sun sits lower
     float lowSun = smoothstep(0.68, 0.16, sunDir.y);
     float horizonBand = pow(max(1.0 - elev, 0.0001), 3.6);
-    vec3 ozoneCol = mix(uSunColor, vec3(1.0, 0.56, 0.42), lowSun * 0.45);
-    rayleigh += ozoneCol * horizonBand * (0.20 + 0.42 * lowSun) * (0.48 + 0.52 * muPos);
+    vec3 ozoneCol = mix(uSunColor, vec3(1.0, 0.54, 0.36), max(lowSun * 0.45, uMonsoon * 0.72));
+    rayleigh += ozoneCol * horizonBand * (0.20 + 0.42 * lowSun + uMonsoon * 0.24) * (0.42 + 0.58 * muPos);
+
     // Henyey-Greenstein Mie forward phase scattering around the sun!
-    float g = 0.78;
+    float g = mix(0.78, 0.62, uMonsoon);
     float g2 = g * g;
     float mieDen = max(1.0 + g2 - 2.0 * g * mu, 0.002);
     float miePhase = (1.0 - g2) / (4.0 * 3.14159 * pow(mieDen, 1.5));
-    vec3 col = rayleigh + uSunColor * min(miePhase * 0.17, 1.9) * (1.0 - uStarAmt * 0.75);
-    // Soft sun halo + crisp stylized sun disk
-    col += uSunColor * pow(muPos, 16.0) * 0.36 * (1.0 - uStarAmt * 0.7);
-    col += uSunColor * smoothstep(0.9942, 0.9978, mu) * 1.55;
+    vec3 col = rayleigh + uSunColor * min(miePhase * 0.17, 1.9) * (1.0 - uStarAmt * 0.75) * (1.0 - uMonsoon * 0.35);
+    col += uSunColor * pow(muPos, 16.0) * 0.36 * (1.0 - uStarAmt * 0.7) * (1.0 - uMonsoon * 0.45);
+    col += uSunColor * smoothstep(0.9942, 0.9978, mu) * 1.55 * (1.0 - uMonsoon * 0.65);
 
-    // 2. Ray-Marched Volumetric fBM Clouds with Self-Shadowing & Silver Lining!
-    if (d.y > 0.03) {
-      float cloudBase = 1.15;
-      float cloudTop = 2.05;
+    // 2. Ray-Marched Volumetric fBM Clouds (Lush Cumulus or Heavy Monsoon Dusk Thunderheads!)
+    if (d.y > 0.025) {
+      float cloudBase = 1.15 - uMonsoon * 0.12;
+      float cloudTop = 2.05 + uMonsoon * 0.28;
       float steps = max(4.0, uCloudSteps);
       float dt = (cloudTop - cloudBase) / (steps * max(d.y, 0.14));
       dt = min(dt, 0.42);
       float t = cloudBase / max(d.y, 0.12);
       float trans = 1.0;
       vec3 cloudLight = vec3(0.0);
-      float silverLining = pow(muPos, 6.0) * 1.05;
-      vec3 cTopCol = mix(uHorizon * 0.92 + vec3(0.20), vec3(1.0, 0.99, 0.95), 0.80) + ozoneCol * silverLining * 0.48;
-      vec3 cBotCol = mix(uZenith * 0.60, uHorizon * 0.82, 0.56);
+      float silverLining = pow(muPos, 5.0) * (1.05 + uMonsoon * 0.45);
+      vec3 dayTop = mix(uHorizon * 0.92 + vec3(0.20), vec3(1.0, 0.99, 0.95), 0.80);
+      vec3 monTop = mix(uHorizon * 0.85, vec3(0.98, 0.64, 0.42), 0.45);
+      vec3 cTopCol = mix(dayTop, monTop, uMonsoon) + ozoneCol * silverLining * 0.52;
+      vec3 cBotCol = mix(mix(uZenith * 0.60, uHorizon * 0.82, 0.56), uZenith * 0.42 + vec3(0.05, 0.06, 0.11), uMonsoon * 0.78);
+
+      // Subtle distant cloud-to-cloud sheet lightning pulse during monsoon dusk
+      float sheetPulse = pow(max(sin(uTime * 1.85) * cos(uTime * 4.7 + 0.9) * sin(uTime * 9.3), 0.0), 12.0) * uMonsoon;
+      float boltZone = smoothstep(0.55, 0.92, texture2D(uTexNoise, d.xz * 0.35 + vec2(floor(uTime * 0.5) * 0.37, 0.2)).r);
 
       for (int i = 0; i < 10; i++) {
         if (float(i) >= steps || trans < 0.05) break;
         vec3 sp = d * t;
         float hFrac = clamp((sp.y - cloudBase) / (cloudTop - cloudBase), 0.0, 1.0);
-        // Sculpted cumulus vertical profile (flat base, puffy sunlit crowns)
-        float hProfile = smoothstep(0.0, 0.20, hFrac) * smoothstep(1.0, 0.40, hFrac);
+        float hProfile = smoothstep(0.0, 0.20, hFrac) * smoothstep(1.0, 0.36, hFrac);
         float dens = cloudDensity(sp.xz) * hProfile;
         if (dens > 0.01) {
           float shDens = cloudDensity(sp.xz + sunDir.xz * 0.34);
-          float litAmt = exp(-shDens * 1.95) * (0.48 + 0.52 * hFrac);
+          float litAmt = exp(-shDens * (1.95 + uMonsoon * 0.45)) * (0.44 + 0.56 * hFrac);
           vec3 sampleCol = mix(cBotCol, cTopCol, clamp(litAmt, 0.0, 1.0));
-          float alpha = 1.0 - exp(-dens * 1.55);
+          sampleCol += vec3(0.65, 0.78, 1.0) * sheetPulse * boltZone * (1.0 - hFrac * 0.5) * 1.15;
+          float alpha = 1.0 - exp(-dens * (1.55 + uMonsoon * 0.40));
           cloudLight += sampleCol * alpha * trans;
           trans *= (1.0 - alpha);
         }
         t += dt;
       }
-      float horizonFade = smoothstep(0.03, 0.20, d.y);
-      float cov = (1.0 - trans) * horizonFade * (1.0 - uStarAmt * 0.58);
-      col = col * (1.0 - cov) + cloudLight * horizonFade * (1.0 - uStarAmt * 0.58);
+      float horizonFade = smoothstep(0.025, 0.19, d.y);
+      float skyVis = 1.0 - uStarAmt * (0.58 * (1.0 - uMonsoon));
+      float cov = (1.0 - trans) * horizonFade * skyVis;
+      col = col * (1.0 - cov) + cloudLight * horizonFade * skyVis;
+
+      // Distant monsoon diagonal rain-curtain virga near lower clouds
+      if (uMonsoon > 0.1) {
+        float angX = atan(d.x, d.z);
+        float rainBand = smoothstep(0.42, 0.85, texture2D(uTexNoise, vec2(angX * 2.2 + d.y * 0.55 - uTime * 0.04, d.y * 0.35 + uTime * 0.22)).b);
+        float lowAlt = smoothstep(0.42, 0.03, d.y) * smoothstep(0.0, 0.06, d.y);
+        vec3 virgaCol = mix(uZenith * 0.72, uHorizon * 0.88, 0.65);
+        col = mix(col, mix(virgaCol, ozoneCol * 0.75, pow(muPos, 3.0) * 0.45), rainBand * lowAlt * uMonsoon * 0.32);
+      }
     }
 
     // 3. Delicate Twinkling Stars at Dusk / Starlit Night
@@ -3216,23 +3441,24 @@ const SKY_FS = `${FPREC}
         float tw = 0.55 + 0.45 * sin(uTime * 3.2 + s * 72.0);
         float b = smoothstep(0.989, 0.999, s);
         vec3 sCol = mix(vec3(0.84, 0.92, 1.0), vec3(1.0, 0.94, 0.80), fract(s * 97.3));
-        col += sCol * (0.6 + b * 0.9) * tw * uStarAmt * smoothstep(0.05, 0.32, d.y);
+        col += sCol * (0.6 + b * 0.9) * tw * uStarAmt * (1.0 - uMonsoon * 0.65) * smoothstep(0.05, 0.32, d.y);
       }
     }
     gl_FragColor = vec4(col, 1.0);
   }
 `;
 
-// Next-gen Water Shader: Multi-directional Gerstner Waves + Depth Absorption + Terrain-Aware Shoreline Foam
+// Next-gen Water Shader: Gerstner Waves + Real-Time Heightfield & Spell-Orb Ray Tracing + HDRI Sky + Soft Shadows!
 const WATER_VS = `${FPREC}
   attribute vec3 aPos;
   uniform mat4 uVP;
+  uniform mat4 uLightVP;
   uniform float uTime;
   varying vec3 vWorldPos;
   varying vec3 vWaveNor;
+  varying vec4 vShadowCoord;
   void main() {
     vec3 p = aPos;
-    // 3 gentle Gerstner-like wave trains with analytic normals
     vec2 d1 = vec2(0.82, 0.57);
     vec2 d2 = vec2(-0.48, 0.88);
     vec2 d3 = vec2(0.24, -0.97);
@@ -3246,30 +3472,115 @@ const WATER_VS = `${FPREC}
     vec2 grad = cos(ph1) * a1 * 0.55 * d1 + cos(ph2) * a2 * 0.82 * d2 + cos(ph3) * a3 * 1.35 * d3;
     vWaveNor = normalize(vec3(-grad.x, 1.0, -grad.y));
     vWorldPos = p;
+    vShadowCoord = uLightVP * vec4(p, 1.0);
     gl_Position = uVP * vec4(p, 1.0);
   }
 `;
 const WATER_FS = `${FPREC}
   varying vec3 vWorldPos;
   varying vec3 vWaveNor;
+  varying vec4 vShadowCoord;
   uniform vec3 uCamPos;
   uniform vec3 uLightDir;
   uniform vec3 uSunColor;
   uniform vec3 uFogColor;
+  uniform vec3 uZenith;
+  uniform vec3 uHorizon;
   uniform float uFogNear;
   uniform float uFogFar;
   uniform float uTime;
+  uniform float uMonsoon;
+  uniform float uShadowAmt;
+  uniform float uShadowRes;
+  uniform float uRaySteps;
   uniform sampler2D uTexCaustic;
   uniform sampler2D uTexDepth;
   uniform sampler2D uTexNoise;
+  uniform sampler2D uTexHeight;
+  uniform sampler2D uTexShadow;
   uniform vec4 uRipples[4]; // xy=world xz, z=age, w=strength
+  uniform vec4 uDynPos[6];
+  uniform vec3 uDynCol[6];
+
+  float sampleWaterShadow(vec2 uv) {
+    vec4 s = texture2D(uTexShadow, uv);
+    return s.r + s.g / 255.0;
+  }
+
+  float waterShadowFactor() {
+    if (uShadowAmt < 0.05) return 1.0;
+    vec3 sc = vShadowCoord.xyz / max(0.0001, vShadowCoord.w) * 0.5 + 0.5;
+    if (sc.x <= 0.01 || sc.x >= 0.99 || sc.y <= 0.01 || sc.y >= 0.99) return 1.0;
+    float bias = 0.0032;
+    float texel = 2.0 / max(256.0, uShadowRes);
+    float vis = 0.0;
+    vis += step(sc.z - bias, sampleWaterShadow(sc.xy + vec2(-0.55, -0.45) * texel));
+    vis += step(sc.z - bias, sampleWaterShadow(sc.xy + vec2( 0.55, -0.45) * texel));
+    vis += step(sc.z - bias, sampleWaterShadow(sc.xy + vec2(-0.45,  0.55) * texel));
+    vis += step(sc.z - bias, sampleWaterShadow(sc.xy + vec2( 0.45,  0.55) * texel));
+    float edgeFade = smoothstep(0.0, 0.12, min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y)));
+    return mix(1.0, vis * 0.25, uShadowAmt * edgeFade);
+  }
+
+  vec3 sampleHDRIWater(vec3 dir, vec3 sunDir) {
+    float elev = clamp(dir.y, 0.0, 1.0);
+    float od = exp(-elev * (2.8 + uMonsoon * 1.0));
+    vec3 col = mix(uZenith, uHorizon, od);
+    float mu = max(dot(dir, sunDir), 0.0001);
+    col += uSunColor * pow(mu, 10.0) * (0.45 + 0.25 * (1.0 - uMonsoon * 0.4));
+    float cN = texture2D(uTexNoise, dir.xz / max(0.24, elev + 0.20) * 0.42 + vec2(uTime * 0.015, uTime * 0.006)).g;
+    vec3 cloudTint = mix(uHorizon * 0.95, mix(uZenith * 0.45, uHorizon * 0.78, cN), uMonsoon);
+    col = mix(col, cloudTint, smoothstep(0.25, 0.72, cN) * smoothstep(0.03, 0.35, elev) * (0.42 + uMonsoon * 0.36));
+    return col;
+  }
+
+  vec3 traceWaterReflection(vec3 origin, vec3 reflDir, vec3 sunDir) {
+    vec3 env = sampleHDRIWater(reflDir, sunDir);
+    if (uRaySteps < 0.5) return env;
+    // Real-time Heightfield Ray Trace against surrounding mountains, cliffs & banks!
+    float t = 1.2;
+    float maxT = 68.0;
+    for (int ri = 0; ri < 10; ri++) {
+      if (float(ri) >= uRaySteps) break;
+      vec3 rp = origin + reflDir * t;
+      if (rp.y > 42.0 || abs(rp.x) > 124.0 || abs(rp.z) > 124.0) break;
+      vec2 huv = clamp((rp.xz + 126.0) / 252.0, 0.0, 1.0);
+      float th = texture2D(uTexHeight, huv).r * 48.0 - 4.0;
+      if (rp.y <= th + 0.24) {
+        // Reflected terrain intersection shaded with elevation-based foliage/rock/snow palette!
+        vec3 rock = mix(vec3(0.18, 0.34, 0.20), vec3(0.32, 0.34, 0.38), smoothstep(2.0, 7.5, th));
+        rock = mix(rock, vec3(0.84, 0.88, 0.94), smoothstep(9.0, 15.0, th));
+        float sunBounce = clamp(0.30 + 0.70 * max(sunDir.y, 0.1), 0.0, 1.0);
+        vec3 hitCol = rock * (uZenith * 0.48 + uSunColor * 0.58 * sunBounce);
+        float distFade = exp(-t * 0.018);
+        env = mix(env, hitCol, clamp(distFade, 0.16, 0.90));
+        break;
+      }
+      t += 1.9 + float(ri) * 1.1;
+      if (t > maxT) break;
+    }
+    // Analytical Ray-Sphere Reflection for live glowing Spells & Lights over water!
+    for (int li = 0; li < 6; li++) {
+      if (uDynPos[li].w > 0.25) {
+        vec3 toL = uDynPos[li].xyz - origin;
+        float proj = dot(toL, reflDir);
+        if (proj > 0.0) {
+          vec3 closest = reflDir * proj - toL;
+          float d2 = dot(closest, closest);
+          float orbReflect = exp(-d2 * 0.42) * uDynPos[li].w * 0.62 + exp(-d2 * 2.2) * uDynPos[li].w * 0.55;
+          env += uDynCol[li] * orbReflect;
+        }
+      }
+    }
+    return env;
+  }
+
   void main() {
     vec2 p = vWorldPos.xz;
-    // Terrain-aware water depth UV matching waterMesh [-32..42, 14..78]
     vec2 depthUV = clamp(vec2((p.x + 32.0) / 74.0, (p.y - 14.0) / 64.0), 0.0, 1.0);
     float depth = texture2D(uTexDepth, depthUV).r;
 
-    // Fine scrolling Perlin wave ripples + interactive dynamic spell/footstep ripple rings
+    // Fine scrolling Perlin wave ripples + Monsoon raindrop ripples + interactive spell ripple rings!
     float n1 = texture2D(uTexNoise, p * 0.09 + vec2(uTime * 0.032, uTime * 0.018)).r - 0.5;
     float n2 = texture2D(uTexNoise, p * 0.16 - vec2(uTime * 0.024, -uTime * 0.034)).g - 0.5;
     vec2 dynN = vec2(0.0);
@@ -3286,38 +3597,59 @@ const WATER_FS = `${FPREC}
         rippleFoam += band * 0.78;
       }
     }
+    if (uMonsoon > 0.1) {
+      vec2 rc = fract(p * 0.48) - 0.5;
+      float rPh = fract(uTime * 1.55 + texture2D(uTexNoise, floor(p * 0.48) * 0.13).r);
+      float rRing = exp(-pow((length(rc) - rPh * 0.44) * 18.0, 2.0)) * (1.0 - rPh);
+      dynN += normalize(rc + vec2(0.001)) * rRing * 0.18 * uMonsoon;
+    }
     vec3 n = normalize(vWaveNor + vec3(n1 * 0.22 + dynN.x, 0.0, n2 * 0.22 + dynN.y));
     vec3 v = normalize(uCamPos - vWorldPos);
     vec3 sunDir = normalize(uLightDir);
     float fres = pow(max(1.0 - max(dot(n, v), 0.0), 0.0001), 3.0);
+    float wShad = waterShadowFactor();
 
-    // Dual-layer animated caustic texture weighted by shallow depth
+    // Dual-layer animated caustic texture weighted by shallow depth & soft shadows
     vec2 uv1 = p * 0.10 + vec2(uTime * 0.03, uTime * 0.02) + n.xz * 0.04;
     vec2 uv2 = p * 0.15 - vec2(uTime * 0.024, -uTime * 0.030) - n.xz * 0.04;
     float c1 = texture2D(uTexCaustic, uv1).r;
     float c2 = texture2D(uTexCaustic, uv2).r;
-    float caustic = pow(max(c1 * c2 * 2.35, 0.0001), 1.45) * (1.0 - depth * 0.55);
+    float caustic = pow(max(c1 * c2 * 2.35, 0.0001), 1.45) * (1.0 - depth * 0.55) * (0.45 + 0.55 * wShad);
 
-    // Depth-based Beer-Lambert water absorption (crystal turquoise shallows -> vibrant sapphire depths)
-    vec3 shallow = vec3(0.20, 0.84, 0.88);
-    vec3 mid = vec3(0.08, 0.56, 0.74);
-    vec3 deep = vec3(0.03, 0.27, 0.52);
+    // Depth-based Beer-Lambert water absorption (crystal turquoise shallows -> rich sapphire/monsoon depths)
+    vec3 shallow = mix(vec3(0.20, 0.84, 0.88), vec3(0.16, 0.62, 0.72), uMonsoon * 0.55);
+    vec3 mid = mix(vec3(0.08, 0.56, 0.74), vec3(0.07, 0.36, 0.54), uMonsoon * 0.55);
+    vec3 deep = mix(vec3(0.03, 0.27, 0.52), vec3(0.03, 0.15, 0.30), uMonsoon * 0.60);
     vec3 bodyCol = mix(shallow, mid, smoothstep(0.0, 0.42, depth));
     bodyCol = mix(bodyCol, deep, smoothstep(0.32, 0.92, depth));
+    bodyCol *= (0.62 + 0.38 * wShad);
     bodyCol += vec3(0.54, 0.97, 1.0) * caustic * 0.62;
 
-    // Sky reflection with Fresnel + warm sun sheen
+    // Ray-Traced HDRI + Terrain + Spell-Orb Reflection!
     vec3 refl = reflect(-v, n);
-    float rSun = pow(max(dot(refl, sunDir), 0.0001), 10.0);
-    vec3 reflCol = mix(uFogColor, vec3(0.28, 0.60, 0.92), clamp(refl.y * 0.85 + 0.14, 0.0, 1.0)) + uSunColor * rSun * 0.65;
-    vec3 col = mix(bodyCol, reflCol, clamp(fres * 0.76 + 0.10, 0.0, 0.85));
+    refl.y = max(0.01, refl.y);
+    vec3 reflCol = traceWaterReflection(vWorldPos + vec3(0.0, 0.12, 0.0), refl, sunDir);
+    vec3 col = mix(bodyCol, reflCol, clamp(fres * 0.80 + 0.14, 0.0, 0.90));
 
-    // Crisp sun specular sparkles + dancing micro-glints
+    // Ultra-low-roughness liquid specular glints (paani chamke!) + shadowed direct gleam
     vec3 h = normalize(sunDir + v);
-    float specWide = pow(max(dot(n, h), 0.0001), 32.0) * 0.52;
-    float specTight = pow(max(dot(n, h), 0.0001), 160.0) * 2.15;
-    float glint = smoothstep(0.76, 0.94, sin(p.x * 3.4 + uTime * 3.2) * cos(p.y * 3.8 - uTime * 2.7)) * specWide * 1.1;
+    float specWide = pow(max(dot(n, h), 0.0001), 48.0) * 0.55 * wShad;
+    float specTight = pow(max(dot(n, h), 0.0001), 240.0) * 2.85 * wShad;
+    float glint = smoothstep(0.76, 0.94, sin(p.x * 3.4 + uTime * 3.2) * cos(p.y * 3.8 - uTime * 2.7)) * specWide * 1.25;
     col += uSunColor * (specWide + specTight + glint);
+
+    // Specular reflections from all 6 dynamic glowing spells onto the water surface!
+    for (int li = 0; li < 6; li++) {
+      if (uDynPos[li].w > 0.1) {
+        vec3 ld = uDynPos[li].xyz - vWorldPos;
+        float ld2 = dot(ld, ld);
+        float att = uDynPos[li].w / (1.0 + ld2 * 0.055);
+        vec3 lDir = ld * inversesqrt(max(ld2, 0.001));
+        vec3 lh = normalize(lDir + v);
+        float lSpec = pow(max(dot(n, lh), 0.0001), 92.0) * 1.45;
+        col += uDynCol[li] * (att * (lSpec + 0.24));
+      }
+    }
 
     // Terrain-aware animated shoreline foam (lapping bands right where water meets shore/stones!)
     float foamNoise = texture2D(uTexNoise, p * 0.28 + vec2(uTime * 0.045, -uTime * 0.03)).r;
@@ -3325,7 +3657,7 @@ const WATER_FS = `${FPREC}
     float lap = sin(depth * 44.0 - uTime * 3.2 + foamNoise * 5.2) * 0.5 + 0.5;
     float shoreFoam = shoreMask * smoothstep(0.35, 0.80, lap * 0.68 + foamNoise * 0.58) * 0.90;
     float innerEdge = 1.0 - smoothstep(0.0, 0.06, depth);
-    col = mix(col, vec3(0.96, 0.99, 1.0), clamp(shoreFoam + innerEdge * 0.72 + rippleFoam, 0.0, 0.94));
+    col = mix(col, mix(vec3(0.96, 0.99, 1.0), uHorizon * 0.6 + vec3(0.45), uMonsoon * 0.35), clamp(shoreFoam + innerEdge * 0.72 + rippleFoam, 0.0, 0.94));
 
     // Directional aerial perspective matching WORLD_FS
     vec3 ray = vWorldPos - uCamPos;
@@ -3333,7 +3665,7 @@ const WATER_FS = `${FPREC}
     float fog = clamp((dist - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);
     fog = 1.0 - exp(-fog * fog * 2.1);
     float mieDot = max(dot(ray / max(dist, 0.001), sunDir), 0.0001);
-    vec3 scatterCol = mix(uFogColor, uSunColor * 1.08, pow(mieDot, 4.0) * 0.36);
+    vec3 scatterCol = mix(uFogColor, uSunColor * 1.08, pow(mieDot, 4.0) * (0.36 + uMonsoon * 0.16));
     col = mix(col, scatterCol, clamp(fog * 0.92, 0.0, 0.94));
     float alpha = clamp(0.62 + depth * 0.34 + shoreFoam * 0.28, 0.55, 0.94);
     gl_FragColor = vec4(col, alpha);
@@ -3667,6 +3999,11 @@ const POST_FS = `${FPREC}
   uniform float uImpact;
   uniform float uTime;
   uniform float uHeatAmt;
+  uniform float uVolSteps;
+  uniform float uMonsoon;
+  uniform vec3 uGradeTint;
+  uniform float uContrast;
+  uniform float uSaturation;
   uniform vec4 uHeatZones[3]; // xy = screen uv, z = screen radius, w = intensity
   uniform vec3 uDistort;      // xy = screen uv, z = strength
   uniform float uDistortAge;
@@ -3708,35 +4045,73 @@ const POST_FS = `${FPREC}
     float b = texture2D(uScene, clamp(clamped - dirC, 0.001, 0.999)).b;
     vec3 col = vec3(r, g, b);
 
-    // Rich HDR Bloom composite + gentle ACES filmic rolloff
+    // Rich HDR Bloom composite
     vec3 bloom = texture2D(uBloom, clamped).rgb;
     col += bloom * uBloomAmt;
-    vec3 aces = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
-    col = mix(col, aces, 0.34);
 
-    // Volumetric Sun Halo / God-Ray Scatter
-    if (uSunUV.z > 0.01) {
+    // Real-Time Screen-Space Ray-Marched Volumetric Light Shafts (Silky Crepuscular God Rays!)
+    if (uSunUV.z > 0.01 && uVolSteps > 0.5) {
       vec2 sv = uSunUV.xy - vUV;
+      float svLen = length(sv);
       float sd = length(sv * vec2(1.4, 1.0));
-      float halo = exp(-sd * 3.8) * 0.24 * uSunUV.z;
-      float rays = (0.5 + 0.5 * sin(atan(sv.y, sv.x + 0.0001) * 12.0)) * exp(-sd * 5.2) * 0.09 * uSunUV.z;
-      col += uSunCol * (halo + rays);
+      float halo = exp(-sd * 3.2) * (0.18 + uMonsoon * 0.12) * uSunUV.z;
+      float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      float marchSpan = min(svLen, 0.46);
+      vec2 stepUV = (sv / max(svLen, 0.0005)) * (marchSpan / max(6.0, uVolSteps));
+      vec2 rayUV = clamped + stepUV * dither;
+      float decay = 1.0;
+      float shaftVis = 0.0;
+      float angRay = atan(sv.y, sv.x);
+      float mistBreak = 0.62 + 0.38 * texture2D(uTexNoise, vec2(angRay * 1.9 + uTime * 0.014, sd * 0.55 - uTime * 0.01)).g;
+      for (int vi = 0; vi < 12; vi++) {
+        if (float(vi) >= uVolSteps) break;
+        rayUV += stepUV;
+        vec2 sUV = clamp(rayUV, 0.004, 0.996);
+        vec3 bCol = texture2D(uBloom, sUV).rgb;
+        vec3 sCol = texture2D(uScene, sUV).rgb;
+        vec3 softSky = mix(sCol, bCol, 0.68);
+        float sLum = dot(softSky, vec3(0.299, 0.587, 0.114));
+        float sat = max(sCol.r, max(sCol.g, sCol.b)) - min(sCol.r, min(sCol.g, sCol.b));
+        float skyPass = smoothstep(0.36, 0.72, sLum) * (1.0 - smoothstep(0.36, 0.74, sat) * 0.75);
+        shaftVis += skyPass * decay;
+        decay *= 0.88;
+      }
+      vec3 volTint = mix(uSunCol, uSunCol * vec3(1.12, 0.90, 0.74), uMonsoon);
+      float radialFade = exp(-sd * 1.55) * smoothstep(0.0, 0.14, uSunUV.y + 0.15);
+      float rayNorm = shaftVis / max(6.0, uVolSteps);
+      col += volTint * (halo + rayNorm * mistBreak * radialFade * 0.34 * uSunUV.z);
     }
 
+    // ACES Filmic Tone Mapping + Cinematic Mood Split-Tone Color Grade!
+    vec3 graded = col * uGradeTint;
+    vec3 aces = clamp((graded * (2.51 * graded + 0.03)) / (graded * (2.43 * graded + 0.59) + 0.14), 0.0, 1.0);
+    col = mix(graded, aces, 0.68);
+    // Split toning: cool slate-teal monsoon/evening shadows + warm golden highlights
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    vec3 shadTint = mix(vec3(0.95, 0.98, 1.04), vec3(0.84, 0.94, 1.12), uMonsoon);
+    vec3 hiTint = mix(vec3(1.02, 1.00, 0.97), vec3(1.08, 0.96, 0.86), uMonsoon * 0.85);
+    col *= mix(shadTint, hiTint, smoothstep(0.15, 0.82, lum));
+    // Gentle S-curve contrast + vibrancy color grade
+    vec3 sCurve = col * col * (3.0 - 2.0 * col);
+    col = mix(col, sCurve, 0.20 * uContrast);
+    float postLum = dot(col, vec3(0.299, 0.587, 0.114));
+    col = clamp(mix(vec3(postLum), col, uSaturation), 0.0, 1.0);
+
     // Gentle cinematic vignette
-    float vig = 1.0 - smoothstep(0.58, 1.18, length((vUV - 0.5) * vec2(1.15, 1.0)));
-    col *= (0.86 + 0.14 * vig);
+    float vig = 1.0 - smoothstep(0.56, 1.18, length((vUV - 0.5) * vec2(1.15, 1.0)));
+    col *= (0.82 + 0.18 * vig);
 
     // Brief stylized anime Impact Frame flash on colossal fusions & crits
     if (uImpact > 0.01) {
-      float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      vec3 poster = mix(vec3(0.08, 0.10, 0.18), vec3(1.0, 0.96, 0.86), smoothstep(0.32, 0.55, lum));
+      float iLum = dot(col, vec3(0.299, 0.587, 0.114));
+      vec3 poster = mix(vec3(0.08, 0.10, 0.18), vec3(1.0, 0.96, 0.86), smoothstep(0.32, 0.55, iLum));
       col = mix(col, poster, clamp(uImpact * 0.65, 0.0, 0.72));
     }
     gl_FragColor = vec4(col, 1.0);
   }
 `;
 
+const progShadow = createProg(SHADOW_VS, SHADOW_FS);
 const progWorld = createProg(WORLD_VS, WORLD_FS);
 const progOutline = createProg(OUTLINE_VS, OUTLINE_FS);
 const progSky = createProg(SKY_VS, SKY_FS);
@@ -3755,18 +4130,42 @@ gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 
 // Offscreen FBO allocator (gracefully disables post-FX if unsupported)
 let postOK = true, postW = 0, postH = 0;
 let sceneFBO = null, bloomFBO1 = null, bloomFBO2 = null;
-function makeFBO(w, h) {
+let shadowOK = true, shadowFBO = null, shadowRes = 0;
+function makeFBO(w, h, nearest = false) {
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, nearest ? gl.NEAREST : gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, nearest ? gl.NEAREST : gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const fbo = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
   return { fbo, tex, w, h, rb: null };
+}
+function ensureShadowFBO(res) {
+  if (!shadowOK) return false;
+  if (shadowFBO && shadowRes === res) return true;
+  try {
+    if (shadowFBO) { gl.deleteTexture(shadowFBO.tex); gl.deleteFramebuffer(shadowFBO.fbo); if (shadowFBO.rb) gl.deleteRenderbuffer(shadowFBO.rb); }
+    shadowFBO = makeFBO(res, res, true);
+    const rb = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, res, res);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+    shadowFBO.rb = rb;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFBO.fbo);
+    const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (st !== gl.FRAMEBUFFER_COMPLETE) { shadowOK = false; return false; }
+    shadowRes = res;
+    return true;
+  } catch (err) {
+    shadowOK = false;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return false;
+  }
 }
 function ensurePostFBOs(w, h) {
   if (!postOK) return false;
@@ -3804,6 +4203,21 @@ function uploadCanvasTex(c, repeat = true) {
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+  if (anisoExt) {
+    const maxA = Math.min(8, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
+    gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxA);
+  }
+  return tex;
+}
+function uploadByteTex(data, w, h, repeat = true) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -3951,11 +4365,9 @@ const TEX = {};
   rx.restore();
   TEX.rune = uploadCanvasTex(rc, false);
 
-  // 5. Terrain 4-Layer RGBA Splat Weight Map (256x256, CLAMP_TO_EDGE)
+  // 5. Terrain 4-Layer RGBA Splat Weight Map (256x256, CLAMP_TO_EDGE, direct Uint8Array avoids premultiply RGB loss when A=0)
   // R=Meadow Grass, G=Cliff Rock Strata, B=Cobblestone Plaza & Paths, A=Shore Sand / Alpine Snow
-  const spc = document.createElement('canvas'); spc.width = spc.height = 256;
-  const spx = spc.getContext('2d');
-  const spImg = spx.createImageData(256, 256);
+  const splatBytes = new Uint8Array(256 * 256 * 4);
   for (let py = 0; py < 256; py++) {
     const wz = lerp(-WORLD_HALF, WORLD_HALF, py / 255);
     for (let px = 0; px < 256; px++) {
@@ -3985,14 +4397,13 @@ const TEX = {};
       const wGrass = clamp(1.0 - Math.max(wCobble, wRock * 0.9, wAccent * 0.85), 0.05, 1.0);
       const sum = wGrass + wRock + wCobble + wAccent + 0.0001;
       const idx = (py * 256 + px) * 4;
-      spImg.data[idx]     = Math.round((wGrass / sum) * 255);
-      spImg.data[idx + 1] = Math.round((wRock / sum) * 255);
-      spImg.data[idx + 2] = Math.round((wCobble / sum) * 255);
-      spImg.data[idx + 3] = Math.round((wAccent / sum) * 255);
+      splatBytes[idx]     = Math.round((wGrass / sum) * 255);
+      splatBytes[idx + 1] = Math.round((wRock / sum) * 255);
+      splatBytes[idx + 2] = Math.round((wCobble / sum) * 255);
+      splatBytes[idx + 3] = Math.round((wAccent / sum) * 255);
     }
   }
-  spx.putImageData(spImg, 0, 0);
-  TEX.splat = uploadCanvasTex(spc, false);
+  TEX.splat = uploadByteTex(splatBytes, 256, 256, false);
 
   // 6. Terrain-Aware Water Depth Map (128x128 over waterMesh [-32..42, 14..78])
   const dpc = document.createElement('canvas'); dpc.width = dpc.height = 128;
@@ -4046,6 +4457,33 @@ const TEX = {};
   }
   nx.putImageData(nImg, 0, 0);
   TEX.noise = uploadCanvasTex(nc, true);
+
+  // 7b. Seamless Tileable Procedural Normal + Micro Cavity AO + Roughness Map (256x256, REPEAT, direct Uint8Array)
+  const nrBytes = new Uint8Array(256 * 256 * 4);
+  const sampleBump = (u, v) => (
+    pNoiseTile(u, v, 8) * 0.44 +
+    pNoiseTile(u, v, 16) * 0.30 +
+    (1.0 - Math.abs(pNoiseTile(u, v, 24))) * 0.16 +
+    pNoiseTile(u, v, 48) * 0.10
+  );
+  const stepUV = 1.0 / 256.0;
+  for (let py = 0; py < 256; py++) {
+    const v = py / 256;
+    for (let px = 0; px < 256; px++) {
+      const u = px / 256;
+      const hC = sampleBump(u, v);
+      const hx = sampleBump((u + stepUV) % 1.0, v) - sampleBump((u + 1.0 - stepUV) % 1.0, v);
+      const hy = sampleBump(u, (v + stepUV) % 1.0) - sampleBump(u, (v + 1.0 - stepUV) % 1.0);
+      const nxC = clamp(Math.round(128 - hx * 260), 0, 255);
+      const nyC = clamp(Math.round(128 - hy * 260), 0, 255);
+      const cavityAO = clamp(Math.round((0.72 + hC * 0.56) * 255), 0, 255);
+      const roughGrain = clamp(Math.round((0.58 + (0.5 - hC) * 0.55) * 255), 0, 255);
+      const idx = (py * 256 + px) * 4;
+      nrBytes[idx] = nxC; nrBytes[idx + 1] = nyC;
+      nrBytes[idx + 2] = cavityAO; nrBytes[idx + 3] = roughGrain;
+    }
+  }
+  TEX.normalRough = uploadByteTex(nrBytes, 256, 256, true);
 
   // 8. Soft-Particle Ground Height Map (256x256, CLAMP_TO_EDGE, LINEAR, TEXTURE7)
   const hCanvas = document.createElement('canvas'); hCanvas.width = hCanvas.height = 256;
@@ -4103,14 +4541,19 @@ function syncTerrainHeightTexPatch(wx, wz, r) {
 gl.useProgram(progWorld.p);
 gl.uniform1i(progWorld.uniforms.uTexGrass, 0);
 gl.uniform1i(progWorld.uniforms.uTexStone, 1);
+gl.uniform1i(progWorld.uniforms.uTexNormal, 2);
+gl.uniform1i(progWorld.uniforms.uTexShadow, 3);
 gl.uniform1i(progWorld.uniforms.uTexSplat, 4);
 gl.uniform1i(progWorld.uniforms.uTexNoise, 6);
+gl.uniform1i(progWorld.uniforms.uTexHeight, 7);
 gl.useProgram(progSky.p);
 gl.uniform1i(progSky.uniforms.uTexNoise, 6);
 gl.useProgram(progWater.p);
 gl.uniform1i(progWater.uniforms.uTexCaustic, 2);
+gl.uniform1i(progWater.uniforms.uTexShadow, 3);
 gl.uniform1i(progWater.uniforms.uTexDepth, 5);
 gl.uniform1i(progWater.uniforms.uTexNoise, 6);
+gl.uniform1i(progWater.uniforms.uTexHeight, 7);
 gl.useProgram(progPart.p);
 gl.uniform1i(progPart.uniforms.uTexRune, 3);
 gl.uniform1i(progPart.uniforms.uTexNoise, 6);
@@ -5180,11 +5623,12 @@ const grassMesh = (() => {
 // 7. GAME STATE & ENTITIES
 // ============================================================
 const TIME_MODES = [
-  { name: 'Morning', icon: '☀', lightDir: [0.58, 0.68, 0.44], sun: [1.0, 0.94, 0.80], sky: [0.46, 0.72, 0.96], ground: [0.24, 0.30, 0.22], zenith: [0.16, 0.44, 0.84], horizon: [0.74, 0.88, 0.98], fog: [0.68, 0.83, 0.94], star: 0.0 },
-  { name: 'Sunset',  icon: '◐', lightDir: [0.80, 0.26, -0.54], sun: [1.0, 0.62, 0.34], sky: [0.80, 0.50, 0.56], ground: [0.24, 0.18, 0.20], zenith: [0.16, 0.22, 0.52], horizon: [1.0, 0.58, 0.36], fog: [0.86, 0.58, 0.46], star: 0.30 },
-  { name: 'Starlit', icon: '☾', lightDir: [-0.4, 0.76, 0.48], sun: [0.68, 0.80, 1.0], sky: [0.22, 0.34, 0.56], ground: [0.10, 0.13, 0.20], zenith: [0.04, 0.08, 0.20], horizon: [0.16, 0.28, 0.48], fog: [0.12, 0.21, 0.36], star: 1.0 },
+  { name: 'Morning', icon: '☀', lightDir: [0.58, 0.68, 0.44], sun: [1.0, 0.94, 0.80], sky: [0.46, 0.72, 0.96], ground: [0.24, 0.30, 0.22], zenith: [0.16, 0.44, 0.84], horizon: [0.74, 0.88, 0.98], fog: [0.68, 0.83, 0.94], star: 0.0, monsoon: 0.0, wetness: 0.08, gradeTint: [1.04, 1.02, 0.99], contrast: 0.85, saturation: 1.12 },
+  { name: 'Sunset',  icon: '◐', lightDir: [0.80, 0.26, -0.54], sun: [1.0, 0.62, 0.34], sky: [0.80, 0.50, 0.56], ground: [0.24, 0.18, 0.20], zenith: [0.16, 0.22, 0.52], horizon: [1.0, 0.58, 0.36], fog: [0.86, 0.58, 0.46], star: 0.30, monsoon: 0.0, wetness: 0.12, gradeTint: [1.08, 0.98, 0.95], contrast: 1.05, saturation: 1.18 },
+  { name: 'Starlit', icon: '☾', lightDir: [-0.4, 0.76, 0.48], sun: [0.68, 0.80, 1.0], sky: [0.22, 0.34, 0.56], ground: [0.10, 0.13, 0.20], zenith: [0.04, 0.08, 0.20], horizon: [0.16, 0.28, 0.48], fog: [0.12, 0.21, 0.36], star: 1.0, monsoon: 0.0, wetness: 0.18, gradeTint: [0.96, 1.02, 1.12], contrast: 1.05, saturation: 1.10 },
+  { name: 'Monsoon', icon: '🌦', lightDir: [0.76, 0.24, -0.60], sun: [1.0, 0.64, 0.38], sky: [0.26, 0.34, 0.48], ground: [0.11, 0.13, 0.18], zenith: [0.07, 0.11, 0.22], horizon: [0.82, 0.48, 0.35], fog: [0.25, 0.29, 0.40], star: 0.22, monsoon: 1.0, wetness: 0.92, gradeTint: [1.06, 0.99, 1.06], contrast: 1.22, saturation: 1.16 },
 ];
-let timeModeIdx = 0;
+let timeModeIdx = 3;
 
 // Normalize light dirs
 TIME_MODES.forEach(t => {
@@ -8102,6 +8546,33 @@ function update(dt) {
   if (CHIMNEY_POS && Math.random() < 0.14 && particles.length < 180 && Math.hypot(player.x - CHIMNEY_POS.x, player.z - CHIMNEY_POS.z) < 68) {
     particles.push({ x: CHIMNEY_POS.x + (rand()-0.5)*0.25, y: CHIMNEY_POS.y + 0.1, z: CHIMNEY_POS.z + (rand()-0.5)*0.25, vx: windGust.x * 0.42 + (rand()-0.5)*0.2, vy: 1.35 + rand()*0.45, vz: windGust.z * 0.42 + (rand()-0.5)*0.2, r: 0.88, g: 0.89, b: 0.92, size: 0.78, life: 3.1, maxLife: 3.1, grav: -0.1, mode: 1 });
   }
+  // Monsoon Evening Rain Streaks & Valley Evening Mist (pooled zero-GC!)
+  if (TIME_MODES[timeModeIdx] && TIME_MODES[timeModeIdx].monsoon > 0.5 && !charStudioOpen) {
+    const rainDrops = qualityLevel === 'low' ? 2 : qualityLevel === 'med' ? 4 : 7;
+    for (let ri = 0; ri < rainDrops; ri++) {
+      const rx = player.x + (rand() - 0.5) * 34;
+      const rz = player.z + (rand() - 0.5) * 34;
+      const ry = Math.max(getTerrainHeight(rx, rz), WATER_LEVEL) + 11.0 + rand() * 8.0;
+      spawnPoolParticle(glowPool, {
+        x: rx, y: ry, z: rz,
+        vx: windGust.x * 2.4, vy: -24.0 - rand() * 5.0, vz: windGust.z * 2.4,
+        c1: [0.76, 0.88, 1.0], c2: [0.60, 0.74, 0.92], alpha: 0.48,
+        size: 8.5 + rand() * 4.0, growRate: 0, rot: -0.16, vrot: 0,
+        life: 0.52, grav: 0, drag: 0, turb: 0, kind: 2, mode: 0
+      });
+    }
+    if (rand() < (qualityLevel === 'low' ? 0.08 : 0.22)) {
+      const mx = player.x + (rand() - 0.5) * 44;
+      const mz = player.z + (rand() - 0.5) * 44;
+      const my = Math.max(getTerrainHeight(mx, mz), WATER_LEVEL) + 0.6 + rand() * 1.4;
+      spawnPoolParticle(smokePool, {
+        x: mx, y: my, z: mz,
+        vx: windGust.x * 1.3 + (rand() - 0.5) * 0.6, vy: 0.22 + rand() * 0.35, vz: windGust.z * 1.3 + (rand() - 0.5) * 0.6,
+        c1: [0.62, 0.68, 0.78], c2: [0.44, 0.50, 0.62], alpha: 0.28,
+        size: 72 + rand() * 34, growRate: 0.45, life: 1.9, grav: 0, drag: 0.4, turb: 1.4, kind: 3, mode: 0
+      });
+    }
+  }
 
   // Decay post-FX timers
   chromaPulse = Math.max(0, chromaPulse - dt * 2.8);
@@ -9266,6 +9737,23 @@ function drawEnemy(e) {
 }
 
 const heatZoneArr = new Float32Array(12);
+const lightProjMat = m4.create();
+const lightViewMat = m4.create();
+const lightVPMat = m4.create();
+function drawShadowMesh(mesh, model, wind = 0) {
+  const u = progShadow.uniforms, a = progShadow.attribs;
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vBuf);
+  gl.enableVertexAttribArray(a.aPos);
+  gl.vertexAttribPointer(a.aPos, 3, gl.FLOAT, false, 0, 0);
+  if (a.aNor >= 0) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.nBuf);
+    gl.enableVertexAttribArray(a.aNor);
+    gl.vertexAttribPointer(a.aNor, 3, gl.FLOAT, false, 0, 0);
+  }
+  gl.uniformMatrix4fv(u.uModel, false, model);
+  gl.uniform1f(u.uWind, wind);
+  gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+}
 function render() {
   const baseDpr = Math.min(window.devicePixelRatio || 1, qualityLevel === 'low' ? 1.0 : qualityLevel === 'med' ? 1.35 : 2.0);
   const w = Math.max(2, Math.floor(canvas.clientWidth * baseDpr));
@@ -9345,19 +9833,73 @@ function render() {
     }
   }
 
+  // 0. Real-Time Directional Soft Shadow Pass (16-bit Packed RGBA FBO!)
+  const useShadow = (qualityLevel !== 'low') && !charStudioOpen && ensureShadowFBO(qualityLevel === 'high' ? 1024 : 512);
+  const sfx = Math.round(player.x), sfy = 2.0, sfz = Math.round(player.z);
+  m4.ortho(lightProjMat, -42, 42, -42, 42, 4.0, 128.0);
+  m4.lookAt(lightViewMat, sfx + tm.lightDir[0] * 62, sfy + tm.lightDir[1] * 62, sfz + tm.lightDir[2] * 62, sfx, sfy, sfz, 0, 1, 0);
+  m4.mul(lightVPMat, lightProjMat, lightViewMat);
+  if (useShadow) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFBO.fbo);
+    gl.viewport(0, 0, shadowRes, shadowRes);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.clearColor(1.0, 1.0, 0.0, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(progShadow.p);
+    gl.disableVertexAttribArray(2);
+    gl.uniformMatrix4fv(progShadow.uniforms.uLightVP, false, lightVPMat);
+    gl.uniform1f(progShadow.uniforms.uTime, simTime);
+    m4.identity(modelMat);
+    drawShadowMesh(terrainMesh, modelMat, 0);
+    drawShadowMesh(staticWorldMesh, modelMat, 0);
+    drawShadowMesh(foliageMesh, modelMat, 0);
+    for (let ti = 0; ti < TREES.length; ti++) {
+      const tr = TREES[ti];
+      if (tr.dead || Math.hypot(tr.x - sfx, tr.z - sfz) > 54) continue;
+      const rsc = tr.scale * tr.regrowScale;
+      const tiltAng = Math.min(Math.PI * 0.47, Math.hypot(tr.swayX + (tr.falling ? tr.fallDirX * tr.fallAngle : 0), tr.swayZ + (tr.falling ? tr.fallDirZ * tr.fallAngle : 0)));
+      const tiltYaw = Math.atan2(tr.swayX + (tr.falling ? tr.fallDirX * tr.fallAngle : 0), tr.swayZ + (tr.falling ? tr.fallDirZ * tr.fallAngle : 0));
+      m4.trs(modelMat, tr.x, tr.y + 1.2 * rsc, tr.z, tiltAng, tiltYaw, 0, 0.44 * rsc, 2.3 * rsc, 0.44 * rsc);
+      drawShadowMesh(MESH.robe, modelMat, 0);
+      m4.trs(modelMat, tr.x + Math.sin(tiltYaw) * Math.sin(tiltAng) * 3.4 * rsc, tr.y + Math.cos(tiltAng) * 3.4 * rsc, tr.z + Math.cos(tiltYaw) * Math.sin(tiltAng) * 3.4 * rsc, tiltAng, tiltYaw, 0, 2.0 * rsc, 2.4 * rsc, 2.0 * rsc);
+      drawShadowMesh(tr.kind === 'pine' ? MESH.cone : MESH.sphere, modelMat, 0);
+    }
+    for (const b of rigidBodies) {
+      if (b.dead || Math.hypot(b.x - sfx, b.z - sfz) > 50) continue;
+      const sc = b.rad * (b.kind === 'boulder' ? 1.45 : b.kind === 'crate' ? 1.52 : b.kind === 'barrel' ? 1.38 : 1.05);
+      m4.trs(modelMat, b.x, b.y, b.z, b.rx, b.ry, b.rz, sc, sc, sc);
+      drawShadowMesh(MESH[b.mesh] || MESH.boulder, modelMat, 0);
+    }
+    m4.trs(modelMat, player.x, player.y + 0.95, player.z, 0, player.yaw, 0, 0.56, 1.35, 0.56);
+    drawShadowMesh(MESH.capsule, modelMat, 0);
+    for (const e of enemies) {
+      if (e.dead || Math.hypot(e.x - sfx, e.z - sfz) > 48) continue;
+      m4.trs(modelMat, e.x, e.y + 0.35 * e.scale, e.z, 0, 0, 0, e.scale * 0.95, e.scale * 1.15, e.scale * 0.95);
+      drawShadowMesh(MESH.sphere, modelMat, 0);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, usePost ? sceneFBO.fbo : null);
+    gl.viewport(0, 0, w, h);
+  }
+
   gl.enable(gl.DEPTH_TEST);
   gl.enable(gl.CULL_FACE);
   gl.clearColor(tm.fog[0], tm.fog[1], tm.fog[2], 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-  // Re-bind terrain splat, water depth, Perlin noise & terrain height maps
+  // Re-bind all 8 texture units (0..7) so offscreen FBO swaps never clobber grass/stone maps
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, TEX.grass);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, TEX.stone);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, TEX.normalRough);
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, useShadow ? shadowFBO.tex : TEX.rune);
   gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, TEX.splat);
   gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, TEX.depth);
   gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, TEX.noise);
   gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, TEX.height);
   gl.activeTexture(gl.TEXTURE0);
 
-  // 1. Sky Dome (Rayleigh + Mie Atmospheric Scattering + Ray-Marched Volumetric Clouds)
+  // 1. Sky Dome (HDRI Monsoon Evening / Atmospheric Scattering + Ray-Marched Volumetric Clouds)
   gl.depthMask(false);
   gl.disable(gl.CULL_FACE);
   gl.useProgram(progSky.p);
@@ -9370,6 +9912,7 @@ function render() {
   gl.uniform1f(progSky.uniforms.uTime, simTime);
   gl.uniform1f(progSky.uniforms.uStarAmt, tm.star);
   gl.uniform1f(progSky.uniforms.uCloudSteps, qualityLevel === 'low' ? 4.0 : qualityLevel === 'med' ? 6.0 : 10.0);
+  gl.uniform1f(progSky.uniforms.uMonsoon, tm.monsoon || 0.0);
   gl.bindBuffer(gl.ARRAY_BUFFER, skyMesh.vBuf);
   gl.disableVertexAttribArray(1);
   gl.disableVertexAttribArray(2);
@@ -9379,19 +9922,26 @@ function render() {
   gl.depthMask(true);
   gl.enable(gl.CULL_FACE);
 
-  // 2. World Opaque Meshes (with 6 live dynamic colored point lights!)
+  // 2. World Opaque Meshes (PBR Normal + Roughness + AO + PCF Soft Shadows + 6 dynamic spell lights!)
   gl.useProgram(progWorld.p);
   const u = progWorld.uniforms;
   gl.uniformMatrix4fv(u.uVP, false, vpMat);
+  gl.uniformMatrix4fv(u.uLightVP, false, lightVPMat);
   gl.uniform3fv(u.uLightDir, tm.lightDir);
   gl.uniform3fv(u.uSunColor, tm.sun);
   gl.uniform3fv(u.uSkyColor, tm.sky);
   gl.uniform3fv(u.uGroundColor, tm.ground);
   gl.uniform3fv(u.uFogColor, tm.fog);
+  gl.uniform3fv(u.uZenith, tm.zenith);
+  gl.uniform3fv(u.uHorizon, tm.horizon);
   gl.uniform1f(u.uFogNear, 42);
   gl.uniform1f(u.uFogFar, 178);
   gl.uniform1f(u.uTime, simTime);
   gl.uniform3f(u.uCamPos, cam.x, cam.y, cam.z);
+  gl.uniform1f(u.uShadowAmt, useShadow ? (qualityLevel === 'high' ? 0.78 : 0.65) : 0.0);
+  gl.uniform1f(u.uShadowRes, shadowRes || 512.0);
+  gl.uniform1f(u.uWetness, tm.wetness ?? 0.08);
+  gl.uniform1f(u.uMonsoon, tm.monsoon || 0.0);
   gl.uniform4fv(u.uDynPos, dynPosArr);
   gl.uniform3fv(u.uDynCol, dynColArr);
 
@@ -9683,23 +10233,34 @@ function render() {
   // 2b. Crisp Anime Inverted-Hull Silhouette Outline Pass!
   flushOutlines(timeModeIdx === 2 ? [0.04, 0.06, 0.12] : [0.10, 0.12, 0.18]);
 
-  // 3. Water Surface (translucent with dual caustics + dynamic expanding ripple waves!)
+  // 3. Water Surface (Gerstner Waves + Real-Time Ray-Traced Reflections + Soft Shadows!)
   for (let i = 0; i < 4; i++) {
     waterRippleArr[i*4]=waterRipples[i].x; waterRippleArr[i*4+1]=waterRipples[i].z;
     waterRippleArr[i*4+2]=waterRipples[i].age; waterRippleArr[i*4+3]=waterRipples[i].str;
   }
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, TEX.caustic);
+  gl.activeTexture(gl.TEXTURE0);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   gl.useProgram(progWater.p);
   gl.uniformMatrix4fv(progWater.uniforms.uVP, false, vpMat);
+  gl.uniformMatrix4fv(progWater.uniforms.uLightVP, false, lightVPMat);
   gl.uniform3f(progWater.uniforms.uCamPos, cam.x, cam.y, cam.z);
   gl.uniform3fv(progWater.uniforms.uLightDir, tm.lightDir);
   gl.uniform3fv(progWater.uniforms.uSunColor, tm.sun);
   gl.uniform3fv(progWater.uniforms.uFogColor, tm.fog);
+  gl.uniform3fv(progWater.uniforms.uZenith, tm.zenith);
+  gl.uniform3fv(progWater.uniforms.uHorizon, tm.horizon);
   gl.uniform1f(progWater.uniforms.uFogNear, 42);
   gl.uniform1f(progWater.uniforms.uFogFar, 178);
   gl.uniform1f(progWater.uniforms.uTime, simTime);
+  gl.uniform1f(progWater.uniforms.uMonsoon, tm.monsoon || 0.0);
+  gl.uniform1f(progWater.uniforms.uShadowAmt, useShadow ? (qualityLevel === 'high' ? 0.72 : 0.58) : 0.0);
+  gl.uniform1f(progWater.uniforms.uShadowRes, shadowRes || 512.0);
+  gl.uniform1f(progWater.uniforms.uRaySteps, qualityLevel === 'low' ? 0.0 : qualityLevel === 'med' ? 6.0 : 10.0);
   gl.uniform4fv(progWater.uniforms.uRipples, waterRippleArr);
+  gl.uniform4fv(progWater.uniforms.uDynPos, dynPosArr);
+  gl.uniform3fv(progWater.uniforms.uDynCol, dynColArr);
   gl.bindBuffer(gl.ARRAY_BUFFER, waterMesh.vBuf);
   gl.disableVertexAttribArray(1);
   gl.disableVertexAttribArray(2);
@@ -9880,6 +10441,9 @@ function render() {
   // 5. Contact Shadows, Ground Scorch Decals, Elemental Pools & Rotating Arcane Rune Circles
   gl.useProgram(progPart.p);
   gl.uniformMatrix4fv(progPart.uniforms.uVP, false, vpMat);
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, TEX.rune);
+  gl.activeTexture(gl.TEXTURE0);
   gl.disableVertexAttribArray(2);
   gl.enableVertexAttribArray(progPart.attribs.aPos);
   gl.enableVertexAttribArray(progPart.attribs.aUV);
@@ -9917,7 +10481,14 @@ function render() {
     if (b.dead) continue;
     drawSoftShadow(b.x, b.z, b.rad * 1.15, b.rad * 1.4, 0.72);
   }
-  if (qualityLevel !== 'low') {
+  if (useShadow) {
+    for (let ti = 0; ti < TREES.length; ti++) {
+      const tr = TREES[ti];
+      if (tr.dead || tr.falling || Math.hypot(tr.x - cam.x, tr.z - cam.z) > 48) continue;
+      const gy = getTerrainHeight(tr.x, tr.z) + 0.075;
+      drawGroundQuad(tr.x, gy, tr.z, 1.35 * tr.scale * tr.regrowScale, [0.04, 0.06, 0.11], 0.28, 2, 0);
+    }
+  } else if (qualityLevel !== 'low') {
     for (let ti = 0; ti < TREES.length; ti++) {
       const tr = TREES[ti];
       if (tr.dead || tr.falling || Math.hypot(tr.x - cam.x, tr.z - cam.z) > 52) continue;
@@ -10116,9 +10687,15 @@ function render() {
     gl.uniform1f(progPost.uniforms.uDistortAge, distortState.age);
 
     const sunP = m4.project(cam.x + tm.lightDir[0]*180, cam.y + tm.lightDir[1]*180, cam.z + tm.lightDir[2]*180, vpMat, 1, 1);
-    if (sunP && sunP.w > 0) gl.uniform3f(progPost.uniforms.uSunUV, sunP.x, 1.0 - sunP.y, timeModeIdx === 2 ? 0.25 : 0.72);
+    if (sunP && sunP.w > 0) gl.uniform3f(progPost.uniforms.uSunUV, sunP.x, 1.0 - sunP.y, timeModeIdx === 2 ? 0.25 : (tm.monsoon ? 0.85 : 0.72));
     else gl.uniform3f(progPost.uniforms.uSunUV, 0.5, 0.5, 0);
     gl.uniform3fv(progPost.uniforms.uSunCol, tm.sun);
+    gl.uniform1f(progPost.uniforms.uVolSteps, qualityLevel === 'high' ? 12.0 : qualityLevel === 'med' ? 8.0 : 0.0);
+    gl.uniform1f(progPost.uniforms.uMonsoon, tm.monsoon || 0.0);
+    const gt = tm.gradeTint || [1.04, 1.0, 1.0];
+    gl.uniform3f(progPost.uniforms.uGradeTint, gt[0], gt[1], gt[2]);
+    gl.uniform1f(progPost.uniforms.uContrast, tm.contrast !== undefined ? tm.contrast : 1.0);
+    gl.uniform1f(progPost.uniforms.uSaturation, tm.saturation !== undefined ? tm.saturation : 1.12);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.activeTexture(gl.TEXTURE0);
