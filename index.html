@@ -2027,6 +2027,196 @@
     .aw-sk-board { grid-template-columns: 1fr; }
     .aw-sk-node::before { display: none; }
   }
+  /* ===== AETHERWEAVE MASTERY — COMBAT STYLE, DODGE STYLE & BOSS STAGGER UI ===== */
+  #aw-combat-dock {
+    position: fixed;
+    left: 16px;
+    bottom: 128px;
+    z-index: 18;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    width: 268px;
+    padding: 8px 10px;
+    border-radius: 14px;
+    background: rgba(15, 21, 32, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+    backdrop-filter: blur(10px);
+    color: #f1f5f9;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  .aw-cd-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .aw-cd-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 5px 8px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #e2e8f0;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.14s, border-color 0.14s, transform 0.08s;
+  }
+  .aw-cd-btn:hover {
+    background: rgba(255, 255, 255, 0.13);
+    border-color: rgba(255, 216, 128, 0.45);
+  }
+  .aw-cd-btn:active { transform: scale(0.96); }
+  .aw-cd-key {
+    font-size: 9px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fde68a;
+  }
+  .aw-cd-combo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 2px 0;
+  }
+  .aw-cd-pips {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .aw-cd-pip {
+    width: 16px;
+    height: 5px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.16);
+    transition: background 0.14s, transform 0.14s;
+  }
+  .aw-cd-pip.on {
+    background: #fbbf24;
+    transform: scaleY(1.25);
+  }
+  .aw-cd-pip.finisher {
+    background: #38bdf8;
+    transform: scale(1.12, 1.35);
+  }
+  #aw-cd-stance-tag {
+    font-size: 10px;
+    font-weight: 700;
+    color: rgba(226, 232, 240, 0.80);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .aw-ult-btn {
+    flex: 1.15;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 8px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.05);
+    color: #cbd5e1;
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: border-color 0.16s, color 0.16s;
+  }
+  .aw-ult-btn.ready {
+    border-color: rgba(251, 191, 36, 0.85);
+    color: #fffbeb;
+    background: rgba(245, 158, 11, 0.22);
+  }
+  #aw-ult-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0%;
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.34), rgba(56, 189, 248, 0.34));
+    z-index: 0;
+    transition: width 0.15s ease;
+  }
+  .aw-ult-btn > span { position: relative; z-index: 1; }
+  .aw-boss-stagger-track {
+    width: 100%;
+    height: 4px;
+    margin-top: 4px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+  }
+  #aw-boss-stagger-fill {
+    width: 0%;
+    height: 100%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, #eab308, #fef08a);
+    transition: width 0.12s ease;
+  }
+  #aw-boss-stagger-fill.broken {
+    background: linear-gradient(90deg, #38bdf8, #ffffff);
+  }
+  #aw-witch-vignette {
+    position: fixed;
+    inset: 0;
+    z-index: 14;
+    pointer-events: none;
+    opacity: 0;
+    box-shadow: inset 0 0 90px rgba(56, 212, 255, 0.65);
+    transition: opacity 0.18s ease;
+  }
+  #aw-witch-vignette.active {
+    opacity: 1;
+  }
+  #aw-dodge-banner {
+    position: fixed;
+    left: 50%;
+    top: 156px;
+    transform: translateX(-50%) scale(0.9);
+    z-index: 26;
+    padding: 5px 15px;
+    border-radius: 99px;
+    background: rgba(10, 17, 29, 0.94);
+    border: 1px solid rgba(56, 212, 255, 0.78);
+    color: #f0f9ff;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+  }
+  #aw-dodge-banner.active {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+  body.hud-hidden #aw-combat-dock,
+  body.hud-hidden #aw-dodge-banner,
+  body.hud-hidden #aw-witch-vignette { display: none !important; }
+  @media (max-width: 720px) {
+    #aw-combat-dock {
+      left: 8px;
+      bottom: 84px;
+      width: 214px;
+      padding: 6px 8px;
+    }
+    .aw-cd-btn, .aw-ult-btn { font-size: 10px; padding: 4px 6px; }
+  }
+
+#aw-cine-caption { bottom: 144px !important; }
 </style>
 </head>
 <body class="hud-hidden">
@@ -2061,6 +2251,7 @@
     <span id="aw-boss-phase">PHASE I</span>
   </div>
   <div class="aw-boss-track"><div id="aw-boss-fill"></div></div>
+  <div class="aw-boss-stagger-track"><div id="aw-boss-stagger-fill"></div></div>
 </div>
 
 <div id="aw-telemetry-pill">GPU: 0 pts &middot; 60 FPS</div>
@@ -2109,6 +2300,7 @@
       <button class="aw-sb-btn" data-boss="cinder_titan">🔥 Ignis</button>
       <button class="aw-sb-btn" data-boss="frost_colossus">❄ Glacies</button>
       <button class="aw-sb-btn" data-boss="storm_archon">⚡ Tempestas</button>
+      <button class="aw-sb-btn" data-boss="umbra_sovereign">🌑 Umbra</button>
     </div>
   </div>
   <div class="aw-sb-stats" id="aw-sb-stats">
@@ -2138,6 +2330,40 @@
     <div class="aw-sk-footer" id="aw-sk-summary">
       Active Bonuses: Baseline · Level up, slay bosses, or attune shrines to earn Skill Points.
     </div>
+  </div>
+</div>
+<div id="aw-witch-vignette"></div>
+<div id="aw-dodge-banner">⚡ Perfect Dodge · Aether Time · Counter Ready!</div>
+
+<div id="aw-combat-dock" aria-label="Combat & Dodge Controls">
+  <div class="aw-cd-row">
+    <button class="aw-cd-btn" id="aw-btn-style" title="Switch Combat Style (Q)">
+      <span id="aw-style-label">🔥 Vanguard</span>
+      <span class="aw-cd-key">Q</span>
+    </button>
+    <button class="aw-cd-btn" id="aw-btn-dodge" title="Switch Dodge Style (X)">
+      <span id="aw-dodge-label">🌀 Shadow Roll</span>
+      <span class="aw-cd-key">X</span>
+    </button>
+  </div>
+  <div class="aw-cd-row">
+    <button class="aw-ult-btn" id="aw-btn-ult" title="Unleash Ultimate Surge (V)">
+      <div id="aw-ult-fill"></div>
+      <span id="aw-ult-label">✦ Ult 0%</span>
+      <span class="aw-cd-key">V</span>
+    </button>
+    <button class="aw-cd-btn" id="aw-btn-arena" title="Start / Next Boss Arena Fight (N)">
+      <span id="aw-arena-label">⚔ Boss Fight</span>
+      <span class="aw-cd-key">N</span>
+    </button>
+  </div>
+  <div class="aw-cd-combo">
+    <div class="aw-cd-pips" aria-label="Combo Attack Sequence">
+      <div class="aw-cd-pip" id="aw-pip-0"></div>
+      <div class="aw-cd-pip" id="aw-pip-1"></div>
+      <div class="aw-cd-pip" id="aw-pip-2"></div>
+    </div>
+    <span id="aw-cd-stance-tag">Ready · Counter 1×</span>
   </div>
 </div>
 <div id="toast"></div>
@@ -2188,7 +2414,7 @@
 
   <div id="pc-hint">
     <b>WASD</b> Move &middot; <b>Drag</b> Orbit &middot; <b>Hold F/Click</b> Charge<br/>
-    <b>1–4</b> Cast &middot; <b>Space</b> Glide &middot; <b>Shift</b> Dash &middot; <b>R</b> Draw &middot; <b>G</b> Craft
+    <b>1–4</b> Cast &middot; <b>Shift</b> Dodge (<b>X</b>) &middot; <b>Q</b> Style &middot; <b>V</b> Ult &middot; <b>N</b> Boss &middot; <b>K</b> Skills
   </div>
 
   <div id="touch-controls">
@@ -2695,13 +2921,15 @@ function computeSpellStats(recipe) {
   const rgb = hexToRgb(hex1, fusion ? fusion.rgb : el.rgb);
   const rgb2 = hexToRgb(hex2, hexToRgb(el.accent, [1, 0.95, 0.78]));
   const _zb = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getBonuses() : null;
-  const _dmg = _zb ? Math.round(dmg * _zb.dmgMul * (fusion ? _zb.fusionMul : 1.0)) : dmg;
+  const _mb = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY : null;
+  const _dmg = Math.round(dmg * (_zb ? _zb.dmgMul * (fusion ? _zb.fusionMul : 1.0) : 1.0) * (_mb ? _mb.getDmgMul() : 1.0));
   const _mana = _zb ? Math.max(4, Math.round(mana * _zb.mpCostMul)) : mana;
-  const _radius = _zb ? +(radius * _zb.radMul).toFixed(1) : radius;
+  const _cd = +(cd * (_mb ? _mb.getCdMul() : 1.0)).toFixed(2);
+  const _radius = +(radius * (_zb ? _zb.radMul : 1.0) * (_mb ? _mb.getRadMul() : 1.0)).toFixed(1);
   return {
     el, el2, fusion, form, mod, cat, movement, impact,
     size, speedMul, amount, density, duration, impulse, instability,
-    dmg: _dmg, mana: _mana, cd, radius: _radius, speed, hex1, hex2, rgb, rgb2,
+    dmg: _dmg, mana: _mana, cd: _cd, radius: _radius, speed, hex1, hex2, rgb, rgb2,
     runePts: Array.isArray(recipe.runePts) ? recipe.runePts : null,
     name: recipe.name || generateSpellName(el, el2Id, form, mod),
   };
@@ -4450,13 +4678,16 @@ const VFX_FS = `${FPREC}
     vec3 col;
     float aOut = uAlpha * dissolveMask;
     if (uVfxMode < 0.5) {
-      // Turbulent fireball / impact cloud: soft-edged volumetric fire without polygonal rims
-      vec3 outerC = mix(uCol2 * 0.78, uCol1, smoothstep(0.18, 0.78, turb));
-      vec3 midC = mix(outerC, uCol2, smoothstep(0.38, 0.88, hotCore * 0.72 + (1.0 - ndv) * 0.28));
-      vec3 whiteHot = mix(uCol1, vec3(1.0, 0.96, 0.82), 0.72);
-      float coreWeight = clamp(pow(ndv, 2.2) * pow(turb, 1.55) * 0.92 + hotRim * 0.42 * ndv, 0.0, 0.88);
-      col = mix(midC, whiteHot, coreWeight);
-      aOut *= rimSoft * clamp(0.45 + 0.55 * hotCore + 0.25 * (1.0 - ndv), 0.0, 1.0);
+      // True Domain-Warped Blackbody Temperature Fire Core!
+      float temp = clamp(pow(ndv, 0.85) * (0.48 + 0.78 * turb) + hotRim * 0.35 - 0.14, 0.0, 1.0);
+      vec3 sootCrimson = mix(vec3(0.45, 0.03, 0.005), uCol2 * 0.35, 0.32);
+      vec3 amberFlame = mix(vec3(1.0, 0.34, 0.02), uCol1, 0.52);
+      vec3 goldCore = mix(vec3(1.0, 0.86, 0.32), uCol2, 0.35);
+      vec3 oxWhite = vec3(0.96, 0.98, 1.0);
+      col = mix(sootCrimson, amberFlame, smoothstep(0.08, 0.42, temp));
+      col = mix(col, goldCore, smoothstep(0.40, 0.76, temp));
+      col = mix(col, oxWhite, smoothstep(0.76, 0.98, temp) * 0.88);
+      aOut *= rimSoft * smoothstep(0.05, 0.34, temp + hotCore * 0.25) * clamp(0.55 + 0.50 * hotCore, 0.0, 1.0);
     } else if (uVfxMode < 1.5) {
       // Fresnel Shield & Shockwave Dome
       vec3 baseShell = mix(uCol1, uCol2, clamp(fres * 0.72 + hotCore * 0.32, 0.0, 1.0));
@@ -4727,11 +4958,12 @@ const POST_FS = `${FPREC}
       col += volTint * (halo + rayNorm * mistBreak * radialFade * 0.34 * uSunUV.z);
     }
 
-    // Hybrid Half-Res Path-Traced Indirect Bounce GI & Fresnel Reflection Composite!
+    // Hybrid Half-Res Path-Traced Sky AO, Contact Shadows & Indirect GI Bounce Composite!
     if (uPTAmt > 0.01) {
       vec4 pt = texture2D(uTexPT, vUV);
-      float ptMask = clamp(pt.a * uPTAmt, 0.0, 0.65);
-      col += pt.rgb * ptMask * 0.58;
+      float aoFactor = mix(1.0, clamp(pt.a * 1.08, 0.42, 1.0), uPTAmt * 0.72);
+      col *= aoFactor;
+      col += pt.rgb * uPTAmt * 0.78;
     }
 
     // Subtle Anamorphic Horizontal Sun Streak / Lens Glare
@@ -6941,20 +7173,22 @@ function triggerHitStop(sec = 0.045, impact = 0.5, chroma = 0.7, dirX = 0, dirY 
 }
 
 // Procedural Midpoint-Displacement 3D Lightning Bolt Generator
-function spawnLightning(x1, y1, z1, x2, y2, z2, rgb = [0.98, 0.92, 0.35], life = 0.24, jitter = 1.4) {
-  const segs = 7;
+function spawnLightning(x1, y1, z1, x2, y2, z2, rgb = [0.52, 0.94, 1.0], life = 0.30, jitter = 1.45) {
+  const segs = 12;
   const pts = [{ x: x1, y: y1, z: z1 }];
   for (let i = 1; i < segs; i++) {
     const t = i / segs;
-    const j = jitter * Math.sin(t * Math.PI);
+    const macro = jitter * Math.sin(t * Math.PI);
+    const micro = jitter * 0.38 * (rand() - 0.5);
     pts.push({
-      x: lerp(x1, x2, t) + (rand() - 0.5) * j * 2,
-      y: lerp(y1, y2, t) + (rand() - 0.5) * j * 2,
-      z: lerp(z1, z2, t) + (rand() - 0.5) * j * 2,
+      x: lerp(x1, x2, t) + (rand() - 0.5) * macro * 1.9 + micro,
+      y: lerp(y1, y2, t) + (rand() - 0.5) * macro * 1.3,
+      z: lerp(z1, z2, t) + (rand() - 0.5) * macro * 1.9 + micro,
     });
   }
   pts.push({ x: x2, y: y2, z: z2 });
-  lightningBolts.push({ pts, rgb, life, maxLife: life });
+  const branches = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY.generateFractalBranches(pts, rgb, life) : [];
+  lightningBolts.push({ pts, branches, rgb, life, maxLife: life });
 }
 
 // Verlet Cloth Chains (Wizard's Cape & Scarf!)
@@ -7787,6 +8021,7 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
   const ox = player.x + Math.sin(player.yaw) * 0.95;
   const oy = player.y + 1.55;
   const oz = player.z + Math.cos(player.yaw) * 0.95;
+  if (!isEcho && typeof AW_MASTERY !== 'undefined') AW_MASTERY.onCastStarted(st, ox, oy, oz, aim);
 
   const ctx = { recipe, st, dmg, imp, rad, chargeBoost, isEcho, unstable };
 
@@ -10196,11 +10431,13 @@ function drawPlayer(activeEl) {
   const cNorm = stCast ? ((simTime * 0.65) % 1.0) : (player.castAnim > 0 ? clamp((player.castElapsed || 0) / cTot, 0, 1) : 0);
   const cRune = stCast ? (activeSpell.runePts || null) : (player.castRunePts || activeSpell.runePts || null);
   const castPose = computeCastPose(cNorm, cType, charging || stCharge, stCharge ? (0.6 + Math.sin(simTime * 4) * 0.2) : chargeLevel, cRune, simTime);
+  if (typeof AW_MASTERY !== 'undefined') AW_MASTERY.getCastComboMod(castPose, cNorm);
+  const _dp = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY.getDodgePose() : null;
   const castRaise = castPose.active ? 0.85 : 0;
   const landSq = player.landSquash || 0;
   const squashDrop = landSq * 0.14;
   const bob = (player.grounded ? (spd > 0.35 ? Math.abs(Math.sin(player.walkTime)) * 0.125 : breathe) : Math.sin(simTime * 3) * 0.06) - castPose.crouch - squashDrop;
-  const lean = (player.dashTimer > 0 ? 0.38 : (spd * 0.019)) + castPose.lean + landSq * 0.14;
+  const lean = (player.dashTimer > 0 ? 0.38 : (spd * 0.019)) + castPose.lean + landSq * 0.14 + (_dp ? _dp.rollPitch : 0);
   const isIdle = player.grounded && spd < 0.35;
   const walkTwist = (player.grounded && spd > 0.35) ? Math.sin(player.walkTime) * Math.min(0.14, spd * 0.016) : 0;
   const bodyTwist = walkTwist + (castPose.bodyTwist || 0);
@@ -10234,8 +10471,15 @@ function drawPlayer(activeEl) {
   });
   const minFootY = Math.min(footTargets[0].y, footTargets[1].y);
   const ikDrop = player.grounded ? clamp((player.y + 0.08) - minFootY, 0, 0.24) : 0;
-  const py = player.y + bob - ikDrop;
-  const pt = (r, u, f) => [px + cy * (r + idleSwayR) + sy * f, py + u, pz - sy * (r + idleSwayR) + cy * f];
+  const py = player.y + bob - ikDrop + (_dp ? _dp.dropY : 0);
+  const _rollA = (_dp && _dp.kind === 'roll') ? _dp.rollPitch : 0;
+  const _rCos = Math.cos(_rollA), _rSin = Math.sin(_rollA);
+  const pt = (r, u, f) => {
+    const du = u - 0.92;
+    const ru = _rollA ? (0.92 + du * _rCos - f * _rSin) : u;
+    const rf = _rollA ? (du * _rSin + f * _rCos) : f;
+    return [px + cy * (r + idleSwayR) + sy * rf, py + ru, pz - sy * (r + idleSwayR) + cy * rf];
+  };
 
   // 1. Taller 2-Bone IK Articulated Legs + Knee Guards + Cuffed Leather Boots
   for (const ft of footTargets) {
@@ -10308,7 +10552,8 @@ function drawPlayer(activeEl) {
   drawMesh(MESH.box, modelMat, [0.36, 0.24, 0.15], 0.02, hf, 1, 0, 3, 0.25, 0.012);
 
   // Tapered Waist + Sculpted Chest Vest
-  m4.trs(modelMat, ...pt(0, 0.94, 0), lean, torsoYaw, bankRoll, 0.54 * chestExp, 0.58 * (1 - landSq * 0.06), 0.44 * chestExp);
+  const _dSx = _dp ? _dp.scaleX : 1.0, _dSy = _dp ? _dp.scaleY : 1.0, _dSz = _dp ? _dp.scaleZ : 1.0;
+  m4.trs(modelMat, ...pt(0, 0.94, 0), lean, torsoYaw, bankRoll, 0.54 * chestExp * _dSx, 0.58 * (1 - landSq * 0.06) * _dSy, 0.44 * chestExp * _dSz);
   drawMesh(MESH.torso, modelMat, of.tunic, 0.04, hf, 1, 0, 3, 0.38, 0.026);
   // Tailored outer coat chest lapels (left & right framing cream shirt!)
   for (const sgn of [-1, 1]) {
@@ -11350,10 +11595,28 @@ function render() {
     }
   }
   for (const lb of lightningBolts) {
-    const a = lb.life / lb.maxLife;
+    const u = 1.0 - clamp(lb.life / Math.max(0.05, lb.maxLife), 0, 1);
+    // Real lightning multi-stroke double-flash flicker curve!
+    const flicker = u < 0.22 ? 1.0 : (u < 0.38 ? 0.36 : (u < 0.58 ? 0.96 : (1.0 - (u - 0.58) / 0.42)));
+    const a = clamp(flicker, 0.0, 1.0);
+    const coreCol = [0.96, 0.99, 1.0];
+    const coronaCol = [0.14, 0.62, 1.0];
+    const baseW = 0.015 + 0.018 * a;
     for (let i = 1; i < lb.pts.length; i++) {
       const p0 = lb.pts[i-1], p1 = lb.pts[i];
-      drawSeg(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, 0.16 * a + 0.05, lb.rgb, a);
+      drawSeg(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, baseW * 2.5, coronaCol, a * 0.28);
+      drawSeg(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, baseW * 0.58, coreCol, Math.min(1.0, a * 1.15));
+    }
+    if (lb.branches) {
+      for (let bi = 0; bi < lb.branches.length; bi++) {
+        const bPts = lb.branches[bi];
+        const bScale = bi < 2 ? 0.62 : 0.42;
+        for (let i = 1; i < bPts.length; i++) {
+          const p0 = bPts[i-1], p1 = bPts[i];
+          drawSeg(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, baseW * 1.75 * bScale, coronaCol, a * 0.24);
+          drawSeg(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, baseW * 0.40 * bScale, coreCol, a * 0.88);
+        }
+      }
     }
   }
   for (const p of projectiles) {
@@ -13159,6 +13422,7 @@ const AW_ULTRA = (() => {
 
   const GPU_SWARM_FS = `${FPREC}
     uniform float uTime;
+    uniform float uPassMode;
     uniform sampler2D uTexNoise;
     uniform sampler2D uTexHeight;
 
@@ -13180,6 +13444,9 @@ const AW_ULTRA = (() => {
 
       float u = vMeta.x;
       float kind = vMeta.y;
+      float isSmoke = (kind > 2.5 && kind < 3.5) ? 1.0 : 0.0;
+      if (uPassMode < 0.5 && isSmoke < 0.5) discard;
+      if (uPassMode > 0.5 && isSmoke > 0.5) discard;
       float seed = vMeta.z;
       float ang = vMeta.w;
       float cs = cos(ang), sn = sin(ang);
@@ -13195,16 +13462,22 @@ const AW_ULTRA = (() => {
         col = mix(col, vec3(1.0, 0.97, 0.88), core * 0.62);
         alpha *= clamp(core * 0.72 + halo * 0.68, 0.0, 1.0);
       } else if (kind < 1.5) {
-        // 1: Turbulent Scrolling Flame Tongue
-        vec2 nUV = rp * 0.42 + vec2(seed * 0.71, -uTime * 1.65 - u * 0.9);
+        // 1: Real Blackbody Domain-Warped Flame Tongue!
+        vec2 nUV = rp * 0.46 + vec2(seed * 0.71, -uTime * 2.15 - u * 1.1);
         float n1 = texture2D(uTexNoise, nUV).r;
-        float n2 = texture2D(uTexNoise, nUV * 2.2 + vec2(-uTime * 0.4, seed)).g;
-        vec2 fp = vec2(rp.x * (1.35 - rp.y * 0.25), rp.y * 0.92 + 0.14);
-        float fd = length(fp + (vec2(n1, n2) - 0.5) * 0.44);
-        float mask = smoothstep(0.16 + u * 0.40, 0.80, (1.0 - fd) * 0.75 + (n1 * 0.6 + n2 * 0.4) * 0.38);
-        float coreHot = pow(clamp(1.0 - fd, 0.0, 1.0), 2.4) * (1.0 - u * 0.75);
-        col = mix(col, vec3(1.0, 0.95, 0.75), coreHot * 0.82);
-        alpha *= mask * pow(max(1.0 - d, 0.0), 1.45) * 0.85;
+        float n2 = texture2D(uTexNoise, nUV * 2.35 + vec2(n1 * 0.32 - uTime * 0.45, seed)).g;
+        vec2 fp = vec2(rp.x * (1.42 - rp.y * 0.32), rp.y * 0.88 + 0.16);
+        float fd = length(fp + (vec2(n1, n2) - 0.5) * 0.48);
+        float temp = clamp((1.0 - fd) * 1.15 - u * 0.52 + (n1 * 0.6 + n2 * 0.4 - 0.5) * 0.48, 0.0, 1.0);
+        vec3 redC = mix(vec3(0.55, 0.04, 0.006), vCol.rgb * 0.55, 0.3);
+        vec3 midOrange = mix(vec3(1.0, 0.34, 0.02), col, 0.48);
+        vec3 hotGold = vec3(1.0, 0.82, 0.24);
+        vec3 oxCore = vec3(0.96, 0.98, 1.0);
+        col = mix(redC, midOrange, smoothstep(0.08, 0.42, temp));
+        col = mix(col, hotGold, smoothstep(0.42, 0.76, temp));
+        col = mix(col, oxCore, smoothstep(0.76, 0.98, temp) * 0.85);
+        float mask = smoothstep(0.14 + u * 0.34, 0.72, temp);
+        alpha *= mask * pow(max(1.0 - d, 0.0), 1.48) * 0.86;
       } else if (kind < 2.5) {
         // 2: Velocity-Streaked Ember / Spark Needle
         vec2 ep = vec2(rp.x * 2.35, rp.y * 0.72);
@@ -13267,7 +13540,8 @@ const AW_ULTRA = (() => {
       }
 
       if (alpha <= 0.005) discard;
-      gl_FragColor = vec4(col, clamp(alpha * 0.42, 0.0, 0.72));
+      float outMul = (uPassMode < 0.5) ? 0.72 : ((kind > 0.5 && kind < 1.5) ? 0.36 : 0.36);
+      gl_FragColor = vec4(col, clamp(alpha * outMul, 0.0, 0.78));
     }
   `;
 
@@ -13708,21 +13982,24 @@ const AW_ULTRA = (() => {
   }
 
   // --- High-Level Elemental & Cinematic GPU Swarm Presets ---
-  function emitFireStorm(x, y, z, scale = 1.0, c1 = [1.0, 0.56, 0.14], c2 = [0.88, 0.16, 0.04]) {
+  function emitFireStorm(x, y, z, scale = 1.0, c1 = [1.0, 0.38, 0.04], c2 = [0.68, 0.08, 0.01]) {
+    // Rich dark billowing charcoal soot tower rising above flames
     emitSwarmBurst({
-      x, y, z, count: 190 * scale, spread: 0.7 * scale, speedMin: 3, speedMax: 15 * scale,
-      upBias: 5.5 * scale, lifeMin: 0.45, lifeMax: 1.25, sizeMin: 26, sizeMax: 52,
-      grav: -4.2, drag: 1.6, turb: 2.8, c1, c2, shape: 1, swirl: 0.35
+      x, y: y + 1.2, z, count: 82 * scale, spread: 1.6 * scale, speedMin: 2.5, speedMax: 7.5 * scale,
+      upBias: 7.2, lifeMin: 1.4, lifeMax: 3.2, sizeMin: 34, sizeMax: 66,
+      grav: -2.6, drag: 1.35, turb: 2.4, c1: [0.14, 0.11, 0.10], c2: [0.04, 0.03, 0.04], shape: 3
     });
+    // Turbulent blackbody fire tongues (spaced so vermilion/amber tongues stay distinct!)
     emitSwarmBurst({
-      x, y, z, count: 180 * scale, spread: 0.9 * scale, speedMin: 6, speedMax: 22 * scale,
-      upBias: 8.0 * scale, lifeMin: 0.75, lifeMax: 1.9, sizeMin: 12, sizeMax: 24,
-      grav: -2.4, drag: 1.2, turb: 3.4, c1: [1.0, 0.92, 0.55], c2: c1, shape: 2
+      x, y, z, count: 140 * scale, spread: 1.35 * scale, speedMin: 3.5, speedMax: 13 * scale,
+      upBias: 6.8 * scale, lifeMin: 0.48, lifeMax: 1.25, sizeMin: 16, sizeMax: 36,
+      grav: -5.4, drag: 1.7, turb: 3.4, c1, c2, shape: 1, swirl: 0.35
     });
+    // Fast shooting incandescent ember sparks
     emitSwarmBurst({
-      x, y: y + 0.4, z, count: 85 * scale, spread: 1.2 * scale, speedMin: 2, speedMax: 8 * scale,
-      upBias: 4.0, lifeMin: 1.2, lifeMax: 2.8, sizeMin: 44, sizeMax: 76,
-      grav: -1.8, drag: 1.5, turb: 1.9, c1: [0.22, 0.18, 0.16], c2: [0.06, 0.05, 0.06], shape: 3
+      x, y, z, count: 135 * scale, spread: 1.25 * scale, speedMin: 8, speedMax: 24 * scale,
+      upBias: 9.0 * scale, lifeMin: 0.75, lifeMax: 1.8, sizeMin: 8, sizeMax: 16,
+      grav: -2.2, drag: 1.15, turb: 3.8, c1: [1.0, 0.84, 0.32], c2: c1, shape: 2
     });
   }
 
@@ -15839,6 +16116,19 @@ const AW_ULTRA = (() => {
       glowCol: [1.0, 0.96, 0.48],
       barGrad: 'linear-gradient(90deg, #6366f1, #22d3ee, #fef08a)',
     },
+    umbra_sovereign: {
+      name: 'Umbra, Void Sovereign',
+      short: 'Umbra',
+      elId: 'gravity',
+      hp: 1080,
+      scale: 2.42,
+      speed: 4.5,
+      bodyCol: [0.14, 0.13, 0.20],
+      armorCol: [0.28, 0.26, 0.38],
+      coreCol: [0.68, 0.34, 1.0],
+      glowCol: [1.0, 0.84, 0.56],
+      barGrad: 'linear-gradient(90deg, #312e81, #7c3aed, #fde047)',
+    },
   };
 
   function spawnBoss(typeId, x, z) {
@@ -15872,6 +16162,8 @@ const AW_ULTRA = (() => {
       burnTimer: 0,
       frostTimer: 0,
       stagger: 0,
+      staggerMeter: 0,
+      staggerBreakTimer: 0,
       dead: false,
       deathTimer: 0,
       spawnAnim: 1.4,
@@ -15939,10 +16231,28 @@ const AW_ULTRA = (() => {
   function damageBoss(boss, rawDmg, elId = 'arcane', fromX = player.x, fromZ = player.z) {
     if (!boss || boss.dead || boss.state === 'dying') return false;
     const _bMul = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getBonuses().bossMul : 1.0;
-    const dmg = Math.max(4, Math.round(rawDmg * _bMul));
+    const _brkMul = boss.staggerBreakTimer > 0 ? 1.65 : 1.0;
+    const dmg = Math.max(4, Math.round(rawDmg * _bMul * _brkMul));
     boss.hp = Math.max(0, boss.hp - dmg);
     boss.hitFlash = 1.0;
-    boss.stagger = Math.min(1.0, boss.stagger + 0.35);
+    boss.stagger = Math.min(1.0, boss.stagger + 0.38);
+    if (typeof AW_MASTERY !== 'undefined') AW_MASTERY.addUltCharge(6);
+    if (boss.staggerBreakTimer <= 0 && boss.hp > 0) {
+      boss.staggerMeter = Math.min(100, (boss.staggerMeter || 0) + Math.min(26, 6 + rawDmg * 0.28));
+      if (boss.staggerMeter >= 100) {
+        boss.staggerBreakTimer = 4.6;
+        boss.staggerMeter = 0;
+        boss.state = 'recover';
+        boss.stateTimer = 4.6;
+        triggerHitStop(0.085, 0.72, 1.15, 0, -0.5);
+        screenShake = Math.max(screenShake, 0.38);
+        spawnTerrainRing(boss.x, boss.z, 11.0, [1.0, 0.88, 0.36], 0.85, 0, 1.0);
+        emitBossPhaseExplosion(boss.x, boss.y + 2.0, boss.z, [1.0, 0.88, 0.38], [0.46, 0.94, 1.0]);
+        if (typeof AW_MASTERY !== 'undefined') AW_MASTERY.playStaggerBreak(boss.x, boss.y, boss.z);
+        if (typeof spawnFloat === 'function') spawnFloat(boss.x, boss.y + boss.def.scale * 3.1, boss.z, 'STAGGER BREAK! 1.65×', '#fef08a', 19);
+        if (typeof showToast === 'function') showToast(`💥 ${boss.def.short} STAGGERED! Deal 1.65× Break Damage!`);
+      }
+    }
 
     if (elId === 'ember' && boss.typeId === 'frost_colossus') boss.burnTimer = 4.0;
     if (elId === 'frost' && boss.typeId === 'cinder_titan') boss.frostTimer = 4.0;
@@ -15975,6 +16285,7 @@ const AW_ULTRA = (() => {
       player.mp = player.maxMp;
       player.hp = Math.min(player.maxHp, player.hp + 45);
       registerComboAction('boss_kill', 1);
+      if (typeof AW_MASTERY !== 'undefined') AW_MASTERY.onBossDefeated(boss);
     }
     updateBossBarUI();
     return true;
@@ -16055,7 +16366,8 @@ const AW_ULTRA = (() => {
           spawnLightning(hz.x, hy + 28, hz.z, hz.x, hy + 0.2, hz.z, hz.glow, 0.38, 1.9);
         }
         const pd = Math.hypot(player.x - hz.x, player.z - hz.z);
-        if (pd < hz.radius && player.dashTimer <= 0) {
+        const _inv = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY.isInvulnerable() : (player.dashTimer > 0);
+        if (pd < hz.radius && !_inv) {
           const _hd = Math.round(hz.dmg * (typeof AW_ZENITH !== 'undefined' ? AW_ZENITH.getBonuses().dmgTakenMul : 1.0));
           player.hp = Math.max(0, player.hp - _hd);
           player.hitFlash = 0.85;
@@ -16081,7 +16393,8 @@ const AW_ULTRA = (() => {
         continue;
       }
       if (Math.hypot(player.x - bp.x, player.y + 1.1 - bp.y, player.z - bp.z) < 1.25 + bp.rad) {
-        if (player.dashTimer <= 0) {
+        const _invB = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY.isInvulnerable() : (player.dashTimer > 0);
+        if (!_invB) {
           const _bd = Math.round(bp.dmg * (typeof AW_ZENITH !== 'undefined' ? AW_ZENITH.getBonuses().dmgTakenMul : 1.0));
           player.hp = Math.max(0, player.hp - _bd);
           player.hitFlash = 0.7;
@@ -16102,6 +16415,10 @@ const AW_ULTRA = (() => {
       if (b.spawnAnim > 0) b.spawnAnim = Math.max(0, b.spawnAnim - dt);
       if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt * 3.8);
       if (b.stagger > 0) b.stagger = Math.max(0, b.stagger - dt * 2.5);
+      if (b.staggerBreakTimer > 0) {
+        b.staggerBreakTimer = Math.max(0, b.staggerBreakTimer - dt);
+        if (rand() < dt * 10) emitSwarmBurst({ x: b.x, y: b.y + 2.4, z: b.z, count: 6, spread: 1.2, speedMin: 2, speedMax: 7, upBias: 2, lifeMin: 0.3, lifeMax: 0.7, sizeMin: 10, sizeMax: 18, grav: 8, drag: 1.6, turb: 2.0, c1: [1.0, 0.92, 0.45], c2: [0.46, 0.95, 1.0], shape: 2 });
+      }
       if (b.burnTimer > 0) {
         b.burnTimer -= dt;
         if (rand() < dt * 4) damageBoss(b, 5, 'ember', b.x, b.z);
@@ -16151,7 +16468,9 @@ const AW_ULTRA = (() => {
       b.attackCd -= dt * slowMul * (b.phase === 3 ? 1.45 : b.phase === 2 ? 1.2 : 1.0);
       b.stateTimer -= dt;
 
-      if (b.state === 'stalk') {
+      if (b.staggerBreakTimer > 0) {
+        b.vx *= 0.85; b.vz *= 0.85;
+      } else if (b.state === 'stalk') {
         const stopDist = b.typeId === 'storm_archon' ? 11.5 : 6.2;
         if (dist > stopDist) {
           const sp = b.def.speed * slowMul * (1.0 + (b.phase - 1) * 0.14);
@@ -16228,11 +16547,12 @@ const AW_ULTRA = (() => {
       const bob = Math.sin(b.walkCycle * 2.0) * 0.14 * s;
       const swing = Math.sin(b.walkCycle) * 0.52;
       const raise = b.state === 'telegraph' ? 1.45 : (b.state === 'volley' ? 0.95 : 0);
-      const by = b.y + 1.38 * s + bob;
+      const kneelPitch = b.staggerBreakTimer > 0 ? 0.42 : (b.stagger * -0.18);
+      const by = b.y + (1.38 - (b.staggerBreakTimer > 0 ? 0.36 : 0)) * s + bob;
       const corePulse = 0.85 + 0.15 * Math.sin(simTime * (b.phase >= 3 ? 9.5 : 4.2));
 
       // Torso chest block
-      m4.trs(tmpMat, b.x, by, b.z, b.stagger * -0.18, b.yaw, 0, 1.15 * s, 1.32 * s, 0.82 * s);
+      m4.trs(tmpMat, b.x, by, b.z, kneelPitch, b.yaw, 0, 1.15 * s, 1.32 * s, 0.82 * s);
       drawMesh(b.typeId === 'frost_colossus' ? MESH.crystal : MESH.box, tmpMat, def.bodyCol, 0.12, b.hitFlash, 1.0, 0, 2, 0.36, 0.024);
 
       // Glowing elemental reactor core inside chest!
@@ -16240,7 +16560,7 @@ const AW_ULTRA = (() => {
       drawMesh(MESH.crystal, tmpMat, def.coreCol, 1.0 * corePulse, b.hitFlash, 1.0, 0, 0, 0.20, 0);
 
       // Orbiting astrolabe / frost crown / ember halo rings!
-      const ringCount = b.typeId === 'storm_archon' ? 2 : 1;
+      const ringCount = (b.typeId === 'storm_archon' || b.typeId === 'umbra_sovereign') ? 2 : 1;
       for (let ri = 0; ri < ringCount; ri++) {
         m4.trs(tmpMat, b.x, by + (ri === 0 ? 0.35 : 0.0) * s, b.z, 0.45 + ri * 0.9, simTime * (ri === 0 ? 1.6 : -2.1), ri * 0.5, (1.42 + ri * 0.35) * s, (1.42 + ri * 0.35) * s, (1.42 + ri * 0.35) * s);
         drawMesh(MESH.halo, tmpMat, def.glowCol, 0.92, b.hitFlash, 1.0, 0, 0, 0, 0);
@@ -16278,7 +16598,7 @@ const AW_ULTRA = (() => {
       }
 
       // Towering legs (grounded for Ignis & Glacies)
-      if (b.typeId !== 'storm_archon') {
+      if (b.typeId !== 'storm_archon' && b.typeId !== 'umbra_sovereign') {
         for (const side of [-1, 1]) {
           const lSwing = -side * swing * 0.45;
           m4.trs(tmpMat, b.x + rx * side * 0.48 * s, b.y + 0.68 * s, b.z + rz * side * 0.48 * s, lSwing, b.yaw, 0, 0.44 * s, 1.28 * s, 0.44 * s);
@@ -16314,7 +16634,12 @@ const AW_ULTRA = (() => {
     const phEl = document.getElementById('aw-boss-phase');
     const fillEl = document.getElementById('aw-boss-fill');
     if (nameEl) nameEl.textContent = b.def.name;
-    if (phEl) phEl.textContent = b.state === 'dying' ? 'DEFEATED' : (b.phase === 1 ? 'PHASE I' : b.phase === 2 ? 'PHASE II' : 'PHASE III · ENRAGED');
+    if (phEl) phEl.textContent = b.state === 'dying' ? 'DEFEATED' : b.staggerBreakTimer > 0 ? '⚡ STAGGERED (1.65× DMG)' : (b.phase === 1 ? 'PHASE I' : b.phase === 2 ? 'PHASE II' : 'PHASE III · ENRAGED');
+    const stFill = document.getElementById('aw-boss-stagger-fill');
+    if (stFill) {
+      stFill.classList.toggle('broken', b.staggerBreakTimer > 0);
+      stFill.style.width = b.staggerBreakTimer > 0 ? `${Math.round((b.staggerBreakTimer / 4.6) * 100)}%` : `${Math.round(b.staggerMeter || 0)}%`;
+    }
     if (fillEl) {
       fillEl.style.width = `${ultraClamp((b.hp / b.maxHp) * 100, 0, 100).toFixed(1)}%`;
       fillEl.style.background = b.def.barGrad;
@@ -17534,6 +17859,15 @@ const AW_ULTRA = (() => {
       gl.enableVertexAttribArray(4);
       gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 0, 0);
 
+      // Pass 4a: Non-additive Dark Charcoal Soot Smoke / Steam behind flames!
+      if (progSwarm.uniforms.uPassMode) {
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.uniform1f(progSwarm.uniforms.uPassMode, 0.0);
+        gl.drawArrays(gl.POINTS, 0, sCap);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.uniform1f(progSwarm.uniforms.uPassMode, 1.0);
+      }
+      // Pass 4b: Additive Blackbody Fire, Lightning Needles, Crystals & Runes!
       gl.drawArrays(gl.POINTS, 0, sCap);
     }
 
@@ -17681,6 +18015,10 @@ const AW_ULTRA = (() => {
     spawnBoss,
     damageBossesInRadius,
     registerComboAction,
+    emitStoneCollapseDust,
+    getBosses: () => bosses,
+    getBossHazards: () => bossHazards,
+    getBossProjectiles: () => bossProjectiles,
     getDebugStats,
   };
 })();
@@ -18002,6 +18340,7 @@ const AW_ZENITH = (() => {
   }
 
   function executeDash() {
+    if (typeof AW_MASTERY !== 'undefined') { AW_MASTERY.performStyledDash(); return; }
     const mv = getMoveVector();
     const dx = mv.len > 0.05 ? mv.wx : -Math.sin(cam.yaw);
     const dz = mv.len > 0.05 ? mv.wz : -Math.cos(cam.yaw);
@@ -18716,6 +19055,7 @@ const AW_RADIANCE = (() => {
     uniform sampler2D uPrevPT;
     uniform sampler2D uTexHeight;
     uniform sampler2D uTexNoise;
+    uniform mat4 uPrevVP;
     uniform vec3 uCamPos;
     uniform vec3 uCamRight;
     uniform vec3 uCamUp;
@@ -18727,9 +19067,11 @@ const AW_RADIANCE = (() => {
     uniform vec3 uSkyZenith;
     uniform vec3 uSkyHorizon;
     uniform float uFrameSeed;
-    uniform float uBlend;
+    uniform float uForceReset;
     uniform float uWetness;
-    uniform vec4 uSpellSpheres[4]; // xyz = world pos, w = radius
+    uniform vec4 uSceneSDF[6];      // xyz = center, w = radius (<=0 inactive)
+    uniform vec3 uSceneCols[6];     // rgb albedo/emissive of SDF
+    uniform vec4 uSpellSpheres[4];  // xyz = light pos, w = radius
     uniform vec3 uSpellCols[4];
 
     float sampleH(vec2 xz) {
@@ -18737,8 +19079,8 @@ const AW_RADIANCE = (() => {
       return texture2D(uTexHeight, uv).r * 48.0 - 4.0;
     }
 
-    vec3 sampleN(vec2 xz) {
-      float e = 1.2;
+    vec3 sampleTerrainN(vec2 xz) {
+      float e = 0.85;
       float hL = sampleH(xz - vec2(e, 0.0));
       float hR = sampleH(xz + vec2(e, 0.0));
       float hD = sampleH(xz - vec2(0.0, e));
@@ -18746,74 +19088,63 @@ const AW_RADIANCE = (() => {
       return normalize(vec3(hL - hR, 2.0 * e, hD - hU));
     }
 
-    // Interleaved Gradient Noise + temporal golden-ratio jitter for clean convergence
+    // Exact combined Scene SDF + Terrain/Water Distance Evaluator
+    vec2 mapSceneSDF(vec3 p) {
+      float gY = max(sampleH(p.xz), 0.0);
+      float bestD = p.y - gY;
+      float matId = (gY < 0.06) ? 1.0 : 0.0; // 0 = terrain, 1 = water
+      for (int i = 0; i < 6; i++) {
+        float sr = uSceneSDF[i].w;
+        if (sr > 0.05) {
+          float sd = length(p - uSceneSDF[i].xyz) - sr;
+          if (sd < bestD) {
+            bestD = sd;
+            matId = 2.0 + float(i);
+          }
+        }
+      }
+      return vec2(bestD, matId);
+    }
+
+    vec3 calcNormal(vec3 p, float matId) {
+      if (matId < 0.5) return sampleTerrainN(p.xz);
+      if (matId < 1.5) return vec3(0.0, 1.0, 0.0);
+      float e = 0.14;
+      return normalize(vec3(
+        mapSceneSDF(p + vec3(e, 0.0, 0.0)).x - mapSceneSDF(p - vec3(e, 0.0, 0.0)).x,
+        mapSceneSDF(p + vec3(0.0, e, 0.0)).x - mapSceneSDF(p - vec3(0.0, e, 0.0)).x,
+        mapSceneSDF(p + vec3(0.0, 0.0, e)).x - mapSceneSDF(p - vec3(0.0, 0.0, e)).x
+      ));
+    }
+
     float ign(vec2 p) {
       return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
     }
 
-    // Trace heightfield + water plane for primary or bounce ray
-    float marchTerrain(vec3 ro, vec3 rd, float maxT) {
-      float t = 0.8;
-      for (int i = 0; i < 12; i++) {
+    // March Primary / Reflection Ray against Terrain + Water + 6 SDF Proxies
+    vec2 traceScene(vec3 ro, vec3 rd, float maxT) {
+      float t = 0.7;
+      for (int i = 0; i < 18; i++) {
         vec3 p = ro + rd * t;
-        float gy = max(sampleH(p.xz), 0.0);
-        float dh = p.y - gy;
-        if (dh < 0.08) {
-          return t;
-        }
-        t += clamp(dh * 0.65, 0.6, 11.0);
+        vec2 res = mapSceneSDF(p);
+        if (res.x < 0.08) return vec2(t, res.y);
+        t += clamp(res.x * 0.78, 0.28, 7.5);
         if (t > maxT) break;
       }
-      return -1.0;
+      return vec2(-1.0, -1.0);
     }
 
-    // Soft sky visibility & 1-bounce sunlit ground indirect radiance
-    vec3 evalBounceGI(vec3 pos, vec3 N, float seed) {
-      vec3 gi = vec3(0.0);
-      vec3 L = normalize(uLightDir);
-
-      // Build tangent basis around surface normal
-      vec3 up = abs(N.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
-      vec3 T = normalize(cross(up, N));
-      vec3 B = cross(N, T);
-
-      for (int i = 0; i < 4; i++) {
-        float fi = float(i);
-        float r1 = fract(seed + fi * 0.6180339 + 0.13);
-        float r2 = fract(seed * 1.6180339 + fi * 0.3819660 + 0.27);
-        float phi = r1 * 6.2831853;
-        float cosT = sqrt(clamp(r2, 0.0, 1.0));
-        float sinT = sqrt(max(0.0, 1.0 - r2));
-        vec3 dir = normalize(T * (cos(phi) * sinT) + B * (sin(phi) * sinT) + N * cosT);
-
-        // Short bounce ray check against terrain slopes & water
-        vec3 bp = pos + dir * 4.5;
-        float bH = max(sampleH(bp.xz), 0.0);
-        if (bp.y < bH + 0.25) {
-          // Hit nearby terrain slope -> indirect ground color bounce!
-          float sunLit = clamp(dot(sampleN(bp.xz), L), 0.0, 1.0);
-          vec3 albedo = bH < 0.3 ? vec3(0.28, 0.56, 0.68) : (bH > 5.5 ? vec3(0.62, 0.56, 0.48) : vec3(0.26, 0.58, 0.28));
-          gi += albedo * uSunCol * (0.28 + 0.95 * sunLit) * 0.38;
-        } else {
-          // Escaped to open sky hemisphere!
-          float skyT = clamp(dir.y * 0.8 + 0.2, 0.0, 1.0);
-          gi += mix(uSkyHorizon, uSkyZenith, skyT) * 0.30;
-        }
+    // Soft Penumbra Shadow Ray toward jittered sun
+    float traceSoftShadow(vec3 ro, vec3 rd) {
+      float res = 1.0;
+      float t = 0.35;
+      for (int i = 0; i < 8; i++) {
+        float d = mapSceneSDF(ro + rd * t).x;
+        if (d < 0.02) return 0.12;
+        res = min(res, 4.5 * d / t);
+        t += clamp(d * 0.85, 0.45, 5.5);
       }
-
-      // Direct spell/boss emissive sphere multi-bounce radiance!
-      for (int s = 0; s < 4; s++) {
-        float sr = uSpellSpheres[s].w;
-        if (sr > 0.05) {
-          vec3 toL = uSpellSpheres[s].xyz - pos;
-          float d2 = dot(toL, toL) + 1.4;
-          float d = sqrt(d2);
-          float ndl = max(dot(N, toL / d), 0.0);
-          float att = clamp((sr * sr * 2.4) / d2, 0.0, 2.2);
-          gi += uSpellCols[s] * att * (0.35 + 0.65 * ndl) * 0.42;
-        }
-      }
-      return gi * 0.25;
+      return clamp(res, 0.14, 1.0);
     }
 
     void main() {
@@ -18824,38 +19155,111 @@ const AW_RADIANCE = (() => {
         + uCamUp * (ndc.y * uTanHalfFov)
       );
 
-      float hitT = marchTerrain(uCamPos, rd, 92.0);
-      vec3 ptCol = vec3(0.0);
-      float ptWeight = 0.0;
+      vec2 hit = traceScene(uCamPos, rd, 96.0);
+      vec3 giCol = vec3(0.0);
+      float skyAO = 1.0;
+      vec2 prevUV = vUV;
+      bool validReproj = false;
 
-      if (hitT > 0.0) {
-        vec3 hitP = uCamPos + rd * hitT;
-        vec3 N = (hitP.y < 0.06) ? vec3(0.0, 1.0, 0.0) : sampleN(hitP.xz);
+      if (hit.x > 0.0) {
+        vec3 hitP = uCamPos + rd * hit.x;
+        vec3 N = calcNormal(hitP, hit.y);
+        vec3 orig = hitP + N * 0.22;
         float seed = fract(ign(gl_FragCoord.xy) + uFrameSeed);
-        vec3 gi = evalBounceGI(hitP + N * 0.25, N, seed);
 
-        // Specular Fresnel sky/spell reflection on wet stone & water!
-        float fres = pow(max(1.0 - max(dot(N, -rd), 0.0), 0.0), 3.6);
-        vec3 reflDir = reflect(rd, N);
-        float rSkyT = clamp(reflDir.y * 0.9 + 0.1, 0.0, 1.0);
-        vec3 reflCol = mix(uSkyHorizon, uSkyZenith, rSkyT);
+        // World-space temporal reprojection via uPrevVP (zero smear during camera rotation!)
+        vec4 prevClip = uPrevVP * vec4(hitP, 1.0);
+        if (prevClip.w > 0.1 && uForceReset < 0.5) {
+          prevUV = (prevClip.xy / prevClip.w) * 0.5 + 0.5;
+          validReproj = (prevUV.x > 0.006 && prevUV.x < 0.994 && prevUV.y > 0.006 && prevUV.y < 0.994);
+        }
+
+        // Jittered Soft Sun Penumbra Shadow Ray
+        vec3 L = normalize(uLightDir);
+        vec3 jitterSun = normalize(L + vec3(cos(seed * 6.28), sin(seed * 6.28), cos(seed * 12.5)) * 0.06);
+        float sunVis = traceSoftShadow(orig, jitterSun);
+
+        // 4 Cosine-Weighted Hemisphere Indirect Bounce + AO Rays!
+        vec3 up = abs(N.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+        vec3 T = normalize(cross(up, N));
+        vec3 B = cross(N, T);
+        float occSum = 0.0;
+        vec3 bounceSum = vec3(0.0);
+
+        for (int i = 0; i < 4; i++) {
+          float fi = float(i);
+          float r1 = fract(seed + fi * 0.6180339 + 0.17);
+          float r2 = fract(seed * 1.6180339 + fi * 0.3819660 + 0.31);
+          float phi = r1 * 6.2831853;
+          float cosT = sqrt(clamp(r2, 0.05, 1.0));
+          float sinT = sqrt(max(0.0, 1.0 - r2));
+          vec3 bDir = normalize(T * (cos(phi) * sinT) + B * (sin(phi) * sinT) + N * cosT);
+
+          // Sample 3.6m & 7.2m away against full SDF + Terrain!
+          vec2 sNear = mapSceneSDF(orig + bDir * 3.2);
+          vec2 sFar  = mapSceneSDF(orig + bDir * 7.0);
+          bool blocked = (sNear.x < 0.35 || sFar.x < 0.45);
+          if (blocked) {
+            float mId = (sNear.x < sFar.x) ? sNear.y : sFar.y;
+            vec3 bAlb = mId < 0.5 ? vec3(0.26, 0.72, 0.30) : (mId < 1.5 ? vec3(0.25, 0.64, 0.78) : vec3(0.68, 0.64, 0.56));
+            if (mId >= 6.5) bAlb = uSceneCols[5] * 1.45;
+            else if (mId >= 5.5) bAlb = mix(bAlb, uSceneCols[4], 0.65);
+            else if (mId >= 1.5) bAlb = mix(bAlb, uSceneCols[0], 0.45);
+            bounceSum += bAlb * uSunCol * 0.42;
+            occSum += 0.68;
+          } else {
+            occSum += 1.0;
+            float skyT = clamp(bDir.y * 0.8 + 0.2, 0.0, 1.0);
+            bounceSum += mix(uSkyHorizon, uSkyZenith, skyT) * 0.28;
+          }
+        }
+        skyAO = clamp((occSum * 0.25) * (0.55 + 0.45 * sunVis), 0.34, 1.0);
+        giCol = bounceSum * 0.25;
+
+        // Multi-Bounce Dynamic Spell / Campfire Sphere Radiance!
         for (int s = 0; s < 4; s++) {
           float sr = uSpellSpheres[s].w;
           if (sr > 0.05) {
-            vec3 toS = normalize(uSpellSpheres[s].xyz - hitP);
-            float spec = pow(max(dot(reflDir, toS), 0.0), 16.0);
-            reflCol += uSpellCols[s] * spec * clamp(sr * 0.45, 0.0, 1.5);
+            vec3 toL = uSpellSpheres[s].xyz - hitP;
+            float d2 = dot(toL, toL) + 1.1;
+            float d = sqrt(d2);
+            float ndl = max(dot(N, toL / d), 0.0);
+            float att = clamp((sr * sr * 3.8) / d2, 0.0, 2.6);
+            giCol += uSpellCols[s] * att * (0.28 + 0.72 * ndl) * 0.52;
           }
         }
-        float isWater = step(hitP.y, 0.12);
-        float sheen = clamp((isWater * 0.65 + uWetness * 0.24) * fres, 0.0, 0.68);
-        ptCol = gi + reflCol * sheen * 0.52;
-        ptWeight = clamp(1.0 - hitT / 92.0, 0.0, 1.0);
+
+        // Real Ray-Marched Wet/Water Mirror Reflection Trace!
+        float fres = pow(max(1.0 - max(dot(N, -rd), 0.0), 0.0), 3.0);
+        float isWater = (hit.y > 0.5 && hit.y < 1.5) ? 1.0 : 0.0;
+        float reflectAmt = clamp((isWater * 0.82 + uWetness * 0.28) * fres, 0.0, 0.78);
+        if (reflectAmt > 0.04) {
+          vec3 reflDir = reflect(rd, N);
+          vec2 rHit = traceScene(orig, reflDir, 68.0);
+          vec3 rCol;
+          if (rHit.x > 0.0) {
+            vec3 rp = orig + reflDir * rHit.x;
+            float lit = 0.45 + 0.55 * clamp(dot(calcNormal(rp, rHit.y), L), 0.0, 1.0);
+            rCol = (rHit.y < 0.5 ? vec3(0.28, 0.62, 0.34) : vec3(0.65, 0.62, 0.58)) * lit * uSunCol;
+          } else {
+            rCol = mix(uSkyHorizon, uSkyZenith, clamp(reflDir.y * 0.85 + 0.15, 0.0, 1.0));
+          }
+          for (int s = 0; s < 4; s++) {
+            float sr = uSpellSpheres[s].w;
+            if (sr > 0.05) {
+              vec3 toS = normalize(uSpellSpheres[s].xyz - hitP);
+              rCol += uSpellCols[s] * pow(max(dot(reflDir, toS), 0.0), 14.0) * clamp(sr * 0.55, 0.0, 1.8);
+            }
+          }
+          giCol += rCol * reflectAmt * 0.72;
+        }
       }
 
-      vec4 prev = texture2D(uPrevPT, vUV);
-      vec3 accum = mix(prev.rgb, ptCol, clamp(uBlend, 0.12, 1.0));
-      gl_FragColor = vec4(accum, ptWeight);
+      vec4 prev = validReproj ? texture2D(uPrevPT, prevUV) : vec4(giCol, skyAO);
+      float blend = validReproj ? 0.24 : 1.0;
+      vec3 accumCol = mix(prev.rgb, giCol, blend);
+      float accumAO = mix(prev.a, skyAO, blend);
+      gl_FragColor = vec4(accumCol, accumAO);
     }
   `;
 
@@ -18870,6 +19274,9 @@ const AW_RADIANCE = (() => {
   const camRight = new Float32Array(3);
   const camUp = new Float32Array(3);
   const camFwd = new Float32Array(3);
+  const prevVPMat = m4.create();
+  const sceneSDF = new Float32Array(24);
+  const sceneCols = new Float32Array(18);
   const spellSpheres = new Float32Array(16);
   const spellCols = new Float32Array(12);
 
@@ -18941,11 +19348,27 @@ const AW_RADIANCE = (() => {
     camUp[0]    = viewMat[1]; camUp[1]    = viewMat[5]; camUp[2]    = viewMat[9];
     camFwd[0]   = -viewMat[2]; camFwd[1]  = -viewMat[6]; camFwd[2]  = -viewMat[10];
 
-    // Adaptive temporal blend: converge sharply when camera moves, silky smooth when still!
-    const camMoved = Math.abs(cam.yaw - lastCamYaw) + Math.abs(cam.pitch - lastCamPitch)
-                   + Math.hypot(cam.x - lastCamX, cam.z - lastCamZ) * 0.08;
-    const blend = camMoved > 0.025 ? 0.58 : 0.16;
-    lastCamYaw = cam.yaw; lastCamPitch = cam.pitch; lastCamX = cam.x; lastCamZ = cam.z;
+    // Pack 6 Scene SDF Proxy Primitives (Altar, Arches, Watchtower/Boss, Hero, Fires)
+    sceneSDF.fill(0);
+    sceneCols.fill(0);
+    const setSDF = (idx, x, y, z, r, cr, cg, cb) => {
+      const o = idx * 4, c = idx * 3;
+      sceneSDF[o] = x; sceneSDF[o + 1] = y; sceneSDF[o + 2] = z; sceneSDF[o + 3] = r;
+      sceneCols[c] = cr; sceneCols[c + 1] = cg; sceneCols[c + 2] = cb;
+    };
+    const g0 = getTerrainHeight(0, 0);
+    setSDF(0, 0, g0 + 0.8, 0, 3.2, 0.74, 0.70, 0.62); // Central Sanctuary Dais
+    setSDF(1, -6.8, getTerrainHeight(-6.8, -4.5) + 2.2, -4.5, 2.0, 0.72, 0.74, 0.78);
+    setSDF(2, 6.8, getTerrainHeight(6.8, -4.5) + 2.2, -4.5, 2.0, 0.72, 0.74, 0.78);
+    setSDF(3, player.x, player.y + 1.1, player.z, 1.05, 0.34, 0.56, 0.88);
+    const bList = (typeof AW_ULTRA !== 'undefined' && AW_ULTRA.getBosses) ? AW_ULTRA.getBosses() : [];
+    if (bList.length > 0 && !bList[0].dead) {
+      const b0 = bList[0];
+      setSDF(4, b0.x, b0.y + 2.6, b0.z, 3.2, b0.def.coreCol[0], b0.def.coreCol[1], b0.def.coreCol[2]);
+    } else {
+      setSDF(4, 24, getTerrainHeight(24, -18) + 3.2, -18, 3.4, 0.68, 0.62, 0.52);
+    }
+    setSDF(5, -6.2, getTerrainHeight(-6.2, 8.8) + 0.8, 8.8, 1.1, 1.0, 0.52, 0.14); // Meadow Campfire
 
     // Pack up to 4 bright spell/player/active emissive spheres for real-time indirect bounce!
     spellSpheres.fill(0);
@@ -19029,15 +19452,19 @@ const AW_RADIANCE = (() => {
     gl.uniform3fv(u.uSunCol, tm.sun);
     gl.uniform3fv(u.uSkyZenith, tm.zenith);
     gl.uniform3fv(u.uSkyHorizon, tm.horizon);
-    ptFrame = (ptFrame + 1) % 64;
+    if (u.uPrevVP) gl.uniformMatrix4fv(u.uPrevVP, false, prevVPMat);
+    if (u['uSceneSDF[0]'] || u.uSceneSDF) gl.uniform4fv(u['uSceneSDF[0]'] || u.uSceneSDF, sceneSDF);
+    if (u['uSceneCols[0]'] || u.uSceneCols) gl.uniform3fv(u['uSceneCols[0]'] || u.uSceneCols, sceneCols);
+    gl.uniform1f(u.uForceReset, ptFrame === 0 ? 1.0 : 0.0);
+    ptFrame = (ptFrame % 64) + 1;
     gl.uniform1f(u.uFrameSeed, ptFrame * 0.6180339);
-    gl.uniform1f(u.uBlend, blend);
     const wId = (typeof AW_ULTRA !== 'undefined' && AW_ULTRA.getDebugStats) ? AW_ULTRA.getDebugStats().weatherId : 'monsoon';
     gl.uniform1f(u.uWetness, (wId === 'monsoon' || wId === 'thunder' || (tm.monsoon || 0) > 0.4) ? 1.0 : 0.25);
     gl.uniform4fv(u['uSpellSpheres[0]'] || u.uSpellSpheres, spellSpheres);
     gl.uniform3fv(u['uSpellCols[0]'] || u.uSpellCols, spellCols);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+    prevVPMat.set(vpMat);
     ptReadIdx = writeIdx;
     return ptFBOs[ptReadIdx].tex;
   }
@@ -19261,10 +19688,789 @@ const AW_RADIANCE = (() => {
   };
 })();
 
+// ============================================================
+// 17. AETHERWEAVE MASTERY ENGINE
+//     - Combat Styles (Vanguard / Spellblade / Archon)
+//     - Dodge Styles (Shadow Roll / Phase Blink / Thunder Step)
+//     - Perfect Dodge "Aether Time" + Counter Strike
+//     - 3-Stage Combo Pose Animation & Curved Slash Arcs
+//     - Boss Arena Rush + Stagger/Break Bar
+//     - Fractal Branching Thunder Bolts + Realistic Audio SFX
+// ============================================================
+const AW_MASTERY = (() => {
+  'use strict';
+
+  const COMBAT_STYLES = [
+    {
+      id: 'vanguard',
+      icon: '🔥',
+      name: 'Vanguard',
+      fullName: 'Blaze Vanguard',
+      dmgMul: 1.18,
+      cdMul: 1.00,
+      radMul: 1.18,
+      spdMul: 1.00,
+      col: [1.0, 0.42, 0.08],
+      col2: [1.0, 0.88, 0.36],
+      desc: '+18% Damage & Radius · Step 3 erupts Ground Inferno',
+    },
+    {
+      id: 'spellblade',
+      icon: '⚡',
+      name: 'Spellblade',
+      fullName: 'Tempest Spellblade',
+      dmgMul: 1.05,
+      cdMul: 0.72,
+      radMul: 1.06,
+      spdMul: 1.18,
+      col: [0.36, 0.94, 1.0],
+      col2: [0.94, 0.99, 1.0],
+      desc: '+28% Faster Casting · Step 3 calls Forked Sky-Lightning',
+    },
+    {
+      id: 'archon',
+      icon: '✦',
+      name: 'Archon',
+      fullName: 'Astral Archon',
+      dmgMul: 1.14,
+      cdMul: 0.88,
+      radMul: 1.24,
+      spdMul: 1.08,
+      col: [1.0, 0.86, 0.34],
+      col2: [0.58, 0.90, 1.0],
+      desc: '+24% Nova Radius · Step 3 unleashes Astral Starburst',
+    },
+  ];
+
+  const DODGE_STYLES = [
+    {
+      id: 'roll',
+      icon: '🌀',
+      name: 'Shadow Roll',
+      dur: 0.34,
+      spd: 24,
+      cd: 0.78,
+      iframeDur: 0.38,
+      col: [0.76, 0.88, 1.0],
+      desc: '360° Acrobatic Somersault with extended invulnerability',
+    },
+    {
+      id: 'blink',
+      icon: '💎',
+      name: 'Phase Blink',
+      dur: 0.14,
+      spd: 34,
+      cd: 0.92,
+      iframeDur: 0.34,
+      col: [0.68, 0.44, 1.0],
+      desc: 'Instant 5.5m Dimensional Warp through obstacles & attacks',
+    },
+    {
+      id: 'thunder',
+      icon: '⚡',
+      name: 'Thunder Step',
+      dur: 0.22,
+      spd: 31,
+      cd: 0.88,
+      iframeDur: 0.32,
+      col: [0.42, 0.96, 1.0],
+      desc: 'High-voltage Dash leaving a Plasma Lightning Bolt along path',
+    },
+  ];
+
+  const ARENA_ROSTER = ['cinder_titan', 'frost_colossus', 'storm_archon', 'umbra_sovereign'];
+
+  const state = {
+    styleIdx: 0,
+    dodgeIdx: 0,
+    comboStep: 0,
+    comboWindow: 0,
+    dodgeTimer: 0,
+    dodgeDur: 0.34,
+    dodgeKind: 'roll',
+    iframeTimer: 0,
+    perfectTimer: 0,
+    witchTimeTimer: 0,
+    counterReady: false,
+    ultCharge: 35,
+    arenaActive: false,
+    arenaWave: 0,
+    arenaCleared: 0,
+  };
+
+  function getStyle() { return COMBAT_STYLES[state.styleIdx]; }
+  function getDodge() { return DODGE_STYLES[state.dodgeIdx]; }
+
+  // --- 17A. PROCEDURAL REALISTIC WEB AUDIO: THUNDER, FIRE ROAR, DODGE & BREAK ---
+  function playRealThunder(x = player.x, y = player.y, z = player.z, power = 1.0) {
+    if (!audio || audio.muted || !audio.ctx || audio.ctx.state !== 'running') return;
+    try {
+      const ctx = audio.ctx;
+      const now = ctx.currentTime;
+      const p = clamp(power, 0.5, 1.6);
+
+      // Layer 1: Supersonic electrostatic snap & crack (0-90ms)
+      audio._noiseBurst(audio.noiseBuf, now, 0.085, 'highpass', 2400, 6200, 1.1, 0.26 * p, x, y, z, 0.25);
+      audio._noiseBurst(audio.noiseBuf, now + 0.025, 0.14, 'bandpass', 3200, 950, 1.8, 0.22 * p, x, y, z, 0.34);
+
+      // Layer 2: Concussive return-stroke sub-bass punch (36Hz)
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(112, now);
+      osc.frequency.exponentialRampToValueAtTime(28, now + 0.55);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.001, now);
+      og.gain.linearRampToValueAtTime(0.30 * p, now + 0.012);
+      og.gain.exponentialRampToValueAtTime(0.0001, now + 0.62);
+      osc.connect(og);
+      audio.spatialConnect(og, x, y, z, 1.0, 0.45);
+      osc.start(now);
+      osc.stop(now + 0.65);
+
+      // Layer 3: Multi-tap rolling atmospheric thunder tail (scattered echoes!)
+      const taps = [0.06, 0.24, 0.52, 0.88];
+      for (let i = 0; i < taps.length; i++) {
+        const dt = taps[i] + Math.random() * 0.08;
+        const fHi = Math.max(180, 920 - i * 190);
+        const dur = 0.55 + i * 0.26;
+        audio._noiseBurst(audio.pinkBuf || audio.noiseBuf, now + dt, dur, 'lowpass', fHi, 58, 0.85, (0.24 - i * 0.04) * p, x, y, z, 0.55);
+      }
+    } catch (_) {}
+  }
+
+  function playFireRoar(x = player.x, y = player.y, z = player.z, power = 1.0) {
+    if (!audio || audio.muted || !audio.ctx || audio.ctx.state !== 'running') return;
+    try {
+      const ctx = audio.ctx;
+      const now = ctx.currentTime;
+      const p = clamp(power, 0.4, 1.5);
+      // Swirling turbulent combustion whoosh
+      audio._noiseBurst(audio.pinkBuf || audio.noiseBuf, now, 0.58, 'bandpass', 240, 1450, 0.95, 0.22 * p, x, y, z, 0.36);
+      audio._tone('triangle', now, 0.28, 120, 48, 0.12 * p, x, y, z, 0.24, 0.01);
+      // High-frequency randomized ember & wood crackle pops
+      for (let i = 0; i < 4; i++) {
+        const ct = now + 0.03 + Math.random() * 0.38;
+        audio._noiseBurst(audio.noiseBuf, ct, 0.04, 'highpass', 3200 + Math.random() * 2400, 5200, 2.6, 0.09 * p, x, y, z, 0.22);
+      }
+    } catch (_) {}
+  }
+
+  function playPerfectDodge() {
+    if (!audio || audio.muted || !audio.ctx || audio.ctx.state !== 'running') return;
+    try {
+      const ctx = audio.ctx;
+      const now = ctx.currentTime;
+      // Time-dilation sub-bass drop
+      audio._tone('sine', now, 0.48, 195, 36, 0.24, player.x, player.y, player.z, 0.36, 0.008);
+      audio._noiseBurst(audio.pinkBuf || audio.noiseBuf, now, 0.35, 'bandpass', 1800, 240, 2.4, 0.14, player.x, player.y, player.z, 0.42);
+      // Shimmering crystalline Aether Time harmonic chord
+      if (audio.playChime) audio.playChime([659, 988, 1318]);
+    } catch (_) {}
+  }
+
+  function playStaggerBreak(x = player.x, y = player.y, z = player.z) {
+    if (!audio || audio.muted || !audio.ctx || audio.ctx.state !== 'running') return;
+    try {
+      const now = audio.ctx.currentTime;
+      audio._tone('triangle', now, 0.55, 220, 44, 0.28, x, y, z, 0.45, 0.005);
+      audio._noiseBurst(audio.noiseBuf, now, 0.24, 'bandpass', 2600, 820, 2.0, 0.22, x, y, z, 0.38);
+      if (audio.playChime) audio.playChime([440, 659, 880, 1175]);
+    } catch (_) {}
+  }
+
+  function playUltimateBoom(x = player.x, y = player.y, z = player.z) {
+    playRealThunder(x, y, z, 1.35);
+    playFireRoar(x, y, z, 1.25);
+    if (audio && audio.playChime) audio.playChime([523, 659, 784, 1046, 1568]);
+  }
+
+  // --- 17B. FRACTAL BRANCHING LIGHTNING BUILDER ---
+  function generateFractalBranches(pts, rgb, life) {
+    const branches = [];
+    const n = pts.length;
+    if (n < 3) return branches;
+    const dxTot = pts[n - 1].x - pts[0].x;
+    const dyTot = pts[n - 1].y - pts[0].y;
+    const dzTot = pts[n - 1].z - pts[0].z;
+    const lenTot = Math.hypot(dxTot, dyTot, dzTot) || 1;
+    const branchCount = Math.min(5, Math.max(2, Math.round(lenTot / 5.5)));
+
+    for (let b = 0; b < branchCount; b++) {
+      const anchorIdx = 1 + Math.floor(((b + 0.5) / branchCount) * (n - 2));
+      const root = pts[Math.min(n - 2, anchorIdx)];
+      const segs = 4;
+      const bLen = lenTot * (0.24 + Math.random() * 0.28);
+      const ang = Math.random() * Math.PI * 2;
+      const spreadR = bLen * (0.45 + Math.random() * 0.35);
+      const ex = root.x + Math.cos(ang) * spreadR + dxTot * 0.16;
+      const ey = root.y - Math.abs(dyTot) * 0.26 - Math.random() * (bLen * 0.35);
+      const ez = root.z + Math.sin(ang) * spreadR + dzTot * 0.16;
+
+      const subPts = [{ x: root.x, y: root.y, z: root.z }];
+      for (let s = 1; s < segs; s++) {
+        const u = s / segs;
+        const jit = bLen * 0.14 * Math.sin(u * Math.PI);
+        subPts.push({
+          x: root.x + (ex - root.x) * u + (Math.random() - 0.5) * jit * 2,
+          y: root.y + (ey - root.y) * u + (Math.random() - 0.5) * jit * 1.4,
+          z: root.z + (ez - root.z) * u + (Math.random() - 0.5) * jit * 2,
+        });
+      }
+      subPts.push({ x: ex, y: ey, z: ez });
+      branches.push(subPts);
+
+      // Tiny tertiary hairline fork on first 2 primary branches!
+      if (b < 2 && subPts.length >= 3) {
+        const tRoot = subPts[2];
+        const tAng = ang + (Math.random() > 0.5 ? 0.9 : -0.9);
+        const tLen = bLen * 0.34;
+        branches.push([
+          { x: tRoot.x, y: tRoot.y, z: tRoot.z },
+          { x: tRoot.x + Math.cos(tAng) * tLen * 0.5, y: tRoot.y - tLen * 0.32, z: tRoot.z + Math.sin(tAng) * tLen * 0.5 },
+          { x: tRoot.x + Math.cos(tAng) * tLen, y: tRoot.y - tLen * 0.65, z: tRoot.z + Math.sin(tAng) * tLen },
+        ]);
+      }
+    }
+    return branches;
+  }
+
+  function strikeRealLightning(x1, y1, z1, x2, y2, z2, col = [0.48, 0.95, 1.0], doSound = true) {
+    if (typeof spawnLightning === 'function') {
+      spawnLightning(x1, y1, z1, x2, y2, z2, col, 0.34, Math.min(2.6, Math.hypot(x2 - x1, y2 - y1, z2 - z1) * 0.12));
+    }
+    if (typeof AW_ULTRA !== 'undefined') {
+      AW_ULTRA.emitLightningBurst(x2, y2 + 0.25, z2, 0.92, col, [0.96, 0.99, 1.0]);
+      AW_ULTRA.spawnTerrainRing(x2, z2, 5.2, col, 0.48, 0, 1.0);
+    }
+    if (typeof deformGroundCrater === 'function') {
+      deformGroundCrater(x2, z2, 1.6, 0.10, 'tempest', col);
+    }
+    if (doSound) playRealThunder(x2, y2, z2, 1.0);
+    screenShake = Math.max(screenShake, 0.16);
+  }
+
+  // --- 17C. DODGE EXECUTION & PERFECT DODGE ("AETHER TIME") ---
+  function checkPerfectDodgeWindow(tx, tz) {
+    // Check live Boss AoE danger telegraphs!
+    if (typeof AW_ULTRA !== 'undefined' && AW_ULTRA.getBossHazards) {
+      const hzList = AW_ULTRA.getBossHazards();
+      for (let i = 0; i < hzList.length; i++) {
+        const hz = hzList[i];
+        const d = Math.hypot(player.x - hz.x, player.z - hz.z);
+        if (d <= hz.radius + 1.8 && hz.delay <= 0.85) return true;
+      }
+    }
+    if (typeof AW_ULTRA !== 'undefined' && AW_ULTRA.getBossProjectiles) {
+      const bpList = AW_ULTRA.getBossProjectiles();
+      for (let i = 0; i < bpList.length; i++) {
+        const bp = bpList[i];
+        if (Math.hypot(player.x - bp.x, player.y + 1.0 - bp.y, player.z - bp.z) < 4.6) return true;
+      }
+    }
+    // Check melee / ranged enemies mid-attack telegraph or projectiles close to hero!
+    if (typeof enemies !== 'undefined') {
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (e.dead) continue;
+        const d = Math.hypot(e.x - player.x, e.z - player.z);
+        if (e.atkTelegraph > 0.2 && d < 5.6 * (e.scale || 1)) return true;
+      }
+    }
+    if (typeof enemyProjectiles !== 'undefined') {
+      for (let i = 0; i < enemyProjectiles.length; i++) {
+        const ep = enemyProjectiles[i];
+        if (Math.hypot(ep.x - player.x, ep.y - (player.y + 1.0), ep.z - player.z) < 4.2) return true;
+      }
+    }
+    return false;
+  }
+
+  function triggerPerfectDodge() {
+    state.perfectTimer = 1.65;
+    state.witchTimeTimer = 1.05;
+    state.counterReady = true;
+    addUltCharge(22);
+    player.mp = Math.min(player.maxMp, player.mp + 24);
+    chromaPulse = Math.max(chromaPulse, 0.42);
+    screenShake = Math.max(screenShake, 0.14);
+    if (typeof triggerHitStop === 'function') triggerHitStop(0.045, 0.35, 0.45, 0, 0);
+    if (typeof AW_ULTRA !== 'undefined') {
+      AW_ULTRA.registerComboAction('showcase', 2);
+      AW_ULTRA.spawnTerrainRing(player.x, player.z, 7.2, [0.22, 0.88, 1.0], 0.62, 0, 1.0);
+      AW_ULTRA.emitSwarmBurst({
+        x: player.x, y: player.y + 1.0, z: player.z,
+        count: 42, spread: 1.4, speedMin: 6, speedMax: 16,
+        upBias: 1.8, lifeMin: 0.35, lifeMax: 0.85, sizeMin: 8, sizeMax: 16,
+        grav: 0.5, drag: 1.6, turb: 2.2,
+        c1: [0.24, 0.88, 1.0], c2: [0.46, 0.62, 1.0], shapes: [8, 4], ring: true, swirl: 1.1,
+      });
+    }
+    playPerfectDodge();
+    const banner = document.getElementById('aw-dodge-banner');
+    const vig = document.getElementById('aw-witch-vignette');
+    if (banner) banner.classList.add('active');
+    if (vig) vig.classList.add('active');
+    if (typeof showToast === 'function') showToast('⚡ PERFECT DODGE! +24 MP & Counter Ready!');
+    updateDockUI();
+  }
+
+  function performStyledDash() {
+    const dg = getDodge();
+    const zb = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getBonuses() : null;
+    const mv = getMoveVector();
+    const dx = mv.len > 0.05 ? mv.wx : Math.sin(player.yaw);
+    const dz = mv.len > 0.05 ? mv.wz : Math.cos(player.yaw);
+    const startX = player.x, startY = player.y + 1.0, startZ = player.z;
+
+    player.yaw = Math.atan2(dx, dz);
+    player.dashDirX = dx;
+    player.dashDirZ = dz;
+    player.dashCd = dg.cd * (zb ? zb.dashCdMul : 1.0);
+    state.dodgeKind = dg.id;
+    state.dodgeDur = dg.dur;
+    state.dodgeTimer = dg.dur;
+    state.iframeTimer = dg.iframeDur;
+
+    const isPerfect = checkPerfectDodgeWindow(startX, startZ);
+
+    if (dg.id === 'blink') {
+      // Phase Blink: Instant 5.5m Dimensional Warp!
+      player.dashTimer = 0.06;
+      const dist = 5.5;
+      const nx = clamp(player.x + dx * dist, -98, 98);
+      const nz = clamp(player.z + dz * dist, -98, 98);
+      const ny = Math.max(getTerrainHeight(nx, nz), WATER_LEVEL - 0.5);
+      if (typeof AW_ULTRA !== 'undefined') {
+        AW_ULTRA.emitSwarmBurst({
+          x: startX, y: startY, z: startZ, count: 68, spread: 0.65, speedMin: 3, speedMax: 11,
+          upBias: 1.5, lifeMin: 0.3, lifeMax: 0.8, sizeMin: 12, sizeMax: 24,
+          grav: 0, drag: 1.6, turb: 2.2, c1: dg.col, c2: [0.95, 0.90, 1.0], shapes: [4, 8],
+        });
+        AW_ULTRA.spawnRibbonTrail({
+          pts: [{ x: startX, y: startY, z: startZ }, { x: (startX + nx) * 0.5, y: (startY + ny + 1) * 0.5, z: (startZ + nz) * 0.5 }, { x: nx, y: ny + 1.0, z: nz }],
+          col: dg.col, width: 0.68, life: 0.45, ref: null,
+        });
+      }
+      player.x = nx; player.y = ny; player.z = nz;
+      if (typeof AW_ULTRA !== 'undefined') {
+        AW_ULTRA.spawnTerrainRing(nx, nz, 4.2, dg.col, 0.44, 0, 1.0);
+        AW_ULTRA.emitSwarmBurst({
+          x: nx, y: ny + 1.0, z: nz, count: 55, spread: 0.6, speedMin: 2, speedMax: 9,
+          upBias: 1.8, lifeMin: 0.3, lifeMax: 0.75, sizeMin: 12, sizeMax: 22,
+          grav: 0, drag: 1.6, turb: 1.8, c1: [0.95, 0.94, 1.0], c2: dg.col, shapes: [8, 4],
+        });
+      }
+      if (audio && audio.playDash) audio.playDash();
+    } else if (dg.id === 'thunder') {
+      // Thunder Step: Electrified high-speed dash leaving crackling lightning arc + hitting foes!
+      player.dashTimer = dg.dur;
+      const endX = clamp(startX + dx * 6.0, -98, 98);
+      const endZ = clamp(startZ + dz * 6.0, -98, 98);
+      const endY = Math.max(getTerrainHeight(endX, endZ), WATER_LEVEL) + 0.8;
+      strikeRealLightning(startX, startY + 0.3, startZ, endX, endY, endZ, dg.col, true);
+      if (typeof applyRadialImpulse === 'function') {
+        applyRadialImpulse((startX + endX) * 0.5, (startY + endY) * 0.5, (startZ + endZ) * 0.5, 4.6, 14, 24, 'tempest', 4);
+      }
+    } else {
+      // Shadow Roll: 360° Somersault Roll + dust trail!
+      player.dashTimer = dg.dur * 0.72;
+      if (typeof AW_ULTRA !== 'undefined') {
+        if (AW_ULTRA.emitStoneCollapseDust) AW_ULTRA.emitStoneCollapseDust(startX, player.y + 0.15, startZ, 0.45);
+        else AW_ULTRA.emitByElement('earth', startX, player.y + 0.15, startZ, 0.45);
+      }
+      if (audio && audio.playDash) audio.playDash();
+    }
+
+    if (zb && zb.dashShockwave > 0 && typeof AW_ULTRA !== 'undefined') {
+      AW_ULTRA.spawnTerrainRing(player.x, player.z, 5.4, dg.col, 0.48, 0, 1.0);
+    }
+    if (isPerfect) triggerPerfectDodge();
+  }
+
+  function getDodgePose() {
+    if (state.dodgeTimer <= 0) return null;
+    const u = clamp(1.0 - state.dodgeTimer / Math.max(0.05, state.dodgeDur), 0, 1);
+    if (state.dodgeKind === 'roll') {
+      // Full smooth 360° athletic forward tuck somersault!
+      const tuck = Math.sin(u * Math.PI);
+      return {
+        kind: 'roll',
+        rollPitch: u * Math.PI * 2,
+        dropY: -0.34 * tuck,
+        scaleX: 1.0 + tuck * 0.12,
+        scaleY: 1.0 - tuck * 0.24,
+        scaleZ: 1.0 + tuck * 0.12,
+        legTuck: tuck,
+      };
+    } else if (state.dodgeKind === 'blink') {
+      const p = 1.0 - u;
+      return {
+        kind: 'blink',
+        rollPitch: 0.25 * p,
+        dropY: 0.12 * p,
+        scaleX: 1.0 - 0.32 * p,
+        scaleY: 1.0 + 0.38 * p,
+        scaleZ: 1.0 - 0.32 * p,
+        legTuck: 0.3 * p,
+      };
+    } else {
+      // Thunder Step low sprint bank
+      const arc = Math.sin(u * Math.PI);
+      return {
+        kind: 'thunder',
+        rollPitch: 0.48 * arc,
+        dropY: -0.18 * arc,
+        scaleX: 1.0 + 0.1 * arc,
+        scaleY: 0.92,
+        scaleZ: 1.0 + 0.18 * arc,
+        legTuck: 0.2 * arc,
+      };
+    }
+  }
+
+  // --- 17D. 3-STAGE COMBO CADENCE & WEAPON SLASH RIBBONS ---
+  function onCastStarted(st, ox, oy, oz, aim) {
+    const cs = getStyle();
+    const step = state.comboStep;
+    state.comboWindow = 1.65;
+    addUltCharge(8);
+
+    // Emit glowing curved weapon/hand slash ribbon in front of hero matching Combat Style!
+    if (typeof AW_ULTRA !== 'undefined' && AW_ULTRA.spawnRibbonTrail) {
+      const pts = [];
+      const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+      const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
+      const rRad = step === 2 ? 2.4 : 2.1;
+      for (let i = 0; i < 9; i++) {
+        const u = i / 8;
+        const a = step === 0 ? lerp(-1.25, 1.15, u) : step === 1 ? lerp(1.25, -1.15, u) : lerp(-0.9, 0.9, u);
+        const vert = step === 2 ? Math.sin(u * Math.PI) * 1.4 : (step === 0 ? lerp(0.5, -0.35, u) : lerp(-0.25, 0.55, u));
+        pts.push({
+          x: player.x + rx * Math.sin(a) * rRad + fx * (Math.cos(a) * 1.3 + 0.8),
+          y: player.y + 1.25 + vert,
+          z: player.z + rz * Math.sin(a) * rRad + fz * (Math.cos(a) * 1.3 + 0.8),
+        });
+      }
+      AW_ULTRA.spawnRibbonTrail({ pts, col: cs.col, width: step === 2 ? 0.52 : 0.34, life: 0.42, ref: null });
+    }
+
+    // Consume Counter Strike bonus if Perfect Dodge was primed!
+    if (state.counterReady) {
+      state.counterReady = false;
+      state.perfectTimer = 0;
+      if (typeof showToast === 'function') showToast('⚡ COUNTER STRIKE · 1.75× POWER!');
+      playRealThunder(ox, oy, oz, 0.85);
+    }
+
+    // Combo Finisher (3rd hit in chain!)
+    const tx = ox + aim.x * 9.0;
+    const tz = oz + aim.z * 9.0;
+    const ty = Math.max(getTerrainHeight(tx, tz), WATER_LEVEL);
+    if (step === 2) {
+      if (cs.id === 'vanguard') {
+        // Vanguard Step 3: Erupts sweeping Ground Inferno!
+        if (typeof AW_ULTRA !== 'undefined') {
+          AW_ULTRA.emitFireStorm(tx, ty + 0.6, tz, 1.05, cs.col, cs.col2);
+          AW_ULTRA.spawnTerrainRing(tx, tz, 6.2, cs.col, 0.55, 0, 1.0);
+        }
+        playFireRoar(tx, ty, tz, 1.1);
+        if (typeof applyRadialImpulse === 'function') applyRadialImpulse(tx, ty + 0.6, tz, 6.2, 18, 32, 'ember', 7);
+      } else if (cs.id === 'spellblade') {
+        // Spellblade Step 3: Calls down Forked Sky-Lightning!
+        strikeRealLightning(tx + (Math.random() - 0.5) * 4, ty + 28, tz + (Math.random() - 0.5) * 4, tx, ty + 0.2, tz, cs.col, true);
+        if (typeof applyRadialImpulse === 'function') applyRadialImpulse(tx, ty + 0.5, tz, 5.4, 14, 34, 'tempest', 5);
+      } else {
+        // Archon Step 3: Twin Astral Starburst + Rune Ring!
+        if (typeof AW_ULTRA !== 'undefined') {
+          AW_ULTRA.emitRadiantSupernova(tx, ty + 1.4, tz, 0.68);
+          AW_ULTRA.spawnTerrainRing(tx, tz, 6.8, cs.col, 0.62, 2, 1.0);
+        }
+        if (typeof applyRadialImpulse === 'function') applyRadialImpulse(tx, ty + 0.6, tz, 6.4, 16, 30, 'light', 6);
+      }
+    }
+
+    if (st && st.el && st.el.id === 'ember') playFireRoar(ox, oy, oz, 0.85);
+    if (st && st.el && st.el.id === 'tempest') playRealThunder(ox, oy, oz, 0.65);
+
+    state.comboStep = (state.comboStep + 1) % 3;
+    updateDockUI();
+  }
+
+  function getCastComboMod(pose, cNorm) {
+    if (!pose || !pose.active) return pose;
+    const step = (state.comboStep + 2) % 3; // Just-triggered step
+    const swingEnv = Math.sin(clamp(cNorm, 0, 1) * Math.PI);
+    if (step === 0) {
+      // Forehand diagonal cleave
+      pose.bodyTwist += lerp(-0.38, 0.42, cNorm);
+      pose.staffPitch += 0.22 * swingEnv;
+      pose.gripR += 0.22 * swingEnv;
+      pose.lean += 0.14 * swingEnv;
+    } else if (step === 1) {
+      // Backhand cross slash
+      pose.bodyTwist += lerp(0.42, -0.44, cNorm);
+      pose.gripR -= 0.28 * swingEnv;
+      pose.leftR -= 0.24 * swingEnv;
+      pose.staffPitch -= 0.16 * swingEnv;
+    } else {
+      // Finisher leap slam
+      pose.crouch += Math.sin(clamp(cNorm, 0, 1) * Math.PI * 1.4) * 0.14;
+      pose.staffOffU += swingEnv * 0.46;
+      pose.staffPitch += lerp(-0.45, 0.92, cNorm);
+      pose.clothLift += 0.34 * swingEnv;
+    }
+    return pose;
+  }
+
+  // --- 17E. ULTIMATE SURGE ("CATACLYSM ZENITH", V KEY) ---
+  function addUltCharge(amt) {
+    state.ultCharge = clamp(state.ultCharge + amt, 0, 100);
+    updateDockUI();
+  }
+
+  function triggerUltimate() {
+    if (state.ultCharge < 100) {
+      if (typeof showToast === 'function') showToast(`Ultimate at ${Math.round(state.ultCharge)}% — land spells or Perfect Dodges!`);
+      return false;
+    }
+    state.ultCharge = 0;
+    const fwdX = Math.sin(player.yaw), fwdZ = Math.cos(player.yaw);
+    const tx = player.x + fwdX * 10.5;
+    const tz = player.z + fwdZ * 10.5;
+    const ty = Math.max(getTerrainHeight(tx, tz), WATER_LEVEL);
+    const cs = getStyle();
+
+    if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.triggerCinematic('CATACLYSM ZENITH · ULTIMATE', 2.4, 7.0, 0.35);
+    if (typeof AW_ULTRA !== 'undefined') {
+      AW_ULTRA.emitRadiantSupernova(tx, ty + 2.2, tz, 1.55);
+      AW_ULTRA.emitFireStorm(tx, ty + 0.8, tz, 1.45, cs.col, cs.col2);
+      AW_ULTRA.spawnTerrainRing(tx, tz, 17.5, cs.col, 1.0, 0, 1.0);
+      AW_ULTRA.spawnTerrainRing(tx, tz, 11.5, [0.46, 0.95, 1.0], 0.85, 2, 1.0);
+      AW_ULTRA.registerComboAction('ruin', 6);
+    }
+    // Call 5 fractal sky-to-ground thunderbolts in a ring around impact!
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const lx = tx + Math.cos(a) * (i === 0 ? 0.5 : 6.2);
+      const lz = tz + Math.sin(a) * (i === 0 ? 0.5 : 6.2);
+      const ly = Math.max(getTerrainHeight(lx, lz), WATER_LEVEL);
+      strikeRealLightning(lx + (Math.random() - 0.5) * 4, ly + 32, lz + (Math.random() - 0.5) * 4, lx, ly + 0.2, lz, i % 2 === 0 ? [0.48, 0.95, 1.0] : cs.col2, i === 0);
+    }
+    playUltimateBoom(tx, ty, tz);
+    if (typeof applyRadialImpulse === 'function') applyRadialImpulse(tx, ty + 1.0, tz, 15.0, 32, 115, 'ember', 11);
+    if (typeof AW_ULTRA !== 'undefined' && AW_ULTRA.getBosses) {
+      const bList = AW_ULTRA.getBosses();
+      bList.forEach(b => {
+        if (!b.dead && Math.hypot(b.x - tx, b.z - tz) < 18) b.staggerMeter = Math.min(100, (b.staggerMeter || 0) + 55);
+      });
+    }
+    updateDockUI();
+    return true;
+  }
+
+  // --- 17F. BOSS ARENA RUSH MODE (N KEY / ARENA BUTTON) ---
+  function startBossArena(waveIdx) {
+    if (typeof AW_ULTRA === 'undefined') return;
+    if (waveIdx !== undefined) state.arenaWave = waveIdx % ARENA_ROSTER.length;
+    state.arenaActive = true;
+    const bossId = ARENA_ROSTER[state.arenaWave];
+    const bx = player.x + Math.sin(player.yaw) * 16;
+    const bz = player.z + Math.cos(player.yaw) * 16;
+    AW_ULTRA.spawnBoss(bossId, clamp(bx, -82, 82), clamp(bz, -82, 82));
+    if (typeof showToast === 'function') showToast(`⚔ ARENA WAVE ${state.arenaWave + 1}/${ARENA_ROSTER.length}!`);
+    updateDockUI();
+  }
+
+  function onBossDefeated(boss) {
+    addUltCharge(50);
+    state.arenaCleared++;
+    if (state.arenaActive) {
+      state.arenaWave = (state.arenaWave + 1) % ARENA_ROSTER.length;
+      if (typeof showToast === 'function') showToast(`Wave Clear! Press N for Next Boss (${state.arenaWave + 1}/${ARENA_ROSTER.length})`);
+    }
+    updateDockUI();
+  }
+
+  // --- 17G. CYCLE & WIRE COMBAT DOCK UI ---
+  function cycleCombatStyle() {
+    state.styleIdx = (state.styleIdx + 1) % COMBAT_STYLES.length;
+    const st = getStyle();
+    if (audio && audio.playChime) audio.playChime([440, 554, 659]);
+    if (typeof AW_ULTRA !== 'undefined') AW_ULTRA.spawnTerrainRing(player.x, player.z, 3.8, st.col, 0.45, 2, 1.0);
+    if (typeof showToast === 'function') showToast(`Style: ${st.fullName} — ${st.desc}`);
+    updateDockUI();
+  }
+
+  function cycleDodgeStyle() {
+    state.dodgeIdx = (state.dodgeIdx + 1) % DODGE_STYLES.length;
+    const dg = getDodge();
+    if (audio && audio.playChime) audio.playChime([523, 659]);
+    if (typeof AW_ULTRA !== 'undefined') AW_ULTRA.spawnTerrainRing(player.x, player.z, 3.4, dg.col, 0.40, 0, 1.0);
+    if (typeof showToast === 'function') showToast(`Dodge: ${dg.name} — ${dg.desc}`);
+    updateDockUI();
+  }
+
+  function updateDockUI() {
+    const cs = getStyle();
+    const dg = getDodge();
+    const sLbl = document.getElementById('aw-style-label');
+    const dLbl = document.getElementById('aw-dodge-label');
+    const uLbl = document.getElementById('aw-ult-label');
+    const uFill = document.getElementById('aw-ult-fill');
+    const uBtn = document.getElementById('aw-btn-ult');
+    const aLbl = document.getElementById('aw-arena-label');
+    const tag = document.getElementById('aw-cd-stance-tag');
+
+    if (sLbl) sLbl.textContent = `${cs.icon} ${cs.name}`;
+    if (dLbl) dLbl.textContent = `${dg.icon} ${dg.name}`;
+    if (uFill) uFill.style.width = `${Math.round(state.ultCharge)}%`;
+    if (uBtn) uBtn.classList.toggle('ready', state.ultCharge >= 100);
+    if (uLbl) uLbl.textContent = state.ultCharge >= 100 ? '✦ ULT READY!' : `✦ Ult ${Math.round(state.ultCharge)}%`;
+    if (aLbl) aLbl.textContent = state.arenaActive ? `⚔ Wave ${state.arenaWave + 1}/4` : '⚔ Boss Fight';
+    if (tag) tag.textContent = state.counterReady ? 'Counter 1.75×!' : `${cs.name} · Hit ${state.comboStep + 1}/3`;
+
+    for (let i = 0; i < 3; i++) {
+      const pip = document.getElementById(`aw-pip-${i}`);
+      if (!pip) continue;
+      const active = i <= state.comboStep && state.comboWindow > 0;
+      pip.classList.toggle('on', active && state.comboStep < 2);
+      pip.classList.toggle('finisher', active && state.comboStep === 2);
+    }
+  }
+
+  let initialized = false;
+  function init() {
+    if (initialized) return;
+    initialized = true;
+    const bs = document.getElementById('aw-btn-style');
+    const bd = document.getElementById('aw-btn-dodge');
+    const bu = document.getElementById('aw-btn-ult');
+    const ba = document.getElementById('aw-btn-arena');
+    if (bs) bs.addEventListener('click', cycleCombatStyle);
+    if (bd) bd.addEventListener('click', cycleDodgeStyle);
+    if (bu) bu.addEventListener('click', triggerUltimate);
+    if (ba) ba.addEventListener('click', () => startBossArena());
+
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (typeof charStudioOpen !== 'undefined' && charStudioOpen) return;
+      if (typeof grimoireOpen !== 'undefined' && grimoireOpen) return;
+      const k = e.key.toLowerCase();
+      if (k === 'q') cycleCombatStyle();
+      else if (k === 'x') cycleDodgeStyle();
+      else if (k === 'v') triggerUltimate();
+      else if (k === 'n') startBossArena();
+    });
+    updateDockUI();
+  }
+
+  function update(dt) {
+    if (!initialized) init();
+    const sDt = Math.min(0.05, Math.max(0.0001, dt || 0.016));
+    if (state.dodgeTimer > 0) state.dodgeTimer = Math.max(0, state.dodgeTimer - sDt);
+    if (state.iframeTimer > 0) state.iframeTimer = Math.max(0, state.iframeTimer - sDt);
+    if (state.comboWindow > 0) {
+      state.comboWindow -= sDt;
+      if (state.comboWindow <= 0) {
+        state.comboStep = 0;
+        updateDockUI();
+      }
+    }
+    if (state.perfectTimer > 0) {
+      state.perfectTimer -= sDt;
+      if (state.perfectTimer <= 0) {
+        state.counterReady = false;
+        const banner = document.getElementById('aw-dodge-banner');
+        if (banner) banner.classList.remove('active');
+        updateDockUI();
+      }
+    }
+    if (state.witchTimeTimer > 0) {
+      state.witchTimeTimer -= sDt;
+      if (state.witchTimeTimer <= 0) {
+        const vig = document.getElementById('aw-witch-vignette');
+        if (vig) vig.classList.remove('active');
+      }
+    }
+  }
+
+  function getDmgMul() {
+    return getStyle().dmgMul * (state.counterReady ? 1.75 : 1.0);
+  }
+
+  function getCdMul() {
+    return getStyle().cdMul;
+  }
+
+  function getRadMul() {
+    return getStyle().radMul;
+  }
+
+  function getTimeScale() {
+    return state.witchTimeTimer > 0 ? 0.32 : 1.0;
+  }
+
+  function isInvulnerable() {
+    return state.iframeTimer > 0 || player.dashTimer > 0;
+  }
+
+  function getDebugStats() {
+    return {
+      style: getStyle().id,
+      dodgeStyle: getDodge().id,
+      comboStep: state.comboStep,
+      counterReady: state.counterReady,
+      witchTimeActive: state.witchTimeTimer > 0,
+      ultCharge: Math.round(state.ultCharge),
+      arenaActive: state.arenaActive,
+      arenaWave: state.arenaWave,
+    };
+  }
+
+  return {
+    init,
+    update,
+    cycleCombatStyle,
+    cycleDodgeStyle,
+    performStyledDash,
+    getDodgePose,
+    onCastStarted,
+    getCastComboMod,
+    triggerUltimate,
+    startBossArena,
+    onBossDefeated,
+    addUltCharge,
+    generateFractalBranches,
+    strikeRealLightning,
+    playRealThunder,
+    playFireRoar,
+    playPerfectDodge,
+    playStaggerBreak,
+    getStyle,
+    getDodge,
+    getDmgMul,
+    getCdMul,
+    getRadMul,
+    getTimeScale,
+    isInvulnerable,
+    clearBanners: () => {
+      state.perfectTimer = 0; state.witchTimeTimer = 0;
+      const banner = document.getElementById('aw-dodge-banner');
+      const vig = document.getElementById('aw-witch-vignette');
+      if (banner) banner.classList.remove('active');
+      if (vig) vig.classList.remove('active');
+    },
+    getDebugStats,
+  };
+})();
+
 // Initialize UI & Start Loop
 AW_ULTRA.init();
 AW_ZENITH.init();
 AW_RADIANCE.init();
+AW_MASTERY.init();
 renderCharStudio();
 updateSpellBar();
 updateHud();
@@ -19295,8 +20501,11 @@ function frame(ts) {
     return;
   }
 
-  const _tScale = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getTimeScale() : 1.0;
+  const _zScale = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getTimeScale() : 1.0;
+  const _mScale = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY.getTimeScale() : 1.0;
+  const _tScale = Math.min(_zScale, _mScale);
   AW_ZENITH.update(rawDt);
+  if (typeof AW_MASTERY !== 'undefined') AW_MASTERY.update(rawDt);
   if (typeof AW_RADIANCE !== 'undefined') AW_RADIANCE.update(rawDt * _tScale);
   update(rawDt * _tScale);
   render();
