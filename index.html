@@ -1761,6 +1761,269 @@
     #aw-combo-rank { font-size: 22px; min-width: 26px; }
     #aw-boss-bar { width: 88vw; top: 58px; }
   }
+  /* ===== AETHERWEAVE ZENITH — SKILL TREE, CINEMATIC BARS & PERF UI ===== */
+  .aw-cine-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    height: 0;
+    background: linear-gradient(180deg, rgba(6, 8, 14, 0.92), rgba(6, 8, 14, 0.72));
+    z-index: 10;
+    pointer-events: none;
+    transition: height 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #aw-cine-top { top: 0; }
+  #aw-cine-bot { bottom: 0; background: linear-gradient(0deg, rgba(6, 8, 14, 0.92), rgba(6, 8, 14, 0.72)); }
+  body.aw-cine-active #aw-cine-top,
+  body.aw-cine-active #aw-cine-bot {
+    height: min(46px, 7.5vh);
+  }
+  #aw-cine-caption {
+    position: fixed;
+    left: 50%;
+    bottom: 106px;
+    transform: translateX(-50%);
+    z-index: 25;
+    font-family: Georgia, serif;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #ffe8a3;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.92), 0 0 18px rgba(255, 160, 40, 0.45);
+    padding: 4px 14px;
+    border-radius: 99px;
+    background: rgba(10, 12, 20, 0.62);
+    border: 1px solid rgba(255, 224, 130, 0.36);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+  body.aw-cine-active #aw-cine-caption {
+    opacity: 1;
+  }
+
+  #aw-skill-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 45%, rgba(20, 26, 46, 0.72), rgba(8, 10, 18, 0.88));
+    backdrop-filter: blur(10px);
+    padding: 16px;
+  }
+  #aw-skill-modal.open {
+    display: flex;
+    animation: awPopIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .aw-sk-card {
+    width: min(860px, 96vw);
+    max-height: min(560px, 90vh);
+    overflow-y: auto;
+    border-radius: 20px;
+    background: linear-gradient(155deg, rgba(16, 22, 36, 0.96), rgba(28, 22, 48, 0.94));
+    border: 1px solid rgba(255, 218, 130, 0.35);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+    padding: 16px 20px 18px;
+    color: #f1f5f9;
+  }
+  .aw-sk-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    margin-bottom: 12px;
+  }
+  .aw-sk-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .aw-sk-title h2 {
+    margin: 0;
+    font-family: Georgia, serif;
+    font-size: 19px;
+    letter-spacing: 0.04em;
+    color: #ffe8a3;
+  }
+  .aw-sk-sp {
+    padding: 4px 11px;
+    border-radius: 99px;
+    font-size: 11.5px;
+    font-weight: 800;
+    background: linear-gradient(135deg, rgba(255, 194, 72, 0.28), rgba(255, 128, 42, 0.22));
+    border: 1px solid rgba(255, 210, 102, 0.65);
+    color: #fff4c8;
+  }
+  .aw-sk-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .aw-sk-respec {
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.08);
+    color: #dbeafe;
+    padding: 5px 11px;
+    border-radius: 9px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .aw-sk-respec:hover { background: rgba(248, 113, 113, 0.24); border-color: rgba(248, 113, 113, 0.55); }
+  .aw-sk-board {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    position: relative;
+  }
+  .aw-sk-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 10px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    position: relative;
+  }
+  .aw-sk-col.path-pyro { border-color: rgba(255, 126, 62, 0.30); }
+  .aw-sk-col.path-arcane { border-color: rgba(88, 198, 255, 0.30); }
+  .aw-sk-col.path-chrono { border-color: rgba(110, 231, 183, 0.30); }
+  .aw-sk-col-hdr {
+    text-align: center;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  }
+  .path-pyro .aw-sk-col-hdr { color: #ffb07c; }
+  .path-arcane .aw-sk-col-hdr { color: #7dd3fc; }
+  .path-chrono .aw-sk-col-hdr { color: #6ee7b7; }
+  .aw-sk-node {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 11px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(18, 24, 38, 0.72);
+    color: #cbd5e1;
+    cursor: pointer;
+    text-align: left;
+    transition: transform 0.10s, border-color 0.16s, background 0.16s, box-shadow 0.16s;
+    position: relative;
+  }
+  .aw-sk-node::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: -11px;
+    width: 2px;
+    height: 11px;
+    background: rgba(255, 255, 255, 0.16);
+    transform: translateX(-50%);
+  }
+  .aw-sk-node:first-of-type::before { display: none; }
+  .aw-sk-node.unlocked {
+    background: linear-gradient(135deg, rgba(255, 200, 82, 0.24), rgba(56, 189, 248, 0.16));
+    border-color: rgba(255, 214, 102, 0.85);
+    color: #fff8e2;
+    box-shadow: 0 0 18px rgba(255, 190, 72, 0.22);
+  }
+  .aw-sk-node.unlocked::before { background: rgba(255, 214, 102, 0.85); }
+  .aw-sk-node.available {
+    border-color: rgba(125, 211, 252, 0.58);
+    background: rgba(34, 48, 76, 0.72);
+    color: #f1f5f9;
+  }
+  .aw-sk-node.available:hover {
+    transform: translateY(-1px);
+    border-color: #ffe082;
+    background: rgba(52, 68, 98, 0.86);
+  }
+  .aw-sk-node.locked {
+    opacity: 0.56;
+    cursor: not-allowed;
+  }
+  .aw-sk-ico {
+    font-size: 20px;
+    min-width: 28px;
+    text-align: center;
+  }
+  .aw-sk-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+  }
+  .aw-sk-name {
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+  .aw-sk-desc {
+    font-size: 10.5px;
+    color: rgba(226, 232, 240, 0.78);
+    line-height: 1.25;
+  }
+  .aw-sk-cost {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fde68a;
+  }
+  .aw-sk-node.unlocked .aw-sk-cost {
+    background: rgba(255, 214, 102, 0.28);
+    color: #fff6c9;
+  }
+  .aw-sk-footer {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.10);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: rgba(203, 213, 225, 0.88);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .aw-sk-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 3px;
+    border-radius: 99px;
+    background: #f59e0b;
+    color: #111827;
+    font-size: 9px;
+    font-weight: 900;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  }
+  .aw-sk-badge.show { display: flex; }
+  #btn-skills { position: relative; }
+  #aw-sandbox-panel.open { z-index: 32; }
+  body.hud-hidden #aw-skill-modal,
+  body.hud-hidden .aw-cine-bar,
+  body.hud-hidden #aw-cine-caption { display: none !important; }
+  @media (max-width: 720px) {
+    .aw-sk-board { grid-template-columns: 1fr; }
+    .aw-sk-node::before { display: none; }
+  }
 </style>
 </head>
 <body class="hud-hidden">
@@ -1852,6 +2115,28 @@
     Active Bosses: 0
   </div>
 </div>
+<div class="aw-cine-bar" id="aw-cine-top"></div>
+<div class="aw-cine-bar" id="aw-cine-bot"></div>
+<div id="aw-cine-caption"></div>
+
+<div id="aw-skill-modal" role="dialog" aria-modal="true" aria-label="Arcane Skill Tree">
+  <div class="aw-sk-card">
+    <div class="aw-sk-head">
+      <div class="aw-sk-title">
+        <h2>🌟 Arcane Skill Tree</h2>
+        <span class="aw-sk-sp" id="aw-sk-sp-count">2 SP</span>
+      </div>
+      <div class="aw-sk-actions">
+        <button class="aw-sk-respec" id="aw-sk-respec" title="Refund all spent skill points">↺ Respec</button>
+        <button class="aw-sb-close" id="aw-sk-close" title="Close (K)">✕</button>
+      </div>
+    </div>
+    <div class="aw-sk-board" id="aw-sk-board"></div>
+    <div class="aw-sk-footer" id="aw-sk-summary">
+      Active Bonuses: Baseline · Level up, slay bosses, or attune shrines to earn Skill Points.
+    </div>
+  </div>
+</div>
 <div id="toast"></div>
 
 <div id="hud">
@@ -1880,6 +2165,7 @@
       <button class="hud-btn icon-only" id="btn-gesture" title="Gesture Casting (R)">✎</button>
       <button class="hud-btn" id="btn-quality" title="Adaptive Graphics Quality" style="padding:7px 9px;font-size:11px;">AUTO</button>
       <button class="hud-btn icon-only" id="btn-time" title="Change Time of Day">🌦</button>
+      <button class="hud-btn icon-only" id="btn-skills" title="Arcane Skill Tree (K)">🌟<span class="aw-sk-badge" id="aw-sk-badge">2</span></button>
       <button class="hud-btn icon-only" id="btn-sandbox" title="GPU Particles &amp; Sandbox (B)">⚡</button>
       <button class="hud-btn icon-only" id="btn-touch-toggle" title="Toggle Touch Controls">📱</button>
       <button class="hud-btn icon-only" id="btn-audio" title="Toggle Sound">🔊</button>
@@ -2405,10 +2691,14 @@ function computeSpellStats(recipe) {
   const hex2 = /^#[0-9a-fA-F]{6}$/.test(recipe.color2 || '') ? recipe.color2 : defCols.hex2;
   const rgb = hexToRgb(hex1, fusion ? fusion.rgb : el.rgb);
   const rgb2 = hexToRgb(hex2, hexToRgb(el.accent, [1, 0.95, 0.78]));
+  const _zb = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getBonuses() : null;
+  const _dmg = _zb ? Math.round(dmg * _zb.dmgMul * (fusion ? _zb.fusionMul : 1.0)) : dmg;
+  const _mana = _zb ? Math.max(4, Math.round(mana * _zb.mpCostMul)) : mana;
+  const _radius = _zb ? +(radius * _zb.radMul).toFixed(1) : radius;
   return {
     el, el2, fusion, form, mod, cat, movement, impact,
     size, speedMul, amount, density, duration, impulse, instability,
-    dmg, mana, cd, radius, speed, hex1, hex2, rgb, rgb2,
+    dmg: _dmg, mana: _mana, cd, radius: _radius, speed, hex1, hex2, rgb, rgb2,
     runePts: Array.isArray(recipe.runePts) ? recipe.runePts : null,
     name: recipe.name || generateSpellName(el, el2Id, form, mod),
   };
@@ -6938,6 +7228,7 @@ function unlockByShrine(shrineId, silent = false) {
   FORMS.forEach(f => { if (f.shrine === shrineId && !unlockedForms.has(f.id)) { unlockedForms.add(f.id); names.push(f.name); } });
   MODIFIERS.forEach(m => { if (m.shrine === shrineId && !unlockedModifiers.has(m.id)) { unlockedModifiers.add(m.id); names.push(m.name); } });
   CATALYSTS.forEach(c => { if (c.shrine === shrineId && !unlockedCatalysts.has(c.id)) { unlockedCatalysts.add(c.id); names.push(c.name); } });
+  if (!silent && typeof AW_ZENITH !== 'undefined') AW_ZENITH.awardSkillPoints(1, 'Shrine Attuned');
   if (!silent && names.length) showToast(`Unlocked runes: ${names.join(', ')}!`);
 }
 
@@ -7114,6 +7405,7 @@ function applyDamage(enemy, rawDmg, el, mod, cat, fromPos, allowChain = true) {
     } else {
       enemy.dead = true;
       enemy.respawnTimer = 26;
+      if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.onEnemyKilled();
       if (lockedEnemy === enemy) lockedEnemy = null;
       // Ragdoll death spin-collapse & shattering shard burst!
       dyingEnemies.push({
@@ -7797,6 +8089,7 @@ function toggleLockOn() {
 }
 
 function triggerJump() {
+  if (typeof AW_ZENITH !== 'undefined') { AW_ZENITH.requestJump(); return; }
   if (player.grounded) {
     player.vy = 11.4;
     player.grounded = false;
@@ -7806,6 +8099,7 @@ function triggerJump() {
 }
 
 function triggerDash() {
+  if (typeof AW_ZENITH !== 'undefined') { AW_ZENITH.requestDash(); return; }
   if (player.dashCd > 0) return;
   const mv = getMoveVector();
   const dx = mv.len > 0.05 ? mv.wx : -Math.sin(cam.yaw);
@@ -8009,14 +8303,15 @@ function update(dt) {
     const mv = getMoveVector();
     if (player.dashTimer > 0) {
       player.dashTimer -= dt;
-      player.vx = player.dashDirX * 26;
-      player.vz = player.dashDirZ * 26;
+      const _dsp = (typeof AW_ZENITH !== 'undefined') ? 26 * AW_ZENITH.getBonuses().dashSpdMul : 26;
+      player.vx = player.dashDirX * _dsp;
+      player.vz = player.dashDirZ * _dsp;
       if (Math.random() < 0.7) {
         const el = byId(ELEMENTS, spellSlots[player.activeSlot].element);
         spawnBurst(player.x, player.y + 0.9, player.z, el.rgb, 1, 1.5, 0.45, 0.25);
       }
     } else {
-      const moveSpd = player.gliding ? 11.8 : 10.6;
+      const moveSpd = (player.gliding ? 11.8 : 10.6) * (typeof AW_ZENITH !== 'undefined' ? AW_ZENITH.getBonuses().speedMul : 1.0);
       const targetVx = mv.wx * moveSpd * mv.len;
       const targetVz = mv.wz * moveSpd * mv.len;
       const accel = player.grounded ? 14 : 6;
@@ -9443,6 +9738,7 @@ function gainXp(amt) {
     player.maxMp += 12; player.mp = player.maxMp;
     audio.playChime([523, 659, 784, 1046]);
     spawnShockwave(player.x, player.y + 0.2, player.z, [1.0, 0.86, 0.38], 10, 0.65);
+    if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.awardSkillPoints(1, `Level ${player.level}`);
     showToast(`Level ${player.level}! +15 HP, +12 Mana`);
   }
 }
@@ -10429,7 +10725,8 @@ function drawShadowMesh(mesh, model, wind = 0) {
   gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
 }
 function render() {
-  const baseDpr = Math.min(window.devicePixelRatio || 1, qualityLevel === 'low' ? 1.0 : qualityLevel === 'med' ? 1.35 : 2.0);
+  const _resScale = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getRenderScale() : 1.0;
+  const baseDpr = Math.min(window.devicePixelRatio || 1, qualityLevel === 'low' ? 1.0 : qualityLevel === 'med' ? 1.35 : 2.0) * _resScale;
   const w = Math.max(2, Math.floor(canvas.clientWidth * baseDpr));
   const h = Math.max(2, Math.floor(canvas.clientHeight * baseDpr));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -10441,7 +10738,8 @@ function render() {
   const tm = TIME_MODES[timeModeIdx];
   const activeEl = byId(ELEMENTS, spellSlots[player.activeSlot].element);
 
-  m4.perspective(projMat, (charStudioOpen ? 46 : 56) * Math.PI / 180, w / Math.max(1, h), 0.4, 340);
+  const _fov = charStudioOpen ? 46 : (56 + (typeof AW_ZENITH !== 'undefined' ? AW_ZENITH.getFovOffset() : 0));
+  m4.perspective(projMat, clamp(_fov, 40, 74) * Math.PI / 180, w / Math.max(1, h), 0.4, 340);
   let eyeX = cam.x + shakeDirX * 0.4, eyeY = cam.y + shakeDirY * 0.35 + recoilOffset * 0.2, eyeZ = cam.z;
   let tgtX = player.x, tgtY = player.y + (charStudioOpen ? 1.48 : 1.85), tgtZ = player.z;
   if (charStudioOpen) {
@@ -10460,6 +10758,7 @@ function render() {
   }
   m4.lookAt(viewMat, eyeX, eyeY, eyeZ, tgtX, tgtY, tgtZ, 0, 1, 0);
   m4.mul(vpMat, projMat, viewMat);
+  if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.extractFrustum(vpMat);
 
   // Build 6 live Dynamic Magic Point Lights from active spells, explosions, flashes, burning trees, lava & campfires!
   const lightCands = [];
@@ -10630,6 +10929,7 @@ function render() {
   for (let ti = 0; ti < TREES.length; ti++) {
     const tr = TREES[ti];
     if (Math.hypot(tr.x - cam.x, tr.z - cam.z) > 105) continue;
+    if (typeof AW_ZENITH !== 'undefined' && !AW_ZENITH.sphereInFrustum(tr.x, tr.y + 3.0 * tr.scale, tr.z, 4.6 * tr.scale)) continue;
     const sc = tr.scale;
     if (tr.dead) {
       // Sculpted wooden stump + pale cut tree-ring top face
@@ -10791,6 +11091,7 @@ function render() {
   // Interactive Destructible Rigid Bodies (boulders, ribbed crates, explosive arcane barrels, urns, geodes!)
   for (const b of rigidBodies) {
     if (b.dead) continue;
+    if (typeof AW_ZENITH !== 'undefined' && !AW_ZENITH.sphereInFrustum(b.x, b.y, b.z, b.rad * 2.2)) continue;
     const pulse = b.fuse > 0 ? (1.0 + Math.abs(Math.sin(simTime * 28)) * 0.22) : 1.0;
     const sc = b.rad * (b.kind === 'boulder' ? 1.45 : b.kind === 'crate' ? 1.52 : b.kind === 'barrel' ? 1.38 : 1.05) * pulse;
     m4.trs(modelMat, b.x, b.y, b.z, b.rx, b.ry, b.rz, sc, sc, sc);
@@ -10824,6 +11125,7 @@ function render() {
   // Articulated Sculpted Enemies
   for (const e of enemies) {
     if (e.dead) continue;
+    if (typeof AW_ZENITH !== 'undefined' && !AW_ZENITH.sphereInFrustum(e.x, e.y + 1.2 * e.scale, e.z, 2.4 * e.scale)) continue;
     drawEnemy(e);
   }
 
@@ -10906,8 +11208,11 @@ function render() {
   }
 
   if (typeof AW_ULTRA !== 'undefined') AW_ULTRA.renderOpaque();
+  if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.renderInstanced(vpMat, tm);
   // 2b. Crisp Anime Inverted-Hull Silhouette Outline Pass!
-  flushOutlines(timeModeIdx === 2 ? [0.04, 0.06, 0.12] : [0.10, 0.12, 0.18]);
+  if (typeof AW_ZENITH === 'undefined' || AW_ZENITH.shouldDrawOutlines()) {
+    flushOutlines(timeModeIdx === 2 ? [0.04, 0.06, 0.12] : [0.10, 0.12, 0.18]);
+  } else { outlineQueue.length = 0; }
 
   // 3. Water Surface (Gerstner Waves + Real-Time Ray-Traced Reflections + Soft Shadows!)
   for (let i = 0; i < 4; i++) {
@@ -13973,6 +14278,7 @@ const AW_ULTRA = (() => {
         triggerHitStop(0.055, 0.45, 0.65, 0, -0.5);
         spawnTerrainRing(seedBlock.x, seedBlock.z, 5.5 + cascaded * 0.85, [0.85, 0.72, 0.48], 0.72, 0, 1.0);
         registerComboAction('collapse', cascaded);
+        if (cascaded >= 4 && typeof AW_ZENITH !== 'undefined') AW_ZENITH.triggerCinematic('STRUCTURAL COLLAPSE', 1.6, 4.0, 0.28);
         showToast(`Structural Collapse! (${cascaded + 1} blocks)`);
       }
       playRuinCollapseSound(seedBlock.x, seedBlock.y, seedBlock.z, Math.min(1.6, 0.6 + cascaded * 0.16));
@@ -14479,7 +14785,8 @@ const AW_ULTRA = (() => {
       if (d > reach) continue;
 
       const fall = ultraClamp(1.0 - d / reach, 0.12, 1.0);
-      const effDmg = dmg * fall * (elId === 'earth' ? 1.55 : elId === 'ember' ? 1.25 : 1.0);
+      const _rMul = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getBonuses().ruinMul : 1.0;
+      const effDmg = dmg * fall * (elId === 'earth' ? 1.55 : elId === 'ember' ? 1.25 : 1.0) * _rMul;
       blk.hp -= effDmg;
       blk.hitFlash = 1.0;
       blk.lastAttackerEl = elId;
@@ -14746,6 +15053,7 @@ const AW_ULTRA = (() => {
       const b = ruinBlocks[i];
       if (b.dead) continue;
       if (ultraDist2(b.x, b.z, cx, cz) > drawDist2) continue;
+      if (typeof AW_ZENITH !== 'undefined' && !AW_ZENITH.sphereInFrustum(b.x, b.y, b.z, b.rad * 2.1)) continue;
 
       const dmgRatio = 1.0 - ultraClamp(b.hp / Math.max(1, b.maxHp), 0, 1);
       const em = b.glow + (b.isManaNode ? Math.sin(simTime * 3.8 + b.hoverPhase) * 0.14 : 0) + (b.frostTimer > 0 ? 0.25 : 0) + (b.burnTimer > 0 ? 0.45 : 0);
@@ -15263,6 +15571,7 @@ const AW_ULTRA = (() => {
     for (let i = 0; i < koiSchool.length; i++) {
       const k = koiSchool[i];
       if (ultraDist2(k.x, k.z, cx, cz) > 64 * 64) continue;
+      if (typeof AW_ZENITH !== 'undefined' && !AW_ZENITH.sphereInFrustum(k.x, k.y, k.z, 1.4)) continue;
       const wag = Math.sin(k.phase) * 0.28;
       const s = k.scale;
       const sy = Math.sin(k.yaw);
@@ -15484,6 +15793,7 @@ const AW_ULTRA = (() => {
     spawnTerrainRing(bx, bz, 11.5, def.coreCol, 1.05, 0, 1.0);
     screenShake = Math.max(screenShake, 0.42);
     playBossRoarSound(bx, by, bz, typeId);
+    if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.triggerCinematic(def.name.toUpperCase(), 2.4, 5.5, 0);
     showToast(`⚔ ${def.name} has awakened!`);
     updateBossBarUI();
     updateSandboxStatsUI();
@@ -15534,7 +15844,8 @@ const AW_ULTRA = (() => {
 
   function damageBoss(boss, rawDmg, elId = 'arcane', fromX = player.x, fromZ = player.z) {
     if (!boss || boss.dead || boss.state === 'dying') return false;
-    const dmg = Math.max(4, Math.round(rawDmg));
+    const _bMul = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getBonuses().bossMul : 1.0;
+    const dmg = Math.max(4, Math.round(rawDmg * _bMul));
     boss.hp = Math.max(0, boss.hp - dmg);
     boss.hitFlash = 1.0;
     boss.stagger = Math.min(1.0, boss.stagger + 0.35);
@@ -15564,6 +15875,7 @@ const AW_ULTRA = (() => {
       spawnTerrainRing(boss.x, boss.z, 16.0, boss.def.glowCol, 1.2, 0, 1.0);
       playBossRoarSound(boss.x, boss.y, boss.z, boss.typeId);
       audio.playChime([523, 659, 784, 1046, 1318]);
+      if (typeof AW_ZENITH !== 'undefined') { AW_ZENITH.triggerCinematic(`${boss.def.short.toUpperCase()} VANQUISHED`, 2.6, 6.0, 0.55); AW_ZENITH.awardSkillPoints(2, 'Boss Vanquished'); }
       showToast(`🏆 ${boss.def.name} Vanquished! +300 XP`);
       player.xp += 300;
       player.mp = player.maxMp;
@@ -15580,6 +15892,7 @@ const AW_ULTRA = (() => {
     screenShake = Math.max(screenShake, 0.48);
     triggerHitStop(0.08, 0.65, 1.0, 0, 0.5);
     playBossRoarSound(boss.x, boss.y, boss.z, boss.typeId);
+    if (boss.phase === 3 && typeof AW_ZENITH !== 'undefined') AW_ZENITH.triggerCinematic(`${boss.def.short.toUpperCase()} · ENRAGED`, 1.9, 5.0, 0.25);
     showToast(`⚡ ${boss.def.short} enters PHASE ${boss.phase === 2 ? 'II' : 'III (ENRAGED)'}!`);
     // Summon elemental minion wave on Phase 2!
     if (boss.phase === 2 && enemies.length < 18 && typeof spawnEnemy === 'function') {
@@ -15649,7 +15962,8 @@ const AW_ULTRA = (() => {
         }
         const pd = Math.hypot(player.x - hz.x, player.z - hz.z);
         if (pd < hz.radius && player.dashTimer <= 0) {
-          player.hp = Math.max(0, player.hp - hz.dmg);
+          const _hd = Math.round(hz.dmg * (typeof AW_ZENITH !== 'undefined' ? AW_ZENITH.getBonuses().dmgTakenMul : 1.0));
+          player.hp = Math.max(0, player.hp - _hd);
           player.hitFlash = 0.85;
           spawnFloat(player.x, player.y + 2.4, player.z, `-${hz.dmg}`, '#ff6b6b', 16);
         }
@@ -15674,7 +15988,8 @@ const AW_ULTRA = (() => {
       }
       if (Math.hypot(player.x - bp.x, player.y + 1.1 - bp.y, player.z - bp.z) < 1.25 + bp.rad) {
         if (player.dashTimer <= 0) {
-          player.hp = Math.max(0, player.hp - bp.dmg);
+          const _bd = Math.round(bp.dmg * (typeof AW_ZENITH !== 'undefined' ? AW_ZENITH.getBonuses().dmgTakenMul : 1.0));
+          player.hp = Math.max(0, player.hp - _bd);
           player.hitFlash = 0.7;
           spawnFloat(player.x, player.y + 2.4, player.z, `-${bp.dmg}`, '#ff6b6b', 15);
         }
@@ -15991,7 +16306,7 @@ const AW_ULTRA = (() => {
     if (comboState.flashTimer > 0) comboState.flashTimer = Math.max(0, comboState.flashTimer - dt);
     if (comboState.floatCd > 0) comboState.floatCd = Math.max(0, comboState.floatCd - dt);
     if (comboState.timer > 0) {
-      const decayRate = 1.0 + comboState.rankIdx * 0.08;
+      const decayRate = (1.0 + comboState.rankIdx * 0.08) / (typeof AW_ZENITH !== 'undefined' ? AW_ZENITH.getBonuses().comboGrace : 1.0);
       comboState.timer -= dt * decayRate;
       // Grant extra mana regeneration for stylish high-rank casting!
       const rk = COMBO_RANKS[comboState.rankIdx];
@@ -16672,7 +16987,7 @@ const AW_ULTRA = (() => {
     if (telemetryTimer > 0) return;
     telemetryTimer = 0.35;
     const pill = document.getElementById('aw-telemetry-pill');
-    if (pill) {
+    if (pill && typeof AW_ZENITH === 'undefined') {
       const sCap = getSwarmCap();
       const wCap = getWeatherCap();
       pill.textContent = `GPU: ${(sCap + wCap).toLocaleString()} pts · ${Math.round(fpsEma)} FPS`;
@@ -17270,8 +17585,951 @@ const AW_ULTRA = (() => {
   };
 })();
 
+// ============================================================
+// 15. AETHERWEAVE ZENITH ENGINE
+//     - Branching Arcane Skill Tree (15 nodes, 3 paths, saved)
+//     - Gribb-Hartmann 6-Plane Frustum Culling
+//     - Hardware GPU Instancing (ANGLE_instanced_arrays)
+//     - Dynamic Resolution Scaling (0.62x - 1.00x hysteresis)
+//     - Responsive Controls (Coyote Time + Input Buffers + Air Vault)
+//     - Cinematic Camera Director (FOV Punch, Letterbox, Kill-Cam)
+// ============================================================
+const AW_ZENITH = (() => {
+  'use strict';
+
+  const SKILL_SAVE_KEY = 'aetherweave_skills_v1';
+
+  // --- 15A. ARCANE SKILL TREE DEFINITION (3 Paths x 5 Nodes) ---
+  const SKILL_PATHS = [
+    { id: 'pyro',   label: '🔥 Destruction & Ruin', cls: 'path-pyro' },
+    { id: 'arcane', label: '🔮 Arcane Flow',        cls: 'path-arcane' },
+    { id: 'chrono', label: '🌀 Chrono Mobility',    cls: 'path-chrono' },
+  ];
+
+  const SKILL_NODES = [
+    // Path 1: Destruction & Ruin
+    { id: 'ember_edge',         path: 'pyro',   tier: 1, req: null,                 cost: 1, ico: '🔥', name: 'Scorched Core',      desc: '+18% Spell Damage',                         fx: { dmgMul: 0.18 } },
+    { id: 'wide_nova',          path: 'pyro',   tier: 2, req: 'ember_edge',         cost: 1, ico: '💥', name: 'Expanding Blast',    desc: '+22% Explosion & Nova Radius',              fx: { radMul: 0.22 } },
+    { id: 'fracture_force',     path: 'pyro',   tier: 3, req: 'wide_nova',          cost: 1, ico: '🧱', name: 'Seismic Fracture',   desc: '+45% Ruin Collapse & Shatter Damage',       fx: { ruinMul: 0.45 } },
+    { id: 'chain_spark',        path: 'pyro',   tier: 4, req: 'fracture_force',     cost: 1, ico: '⚡', name: 'Catalytic Chain',    desc: '+25% Elemental Fusion & Reaction Damage',   fx: { fusionMul: 0.25 } },
+    { id: 'cataclysm_capstone', path: 'pyro',   tier: 5, req: 'chain_spark',        cost: 2, ico: '☄',  name: 'Cataclysm Mastery',  desc: '+32% Boss Damage · +15% All Spell Damage',  fx: { bossMul: 0.32, dmgMul: 0.15 } },
+
+    // Path 2: Arcane Flow
+    { id: 'mana_spring',        path: 'arcane', tier: 1, req: null,                 cost: 1, ico: '💧', name: 'Aether Spring',      desc: '-15% Spell Mana Cost',                      fx: { mpCostMul: -0.15 } },
+    { id: 'swift_chant',        path: 'arcane', tier: 2, req: 'mana_spring',        cost: 1, ico: '✨', name: 'Rapid Attune',       desc: '+24% Passive Mana Regeneration',            fx: { mpRegenMul: 0.24 } },
+    { id: 'style_surge',        path: 'arcane', tier: 3, req: 'swift_chant',        cost: 1, ico: '🏆', name: 'Flow State',         desc: '+35% Longer Combo Grace Window',            fx: { comboGrace: 0.35 } },
+    { id: 'siphon_orb',         path: 'arcane', tier: 4, req: 'style_surge',        cost: 1, ico: '🫀', name: 'Vital Siphon',       desc: 'Heal +6 HP & +8 MP on Enemy Kill',          fx: { siphon: 1 } },
+    { id: 'archon_capstone',    path: 'arcane', tier: 5, req: 'siphon_orb',         cost: 2, ico: '👑', name: 'Archon Ascendant',   desc: '+25 Max HP · +25 Max MP · +22% Spell Dmg',  fx: { maxHp: 25, maxMp: 25, dmgMul: 0.22 } },
+
+    // Path 3: Chrono Mobility
+    { id: 'wind_step',          path: 'chrono', tier: 1, req: null,                 cost: 1, ico: '🍃', name: 'Zephyr Stride',      desc: '+14% Movement & Glide Speed',               fx: { speedMul: 0.14 } },
+    { id: 'quick_dash',         path: 'chrono', tier: 2, req: 'wind_step',          cost: 1, ico: '💨', name: 'Blink Echo',         desc: '-28% Dash Cooldown',                        fx: { dashCdMul: -0.28 } },
+    { id: 'sky_vault',          path: 'chrono', tier: 3, req: 'quick_dash',         cost: 1, ico: '🪽', name: 'Aether Vault',       desc: '+12% Jump Height · Mid-Air Double Jump!',   fx: { jumpMul: 0.12, airJumps: 1 } },
+    { id: 'iron_ward',          path: 'chrono', tier: 4, req: 'sky_vault',          cost: 1, ico: '🛡', name: 'Arcane Ward',        desc: '-25% Damage Taken from Foes & Bosses',      fx: { dmgTakenMul: -0.25 } },
+    { id: 'tempest_capstone',   path: 'chrono', tier: 5, req: 'iron_ward',          cost: 2, ico: '🌪', name: 'Stormwalker',        desc: '+20% Dash Speed · Shockwave Blast on Dash', fx: { dashSpdMul: 0.20, dashShockwave: 1 } },
+  ];
+
+  const skillState = {
+    points: 2, // Start with 2 free Skill Points so player can build immediately
+    earnedTotal: 2,
+    unlocked: new Set(),
+    modalOpen: false,
+    appliedHpBonus: 0,
+    appliedMpBonus: 0,
+    bonuses: {
+      dmgMul: 1.0,
+      radMul: 1.0,
+      ruinMul: 1.0,
+      fusionMul: 1.0,
+      bossMul: 1.0,
+      mpCostMul: 1.0,
+      mpRegenMul: 1.0,
+      comboGrace: 1.0,
+      siphon: 0,
+      maxHp: 0,
+      maxMp: 0,
+      speedMul: 1.0,
+      dashCdMul: 1.0,
+      jumpMul: 1.0,
+      airJumps: 0,
+      dmgTakenMul: 1.0,
+      dashSpdMul: 1.0,
+      dashShockwave: 0,
+    },
+  };
+
+  function recomputeSkillBonuses() {
+    const b = {
+      dmgMul: 1.0, radMul: 1.0, ruinMul: 1.0, fusionMul: 1.0, bossMul: 1.0,
+      mpCostMul: 1.0, mpRegenMul: 1.0, comboGrace: 1.0, siphon: 0,
+      maxHp: 0, maxMp: 0, speedMul: 1.0, dashCdMul: 1.0, jumpMul: 1.0,
+      airJumps: 0, dmgTakenMul: 1.0, dashSpdMul: 1.0, dashShockwave: 0,
+    };
+    for (const node of SKILL_NODES) {
+      if (!skillState.unlocked.has(node.id)) continue;
+      for (const [k, v] of Object.entries(node.fx)) {
+        if (k === 'siphon' || k === 'airJumps' || k === 'dashShockwave' || k === 'maxHp' || k === 'maxMp') {
+          b[k] += v;
+        } else {
+          b[k] += v;
+        }
+      }
+    }
+    b.mpCostMul = Math.max(0.5, b.mpCostMul);
+    b.dashCdMul = Math.max(0.42, b.dashCdMul);
+    b.dmgTakenMul = Math.max(0.45, b.dmgTakenMul);
+    skillState.bonuses = b;
+
+    // Apply delta maxHp/maxMp cleanly without shrinking current base growth
+    if (typeof player !== 'undefined' && player) {
+      const dh = b.maxHp - skillState.appliedHpBonus;
+      const dm = b.maxMp - skillState.appliedMpBonus;
+      if (dh !== 0) {
+        player.maxHp = Math.max(50, player.maxHp + dh);
+        if (dh > 0) player.hp = Math.min(player.maxHp, player.hp + dh);
+        else player.hp = Math.min(player.maxHp, player.hp);
+        skillState.appliedHpBonus = b.maxHp;
+      }
+      if (dm !== 0) {
+        player.maxMp = Math.max(50, player.maxMp + dm);
+        if (dm > 0) player.mp = Math.min(player.maxMp, player.mp + dm);
+        else player.mp = Math.min(player.maxMp, player.mp);
+        skillState.appliedMpBonus = b.maxMp;
+      }
+    }
+    updateSkillBadge();
+  }
+
+  function loadSkills() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SKILL_SAVE_KEY) || 'null');
+      if (!raw) return;
+      if (typeof raw.points === 'number') skillState.points = Math.max(0, raw.points);
+      if (typeof raw.earnedTotal === 'number') skillState.earnedTotal = Math.max(2, raw.earnedTotal);
+      if (Array.isArray(raw.unlocked)) {
+        skillState.unlocked = new Set(raw.unlocked.filter(id => SKILL_NODES.some(n => n.id === id)));
+      }
+    } catch (_) {}
+    recomputeSkillBonuses();
+  }
+
+  function saveSkills() {
+    try {
+      localStorage.setItem(SKILL_SAVE_KEY, JSON.stringify({
+        points: skillState.points,
+        earnedTotal: skillState.earnedTotal,
+        unlocked: [...skillState.unlocked],
+      }));
+    } catch (_) {}
+  }
+
+  function awardSkillPoints(n, reason = '') {
+    if (!n || n <= 0) return;
+    skillState.points += n;
+    skillState.earnedTotal += n;
+    saveSkills();
+    updateSkillBadge();
+    if (reason && typeof showToast === 'function') {
+      showToast(`+${n} Skill Point${n > 1 ? 's' : ''}! (${reason}) — Press K`);
+    }
+    if (skillState.modalOpen) renderSkillModal();
+  }
+
+  function unlockSkill(nodeId) {
+    const node = SKILL_NODES.find(n => n.id === nodeId);
+    if (!node) return false;
+    if (skillState.unlocked.has(nodeId)) return false;
+    if (node.req && !skillState.unlocked.has(node.req)) {
+      if (typeof showToast === 'function') showToast('Unlock the previous node first');
+      return false;
+    }
+    if (skillState.points < node.cost) {
+      if (typeof showToast === 'function') showToast(`Need ${node.cost} SP (have ${skillState.points})`);
+      return false;
+    }
+    skillState.points -= node.cost;
+    skillState.unlocked.add(nodeId);
+    recomputeSkillBonuses();
+    saveSkills();
+    if (typeof audio !== 'undefined' && audio.playChime) audio.playChime([523, 659, 784, 1046]);
+    if (typeof AW_ULTRA !== 'undefined' && AW_ULTRA.spawnTerrainRing) {
+      AW_ULTRA.spawnTerrainRing(player.x, player.z, 5.2, [1.0, 0.86, 0.36], 0.72, 2, 1.0);
+    }
+    if (typeof showToast === 'function') showToast(`Unlocked: ${node.name}!`);
+    renderSkillModal();
+    return true;
+  }
+
+  function respecSkills() {
+    if (skillState.unlocked.size === 0) return;
+    let refund = 0;
+    for (const node of SKILL_NODES) {
+      if (skillState.unlocked.has(node.id)) refund += node.cost;
+    }
+    skillState.unlocked.clear();
+    skillState.points += refund;
+    recomputeSkillBonuses();
+    saveSkills();
+    if (typeof showToast === 'function') showToast(`Skills reset! Refunded ${refund} SP`);
+    renderSkillModal();
+  }
+
+  function updateSkillBadge() {
+    const badge = document.getElementById('aw-sk-badge');
+    if (!badge) return;
+    badge.textContent = String(skillState.points);
+    badge.classList.toggle('show', skillState.points > 0);
+  }
+
+  function renderSkillModal() {
+    const board = document.getElementById('aw-sk-board');
+    const spEl = document.getElementById('aw-sk-sp-count');
+    const sumEl = document.getElementById('aw-sk-summary');
+    if (!board) return;
+    if (spEl) spEl.textContent = `${skillState.points} SP Available · ${skillState.unlocked.size}/${SKILL_NODES.length}`;
+
+    board.innerHTML = '';
+    for (const path of SKILL_PATHS) {
+      const col = document.createElement('div');
+      col.className = `aw-sk-col ${path.cls}`;
+      const hdr = document.createElement('div');
+      hdr.className = 'aw-sk-col-hdr';
+      hdr.textContent = path.label;
+      col.appendChild(hdr);
+
+      const nodes = SKILL_NODES.filter(n => n.path === path.id).sort((a, b) => a.tier - b.tier);
+      for (const n of nodes) {
+        const isUnlocked = skillState.unlocked.has(n.id);
+        const reqMet = !n.req || skillState.unlocked.has(n.req);
+        const canBuy = !isUnlocked && reqMet && skillState.points >= n.cost;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `aw-sk-node ${isUnlocked ? 'unlocked' : canBuy ? 'available' : 'locked'}`;
+        btn.dataset.skillId = n.id;
+        btn.innerHTML =
+          `<div class="aw-sk-ico">${n.ico}</div>` +
+          `<div class="aw-sk-meta"><div class="aw-sk-name">${n.name}</div><div class="aw-sk-desc">${n.desc}</div></div>` +
+          `<div class="aw-sk-cost">${isUnlocked ? '✓' : `${n.cost} SP`}</div>`;
+        btn.addEventListener('click', () => unlockSkill(n.id));
+        col.appendChild(btn);
+      }
+      board.appendChild(col);
+    }
+
+    if (sumEl) {
+      const b = skillState.bonuses;
+      const parts = [];
+      if (b.dmgMul > 1.001) parts.push(`DMG +${Math.round((b.dmgMul - 1) * 100)}%`);
+      if (b.radMul > 1.001) parts.push(`RAD +${Math.round((b.radMul - 1) * 100)}%`);
+      if (b.ruinMul > 1.001) parts.push(`RUIN +${Math.round((b.ruinMul - 1) * 100)}%`);
+      if (b.mpCostMul < 0.999) parts.push(`MP COST -${Math.round((1 - b.mpCostMul) * 100)}%`);
+      if (b.speedMul > 1.001) parts.push(`SPD +${Math.round((b.speedMul - 1) * 100)}%`);
+      if (b.airJumps > 0) parts.push(`AIR JUMP +${b.airJumps}`);
+      if (b.dmgTakenMul < 0.999) parts.push(`WARD -${Math.round((1 - b.dmgTakenMul) * 100)}%`);
+      sumEl.textContent = parts.length ? `Active: ${parts.join(' · ')}` : 'Active: Baseline · Earn SP via Level-Up (+1), Boss Kill (+2), Shrine (+1)';
+    }
+  }
+
+  function toggleSkillModal(force) {
+    const modal = document.getElementById('aw-skill-modal');
+    if (!modal) return;
+    const next = force !== undefined ? !!force : !skillState.modalOpen;
+    skillState.modalOpen = next;
+    modal.classList.toggle('open', next);
+    if (next) renderSkillModal();
+  }
+
+  // --- 15B. RESPONSIVE CONTROLS: COYOTE TIME, JUMP/DASH BUFFERS & AIR JUMP ---
+  const ctrlState = {
+    coyoteTimer: 0,
+    jumpBufTimer: 0,
+    dashBufTimer: 0,
+    airJumpsLeft: 0,
+    wasGrounded: true,
+    jumpRequested: false,
+  };
+
+  function requestJump() {
+    ctrlState.jumpBufTimer = 0.15;
+    ctrlState.jumpRequested = true;
+    return consumeBufferedJump();
+  }
+
+  function consumeBufferedJump() {
+    if (ctrlState.jumpBufTimer <= 0) return false;
+    const canGroundJump = player.grounded || ctrlState.coyoteTimer > 0;
+    const jumpVel = 11.4 * skillState.bonuses.jumpMul;
+    if (canGroundJump) {
+      player.vy = jumpVel;
+      player.grounded = false;
+      ctrlState.coyoteTimer = 0;
+      ctrlState.jumpBufTimer = 0;
+      ctrlState.jumpRequested = false;
+      ctrlState.airJumpsLeft = skillState.bonuses.airJumps;
+      player.landSquash = -0.32; // Stretch upward on takeoff!
+      if (typeof audio !== 'undefined' && audio.playJump) audio.playJump();
+      if (typeof spawnBurst === 'function') spawnBurst(player.x, player.y + 0.1, player.z, [0.95, 0.94, 0.85], 6, 3.5, 0.35, 0.3);
+      return true;
+    }
+    if (ctrlState.airJumpsLeft > 0) {
+      ctrlState.airJumpsLeft--;
+      player.vy = jumpVel * 0.94;
+      ctrlState.jumpBufTimer = 0;
+      ctrlState.jumpRequested = false;
+      player.landSquash = -0.28;
+      if (typeof audio !== 'undefined' && audio.playJump) audio.playJump();
+      if (typeof AW_ULTRA !== 'undefined' && AW_ULTRA.spawnTerrainRing) {
+        AW_ULTRA.spawnTerrainRing(player.x, player.z, 3.4, [0.56, 0.95, 1.0], 0.42, 0, 1.0);
+        AW_ULTRA.emitSwarmBurst({
+          x: player.x, y: player.y + 0.15, z: player.z, count: 32, spread: 0.55,
+          speedMin: 2, speedMax: 7, upBias: -0.5, lifeMin: 0.25, lifeMax: 0.65,
+          sizeMin: 12, sizeMax: 22, grav: 0.5, drag: 2.0, turb: 1.5,
+          c1: [0.56, 0.95, 1.0], c2: [0.95, 1.0, 1.0], shape: 5, ring: true,
+        });
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function requestDash() {
+    if (player.dashCd > 0) {
+      ctrlState.dashBufTimer = 0.14;
+      return false;
+    }
+    executeDash();
+    return true;
+  }
+
+  function executeDash() {
+    const mv = getMoveVector();
+    const dx = mv.len > 0.05 ? mv.wx : -Math.sin(cam.yaw);
+    const dz = mv.len > 0.05 ? mv.wz : -Math.cos(cam.yaw);
+    player.dashDirX = dx;
+    player.dashDirZ = dz;
+    player.dashTimer = 0.21;
+    player.dashCd = 0.95 * skillState.bonuses.dashCdMul;
+    ctrlState.dashBufTimer = 0;
+    cineState.fovPunch = Math.max(cineState.fovPunch, 6.2); // FOV rush!
+    const el = byId(ELEMENTS, spellSlots[player.activeSlot].element);
+    if (typeof spawnBurst === 'function') spawnBurst(player.x, player.y + 1.0, player.z, el.rgb, 12, 7, 0.45, 0.32);
+    if (typeof audio !== 'undefined' && audio.playDash) audio.playDash();
+    if (skillState.bonuses.dashShockwave > 0 && typeof AW_ULTRA !== 'undefined') {
+      AW_ULTRA.spawnTerrainRing(player.x, player.z, 5.4, el.rgb, 0.48, 0, 1.0);
+      if (typeof applyRadialImpulse === 'function') {
+        applyRadialImpulse(player.x, player.y + 0.5, player.z, 5.4, 16, 22, el.id, 5.0);
+      }
+    }
+  }
+
+  // --- 15C. CINEMATIC CAMERA DIRECTOR (FOV Punch, Letterbox, Kill-Cam) ---
+  const cineState = {
+    fovOffset: 0,
+    fovPunch: 0,
+    barsTimer: 0,
+    caption: '',
+    slowMoTimer: 0,
+    timeScale: 1.0,
+    celOutlines: true,
+  };
+
+  function triggerCinematic(caption = '', duration = 2.2, fovPulse = 4.5, slowMo = 0) {
+    cineState.barsTimer = Math.max(cineState.barsTimer, duration);
+    cineState.caption = caption || cineState.caption;
+    cineState.fovPunch = Math.max(cineState.fovPunch, fovPulse);
+    if (slowMo > 0) cineState.slowMoTimer = Math.max(cineState.slowMoTimer, slowMo);
+    document.body.classList.add('aw-cine-active');
+    const capEl = document.getElementById('aw-cine-caption');
+    if (capEl && caption) capEl.textContent = caption;
+  }
+
+  function updateCinematic(dt) {
+    // Smooth FOV punch & charging anticipation zoom
+    const chargeTarget = (typeof charging !== 'undefined' && charging) ? (-3.8 * (typeof chargeLevel === 'number' ? chargeLevel : 0)) : 0;
+    const dashTarget = player.dashTimer > 0 ? 6.5 : 0;
+    cineState.fovPunch *= Math.pow(0.08, dt);
+    const wantFov = chargeTarget + dashTarget + cineState.fovPunch;
+    cineState.fovOffset += (wantFov - cineState.fovOffset) * Math.min(1, dt * 8.5);
+
+    if (cineState.barsTimer > 0) {
+      cineState.barsTimer -= dt;
+      if (cineState.barsTimer <= 0) {
+        cineState.barsTimer = 0;
+        document.body.classList.remove('aw-cine-active');
+      }
+    }
+
+    if (cineState.slowMoTimer > 0) {
+      cineState.slowMoTimer -= dt;
+      cineState.timeScale = 0.36;
+    } else {
+      cineState.timeScale += (1.0 - cineState.timeScale) * Math.min(1, dt * 6.0);
+    }
+  }
+
+  function getFovOffset() {
+    return cineState.fovOffset;
+  }
+
+  function getTimeScale() {
+    return cineState.timeScale;
+  }
+
+  // --- 15D. 6-PLANE GRIBB-HARTMANN FRUSTUM CULLING (ZERO-GC) ---
+  const frustumPlanes = new Float32Array(24);
+  const cullStats = { tested: 0, culled: 0, lastCulled: 0, lastTested: 0 };
+
+  function extractFrustum(m) {
+    // Row extraction from column-major mat4: Left, Right, Bottom, Top, Near, Far
+    const setPlane = (idx, a, b, c, d) => {
+      const len = Math.hypot(a, b, c) || 1.0;
+      const o = idx * 4;
+      frustumPlanes[o] = a / len;
+      frustumPlanes[o + 1] = b / len;
+      frustumPlanes[o + 2] = c / len;
+      frustumPlanes[o + 3] = d / len;
+    };
+    setPlane(0, m[3] + m[0], m[7] + m[4], m[11] + m[8],  m[15] + m[12]); // Left
+    setPlane(1, m[3] - m[0], m[7] - m[4], m[11] - m[8],  m[15] - m[12]); // Right
+    setPlane(2, m[3] + m[1], m[7] + m[5], m[11] + m[9],  m[15] + m[13]); // Bottom
+    setPlane(3, m[3] - m[1], m[7] - m[5], m[11] - m[9],  m[15] - m[13]); // Top
+    setPlane(4, m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14]); // Near
+    setPlane(5, m[3] - m[2], m[7] - m[6], m[11] - m[10], m[15] - m[14]); // Far
+    cullStats.lastCulled = cullStats.culled;
+    cullStats.lastTested = cullStats.tested;
+    cullStats.tested = 0;
+    cullStats.culled = 0;
+  }
+
+  function sphereInFrustum(x, y, z, r = 1.5) {
+    cullStats.tested++;
+    for (let i = 0; i < 6; i++) {
+      const o = i * 4;
+      const d = frustumPlanes[o] * x + frustumPlanes[o + 1] * y + frustumPlanes[o + 2] * z + frustumPlanes[o + 3];
+      if (d < -r) {
+        cullStats.culled++;
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // --- 15E. DYNAMIC RESOLUTION SCALING (0.62x - 1.00x WITH HYSTERESIS) ---
+  const dynRes = {
+    enabled: true,
+    scale: 1.0,
+    minScale: 0.62,
+    maxScale: 1.0,
+    lowTimer: 0,
+    highTimer: 0,
+    cooldown: 0,
+    fpsEma: 60,
+  };
+
+  function stepDynamicRes(dt) {
+    if (dt > 0.001 && dt < 0.4) {
+      dynRes.fpsEma += (Math.min(120, 1.0 / dt) - dynRes.fpsEma) * 0.08;
+    }
+    if (!dynRes.enabled || (typeof qualityMode !== 'undefined' && qualityMode !== 'auto')) {
+      dynRes.scale = 1.0;
+      return;
+    }
+    if (dynRes.cooldown > 0) dynRes.cooldown -= dt;
+    if (dynRes.fpsEma < 40 && dynRes.scale > dynRes.minScale && dynRes.cooldown <= 0) {
+      dynRes.lowTimer += dt;
+      dynRes.highTimer = 0;
+      if (dynRes.lowTimer >= 1.2) {
+        dynRes.scale = Math.max(dynRes.minScale, Math.round((dynRes.scale - 0.08) * 100) / 100);
+        dynRes.lowTimer = 0;
+        dynRes.cooldown = 1.0;
+      }
+    } else if (dynRes.fpsEma >= 54 && dynRes.scale < dynRes.maxScale && dynRes.cooldown <= 0) {
+      dynRes.highTimer += dt;
+      dynRes.lowTimer = 0;
+      if (dynRes.highTimer >= 2.2) {
+        dynRes.scale = Math.min(dynRes.maxScale, Math.round((dynRes.scale + 0.06) * 100) / 100);
+        dynRes.highTimer = 0;
+        dynRes.cooldown = 1.0;
+      }
+    } else {
+      dynRes.lowTimer = Math.max(0, dynRes.lowTimer - dt * 0.5);
+      dynRes.highTimer = Math.max(0, dynRes.highTimer - dt * 0.5);
+    }
+  }
+
+  function getRenderScale() {
+    return dynRes.enabled ? dynRes.scale : 1.0;
+  }
+
+  function toggleDynRes() {
+    dynRes.enabled = !dynRes.enabled;
+    if (!dynRes.enabled) dynRes.scale = 1.0;
+    if (typeof showToast === 'function') showToast(`Dynamic Resolution: ${dynRes.enabled ? 'ON' : 'OFF'}`);
+    updateZenithButtons();
+  }
+
+  // --- 15F. HARDWARE GPU INSTANCING (ANGLE_instanced_arrays) ---
+  // Single draw call renders 320 swaying cel-shaded meadow tufts & glowing crystal blades!
+  let instExt = null;
+  let progInst = null;
+  let instGeomBuf = null;
+  let instNorBuf = null;
+  let instDataBuf = null;
+  let instVertCount = 0;
+  let instTotalCount = 320;
+  let instEnabled = true;
+
+  function initGPUInstancing() {
+    try {
+      instExt = gl.getExtension('ANGLE_instanced_arrays');
+      if (!instExt) return;
+
+      const vsSrc = `${FPREC}
+        attribute vec3 aPos;
+        attribute vec3 aNor;
+        attribute vec4 aInstPos;   // xyz = world root, w = uniform scale
+        attribute vec4 aInstCol;   // rgb = base tint, a = emissive/crystal flag (0=grass, 1=crystal)
+        attribute vec4 aInstMeta;  // x = yaw, y = phase, z = leanX, w = leanZ
+
+        uniform mat4 uVP;
+        uniform float uTime;
+        uniform vec3 uPlayerPos;
+
+        varying vec3 vNor;
+        varying vec3 vCol;
+        varying vec3 vWorld;
+        varying float vEm;
+        varying float vTip;
+
+        void main() {
+          float tip = clamp(aPos.y / 1.15, 0.0, 1.0);
+          float cs = cos(aInstMeta.x), sn = sin(aInstMeta.x);
+          vec3 lp = aPos * aInstPos.w;
+          vec3 wp = vec3(
+            lp.x * cs + lp.z * sn,
+            lp.y,
+            -lp.x * sn + lp.z * cs
+          ) + aInstPos.xyz;
+
+          // Vertex-shader wind sway + player-proximity bend!
+          float gust = sin(uTime * 2.1 + aInstMeta.y + wp.x * 0.22 + wp.z * 0.18);
+          float flutter = cos(uTime * 3.7 + aInstMeta.y * 2.1) * 0.08;
+          float swayAmt = (aInstCol.a > 0.5 ? 0.03 : 0.22) * tip * tip * aInstPos.w;
+          wp.x += (gust * 0.85 + flutter + aInstMeta.z) * swayAmt;
+          wp.z += (gust * 0.45 - flutter + aInstMeta.w) * swayAmt;
+
+          vec2 toHero = wp.xz - uPlayerPos.xz;
+          float hDist = length(toHero);
+          if (hDist < 2.2 && hDist > 0.01 && aInstCol.a < 0.5) {
+            float push = (1.0 - hDist / 2.2) * tip * 0.68;
+            wp.xz += (toHero / hDist) * push;
+            wp.y -= push * 0.28;
+          }
+
+          vec3 wn = vec3(aNor.x * cs + aNor.z * sn, aNor.y, -aNor.x * sn + aNor.z * cs);
+          vNor = normalize(wn);
+          vCol = aInstCol.rgb;
+          vEm = aInstCol.a;
+          vWorld = wp;
+          vTip = tip;
+          gl_Position = uVP * vec4(wp, 1.0);
+        }
+      `;
+
+      const fsSrc = `${FPREC}
+        uniform vec3 uLightDir;
+        uniform vec3 uSunColor;
+        uniform vec3 uFogColor;
+        uniform vec3 uCamPos;
+        uniform float uTime;
+
+        varying vec3 vNor;
+        varying vec3 vCol;
+        varying vec3 vWorld;
+        varying float vEm;
+        varying float vTip;
+
+        void main() {
+          vec3 N = normalize(vNor);
+          vec3 L = normalize(uLightDir);
+          vec3 V = normalize(uCamPos - vWorld);
+
+          // Crisp 3-band cel-shaded toon diffuse ramp + Fresnel rim glow!
+          float ndl = max(dot(N, L), 0.0);
+          float toon = smoothstep(0.08, 0.22, ndl) * 0.52 + smoothstep(0.54, 0.68, ndl) * 0.34 + 0.34;
+          float fres = pow(max(1.0 - max(dot(N, V), 0.0), 0.0), 3.0);
+
+          vec3 col = vCol * mix(0.62, 1.24, vTip);
+          if (vEm > 0.5) {
+            float pulse = 0.85 + 0.15 * sin(uTime * 3.4 + vWorld.x * 0.7);
+            col = col * (0.95 + 0.55 * pulse) + vec3(0.45, 0.90, 1.0) * fres * 0.65;
+          } else {
+            col = col * toon * mix(vec3(0.76, 0.86, 0.96), uSunColor, 0.55) + vec3(0.85, 0.95, 0.62) * fres * 0.18;
+          }
+
+          // Height-weighted atmospheric fog matching world pass!
+          float dist = length(vWorld - uCamPos);
+          float hFog = exp(-max(0.0, vWorld.y - 1.5) * 0.08);
+          float fogAmt = clamp((1.0 - exp(-dist * dist * 0.00018)) * (0.68 + 0.32 * hFog), 0.0, 0.92);
+          col = mix(col, uFogColor, fogAmt);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `;
+
+      const p = gl.createProgram();
+      const vs = gl.createShader(gl.VERTEX_SHADER);
+      gl.shaderSource(vs, vsSrc);
+      gl.compileShader(vs);
+      if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) {
+        console.error('[AW_ZENITH INST VS]', gl.getShaderInfoLog(vs));
+        return;
+      }
+      const fs = gl.createShader(gl.FRAGMENT_SHADER);
+      gl.shaderSource(fs, fsSrc);
+      gl.compileShader(fs);
+      if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
+        console.error('[AW_ZENITH INST FS]', gl.getShaderInfoLog(fs));
+        return;
+      }
+      gl.attachShader(p, vs);
+      gl.attachShader(p, fs);
+      gl.bindAttribLocation(p, 0, 'aPos');
+      gl.bindAttribLocation(p, 1, 'aNor');
+      gl.bindAttribLocation(p, 2, 'aInstPos');
+      gl.bindAttribLocation(p, 3, 'aInstCol');
+      gl.bindAttribLocation(p, 4, 'aInstMeta');
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        console.error('[AW_ZENITH INST LINK]', gl.getProgramInfoLog(p));
+        return;
+      }
+      const uniforms = {};
+      const nu = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+      for (let i = 0; i < nu; i++) {
+        const info = gl.getActiveUniform(p, i);
+        uniforms[info.name] = gl.getUniformLocation(p, info.name);
+      }
+      progInst = { p, uniforms };
+
+      // Build sculpted 3-blade grass tuft / crystal cluster mesh
+      const pos = [];
+      const nor = [];
+      const addBlade = (ox, oz, ang, w, h, tilt) => {
+        const cs = Math.cos(ang), sn = Math.sin(ang);
+        const p0 = [-w, 0, 0], p1 = [w, 0, 0], p2 = [0, h, tilt];
+        const rx = (v) => [ox + v[0] * cs + v[2] * sn, v[1], oz - v[0] * sn + v[2] * cs];
+        const a = rx(p0), b = rx(p1), c = rx(p2);
+        const nx = sn, ny = 0.25, nz = cs;
+        pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+        nor.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+        // Back face for crisp double-sided silhouette without disabling cull or needing tricks
+        pos.push(b[0], b[1], b[2], a[0], a[1], a[2], c[0], c[1], c[2]);
+        nor.push(-nx, ny, -nz, -nx, ny, -nz, -nx, ny, -nz);
+      };
+      addBlade(0, 0, 0.0, 0.16, 1.15, 0.14);
+      addBlade(0.14, 0.08, 2.09, 0.14, 0.92, 0.12);
+      addBlade(-0.12, 0.10, 4.18, 0.14, 0.88, 0.12);
+
+      instVertCount = pos.length / 3;
+      instGeomBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, instGeomBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
+
+      instNorBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, instNorBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(nor), gl.STATIC_DRAW);
+
+      // Pack 320 instances x 12 floats (aInstPos4, aInstCol4, aInstMeta4)
+      const data = new Float32Array(instTotalCount * 12);
+      let placed = 0;
+      let tries = 0;
+      while (placed < instTotalCount && tries < 2400) {
+        tries++;
+        const a = Math.random() * Math.PI * 2;
+        const r = 10.5 + Math.random() * 44.0;
+        const x = Math.cos(a) * r;
+        const z = Math.sin(a) * r;
+        const y = getTerrainHeight(x, z);
+        if (y < WATER_LEVEL + 0.35 || y > 14.0) continue;
+        const isCrystal = placed % 11 === 0;
+        const o = placed * 12;
+        data[o]     = x;
+        data[o + 1] = y - 0.05;
+        data[o + 2] = z;
+        data[o + 3] = isCrystal ? (0.48 + Math.random() * 0.38) : (0.55 + Math.random() * 0.58);
+        if (isCrystal) {
+          data[o + 4] = placed % 22 === 0 ? 0.38 : 0.72;
+          data[o + 5] = placed % 22 === 0 ? 0.88 : 0.52;
+          data[o + 6] = 1.0;
+          data[o + 7] = 1.0; // emissive crystal flag
+        } else {
+          const lush = 0.85 + Math.random() * 0.30;
+          data[o + 4] = 0.31 * lush;
+          data[o + 5] = 0.72 * lush;
+          data[o + 6] = 0.30 * lush;
+          data[o + 7] = 0.0; // swaying meadow grass
+        }
+        data[o + 8]  = Math.random() * 6.28318;
+        data[o + 9]  = Math.random() * 6.28318;
+        data[o + 10] = (Math.random() - 0.5) * 0.35;
+        data[o + 11] = (Math.random() - 0.5) * 0.35;
+        placed++;
+      }
+      instTotalCount = placed;
+      instDataBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, instDataBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, placed * 12), gl.STATIC_DRAW);
+    } catch (err) {
+      console.error('[AW_ZENITH INST INIT]', err);
+      progInst = null;
+    }
+  }
+
+  function getInstDrawCount() {
+    if (!instEnabled || !progInst || !instExt || instTotalCount <= 0) return 0;
+    if (qualityLevel === 'low') return Math.min(instTotalCount, 96);
+    if (qualityLevel === 'med') return Math.min(instTotalCount, 180);
+    return instTotalCount;
+  }
+
+  function renderInstanced(vpMatArg, tm) {
+    const count = getInstDrawCount();
+    if (count <= 0) return;
+    gl.useProgram(progInst.p);
+    gl.uniformMatrix4fv(progInst.uniforms.uVP, false, vpMatArg);
+    gl.uniform1f(progInst.uniforms.uTime, typeof simTime === 'number' ? simTime : 0);
+    gl.uniform3f(progInst.uniforms.uPlayerPos, player.x, player.y, player.z);
+    gl.uniform3f(progInst.uniforms.uCamPos, cam.x, cam.y, cam.z);
+    if (tm) {
+      gl.uniform3fv(progInst.uniforms.uLightDir, tm.lightDir);
+      gl.uniform3fv(progInst.uniforms.uSunColor, tm.sun);
+      gl.uniform3fv(progInst.uniforms.uFogColor, tm.fog);
+    }
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, instGeomBuf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    instExt.vertexAttribDivisorANGLE(0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, instNorBuf);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    instExt.vertexAttribDivisorANGLE(1, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, instDataBuf);
+    const stride = 12 * 4;
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 0);
+    instExt.vertexAttribDivisorANGLE(2, 1);
+
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, 16);
+    instExt.vertexAttribDivisorANGLE(3, 1);
+
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 4, gl.FLOAT, false, stride, 32);
+    instExt.vertexAttribDivisorANGLE(4, 1);
+
+    instExt.drawArraysInstancedANGLE(gl.TRIANGLES, 0, instVertCount, count);
+
+    // Crucial WebGL1 divisor cleanup so subsequent non-instanced passes draw normally!
+    instExt.vertexAttribDivisorANGLE(2, 0);
+    instExt.vertexAttribDivisorANGLE(3, 0);
+    instExt.vertexAttribDivisorANGLE(4, 0);
+    gl.disableVertexAttribArray(2);
+    gl.disableVertexAttribArray(3);
+    gl.disableVertexAttribArray(4);
+  }
+
+  // --- 15G. SANDBOX STUDIO EXTRA CONTROLS & TELEMETRY ---
+  function injectSandboxControls() {
+    const panel = document.getElementById('aw-sandbox-panel');
+    const statsEl = document.getElementById('aw-sb-stats');
+    if (!panel || !statsEl || document.getElementById('aw-sb-zenith-sec')) return;
+    const sec = document.createElement('div');
+    sec.className = 'aw-sb-sec';
+    sec.id = 'aw-sb-zenith-sec';
+    sec.innerHTML =
+      '<div class="aw-sb-title">Progression &amp; Performance</div>' +
+      '<div class="aw-sb-grid">' +
+      '<button class="aw-sb-btn" id="aw-z-skills">🌟 Skill Tree (K)</button>' +
+      '<button class="aw-sb-btn" id="aw-z-dynres">📐 DynRes: ON</button>' +
+      '<button class="aw-sb-btn" id="aw-z-inst">🌿 Instancing: ON</button>' +
+      '<button class="aw-sb-btn" id="aw-z-cel">✒ Cel Outline: ON</button>' +
+      '</div>';
+    panel.insertBefore(sec, statsEl);
+
+    document.getElementById('aw-z-skills').addEventListener('click', () => {
+      if (typeof AW_ULTRA !== 'undefined') AW_ULTRA.toggleSandboxPanel(false);
+      toggleSkillModal(true);
+    });
+    document.getElementById('aw-z-dynres').addEventListener('click', toggleDynRes);
+    document.getElementById('aw-z-inst').addEventListener('click', () => {
+      instEnabled = !instEnabled;
+      updateZenithButtons();
+      if (typeof showToast === 'function') showToast(`GPU Instancing: ${instEnabled ? 'ON' : 'OFF'}`);
+    });
+    document.getElementById('aw-z-cel').addEventListener('click', () => {
+      cineState.celOutlines = !cineState.celOutlines;
+      updateZenithButtons();
+      if (typeof showToast === 'function') showToast(`Cel Outlines: ${cineState.celOutlines ? 'ON' : 'OFF'}`);
+    });
+    updateZenithButtons();
+  }
+
+  function updateZenithButtons() {
+    const dr = document.getElementById('aw-z-dynres');
+    const ins = document.getElementById('aw-z-inst');
+    const cel = document.getElementById('aw-z-cel');
+    if (dr) { dr.textContent = `📐 DynRes: ${dynRes.enabled ? 'ON' : 'OFF'}`; dr.classList.toggle('active', dynRes.enabled); }
+    if (ins) { ins.textContent = `🌿 Instancing: ${instEnabled ? 'ON' : 'OFF'}`; ins.classList.toggle('active', instEnabled && !!progInst); }
+    if (cel) { cel.textContent = `✒ Cel Outline: ${cineState.celOutlines ? 'ON' : 'OFF'}`; cel.classList.toggle('active', cineState.celOutlines); }
+  }
+
+  let telTimer = 0;
+  function updateTelemetry(dt) {
+    telTimer -= dt;
+    if (telTimer > 0) return;
+    telTimer = 0.4;
+    const pill = document.getElementById('aw-telemetry-pill');
+    if (pill && typeof AW_ULTRA !== 'undefined') {
+      const us = AW_ULTRA.getDebugStats();
+      const gpuPts = (us.swarmCap + us.weatherCap).toLocaleString();
+      const resPct = Math.round(getRenderScale() * 100);
+      pill.textContent = `GPU: ${gpuPts} · Inst: ${getInstDrawCount()} · Cull: ${cullStats.lastCulled} · Res: ${resPct}% · ${Math.round(dynRes.fpsEma)} FPS`;
+    }
+  }
+
+  // --- 15H. LIFECYCLE & PUBLIC API ---
+  let initialized = false;
+  function init() {
+    if (initialized) return;
+    initialized = true;
+    loadSkills();
+    initGPUInstancing();
+    injectSandboxControls();
+
+    const skBtn = document.getElementById('btn-skills');
+    if (skBtn) skBtn.addEventListener('click', () => toggleSkillModal());
+    const closeBtn = document.getElementById('aw-sk-close');
+    if (closeBtn) closeBtn.addEventListener('click', () => toggleSkillModal(false));
+    const respecBtn = document.getElementById('aw-sk-respec');
+    if (respecBtn) respecBtn.addEventListener('click', respecSkills);
+
+    const modal = document.getElementById('aw-skill-modal');
+    if (modal) modal.addEventListener('click', (e) => {
+      if (e.target === modal) toggleSkillModal(false);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'k' || e.key === 'K') {
+        if (typeof charStudioOpen !== 'undefined' && charStudioOpen) return;
+        if (typeof grimoireOpen !== 'undefined' && grimoireOpen) return;
+        toggleSkillModal();
+      } else if (e.key === 'Escape' && skillState.modalOpen) {
+        toggleSkillModal(false);
+      }
+    });
+    updateSkillBadge();
+  }
+
+  function update(dt) {
+    if (!initialized) init();
+    const sDt = Math.min(0.05, Math.max(0.0001, dt || 0.016));
+    // Coyote time & input buffer decay
+    if (player.grounded) {
+      ctrlState.coyoteTimer = 0.14;
+      ctrlState.airJumpsLeft = skillState.bonuses.airJumps;
+    } else if (ctrlState.coyoteTimer > 0) {
+      ctrlState.coyoteTimer = Math.max(0, ctrlState.coyoteTimer - sDt);
+    }
+    if (ctrlState.jumpBufTimer > 0) {
+      ctrlState.jumpBufTimer = Math.max(0, ctrlState.jumpBufTimer - sDt);
+      if (player.grounded) consumeBufferedJump();
+    }
+    if (ctrlState.dashBufTimer > 0) {
+      ctrlState.dashBufTimer = Math.max(0, ctrlState.dashBufTimer - sDt);
+      if (player.dashCd <= 0) executeDash();
+    }
+    ctrlState.wasGrounded = player.grounded;
+
+    // Bonus passive mana regen from Skill Tree
+    if (skillState.bonuses.mpRegenMul > 1.0 && typeof started !== 'undefined' && started && !charStudioOpen) {
+      player.mp = Math.min(player.maxMp, player.mp + (skillState.bonuses.mpRegenMul - 1.0) * 8.5 * sDt);
+    }
+
+    updateCinematic(sDt);
+    stepDynamicRes(sDt);
+    updateTelemetry(sDt);
+  }
+
+  function onEnemyKilled() {
+    if (skillState.bonuses.siphon > 0) {
+      player.hp = Math.min(player.maxHp, player.hp + 6 * skillState.bonuses.siphon);
+      player.mp = Math.min(player.maxMp, player.mp + 8 * skillState.bonuses.siphon);
+    }
+  }
+
+  function getDebugStats() {
+    return {
+      progInst: !!progInst,
+      instExtSupported: !!instExt,
+      instCount: getInstDrawCount(),
+      instEnabled,
+      dynRes: { enabled: dynRes.enabled, scale: dynRes.scale, fpsEma: Math.round(dynRes.fpsEma) },
+      frustum: { lastTested: cullStats.lastTested, lastCulled: cullStats.lastCulled },
+      skills: {
+        points: skillState.points,
+        unlocked: [...skillState.unlocked],
+        bonuses: { ...skillState.bonuses },
+        modalOpen: skillState.modalOpen,
+      },
+      controls: {
+        coyote: ctrlState.coyoteTimer,
+        jumpBuf: ctrlState.jumpBufTimer,
+        dashBuf: ctrlState.dashBufTimer,
+        airJumpsLeft: ctrlState.airJumpsLeft,
+      },
+      cinematic: {
+        fovOffset: cineState.fovOffset,
+        barsActive: cineState.barsTimer > 0,
+        timeScale: cineState.timeScale,
+        celOutlines: cineState.celOutlines,
+      },
+    };
+  }
+
+  return {
+    init,
+    update,
+    renderInstanced,
+    extractFrustum,
+    sphereInFrustum,
+    requestJump,
+    requestDash,
+    triggerCinematic,
+    getFovOffset,
+    getTimeScale,
+    getRenderScale,
+    toggleDynRes,
+    toggleSkillModal,
+    unlockSkill,
+    respecSkills,
+    awardSkillPoints,
+    onEnemyKilled,
+    getBonuses: () => skillState.bonuses,
+    shouldDrawOutlines: () => cineState.celOutlines,
+    getDebugStats,
+    SKILL_NODES,
+  };
+})();
+
 // Initialize UI & Start Loop
 AW_ULTRA.init();
+AW_ZENITH.init();
 renderCharStudio();
 updateSpellBar();
 updateHud();
@@ -17302,7 +18560,9 @@ function frame(ts) {
     return;
   }
 
-  update(rawDt);
+  const _tScale = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getTimeScale() : 1.0;
+  AW_ZENITH.update(rawDt);
+  update(rawDt * _tScale);
   render();
   if (started) updateHud();
   drawSigilPreview();
