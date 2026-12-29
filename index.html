@@ -2582,6 +2582,14 @@ const smoothstep = (e0, e1, x) => {
   const t = clamp((x - e0) / (e1 - e0), 0, 1);
   return t * t * (3 - 2 * t);
 };
+const easeOutQuad = t => { const x = clamp(t, 0, 1); return 1 - (1 - x) * (1 - x); };
+const easeInQuad = t => { const x = clamp(t, 0, 1); return x * x; };
+const easeInOutQuad = t => { const x = clamp(t, 0, 1); return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; };
+const easeOutCubic = t => { const x = clamp(t, 0, 1); return 1 - Math.pow(1 - x, 3); };
+const easeInCubic = t => { const x = clamp(t, 0, 1); return x * x * x; };
+const easeOutExpo = t => { const x = clamp(t, 0, 1); return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x); };
+const easeOutBack = t => { const x = clamp(t, 0, 1); const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const easeInBack = t => { const x = clamp(t, 0, 1); const c1 = 1.70158, c3 = c1 + 1; return c3 * x * x * x - c1 * x * x; };
 
 // ============================================================
 // 4. OPEN WORLD TERRAIN, BIOMES & LANDMARKS
@@ -2882,7 +2890,9 @@ function createProg(vs, fs) {
   if (vs.includes('aPos')) gl.bindAttribLocation(p, 0, 'aPos');
   if (vs.includes('aNor')) gl.bindAttribLocation(p, 1, 'aNor');
   if (vs.includes('aUV')) gl.bindAttribLocation(p, 1, 'aUV');
+  if (vs.includes('aParam')) gl.bindAttribLocation(p, 1, 'aParam');
   if (vs.includes('aCol')) gl.bindAttribLocation(p, 2, 'aCol');
+  if (vs.includes('aSize')) gl.bindAttribLocation(p, 3, 'aSize');
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
     console.error(gl.getProgramInfoLog(p));
@@ -3043,17 +3053,20 @@ const WORLD_FS = `${FPREC}
       lit += base * uSunColor * (backSun * 0.36);
     }
 
-    // 6 Live Dynamic Magic & Sanctuary Point Lights (spells, beams, braziers, campfires, shrines, boat!)
+    // 6 Live Dynamic Magic & Sanctuary Point Lights (spells, explosions, beams, braziers, campfires!)
     for (int li = 0; li < 6; li++) {
       vec3 ld = uDynPos[li].xyz - vWorldPos;
       float ld2 = dot(ld, ld);
-      float att = uDynPos[li].w / (1.0 + ld2 * 0.095);
-      if (att > 0.01) {
+      float att = uDynPos[li].w / (1.0 + ld2 * 0.068);
+      if (att > 0.008) {
         vec3 lDir = ld * inversesqrt(max(ld2, 0.001));
-        float lndl = max(dot(n, lDir), 0.18);
+        float rawLd = dot(n, lDir);
+        float lndl = smoothstep(-0.35, 0.85, rawLd) * 0.82 + 0.18;
         vec3 lh = normalize(lDir + viewDir);
-        float lSpec = pow(max(dot(n, lh), 0.0001), 20.0) * 0.32 * step(0.4, uTexMode);
-        lit += base * uDynCol[li] * (att * lndl * 1.38) + uDynCol[li] * (att * (lSpec + rim * 0.24));
+        float lSpec = pow(max(dot(n, lh), 0.0001), 18.0) * 0.38 * step(0.4, uTexMode);
+        float treeCatch = (uTexMode > 3.5) ? (0.42 * pow(max(dot(-viewDir, lDir), 0.0), 2.0) + 0.24) : 0.0;
+        float heroCatch = (uTexMode > 2.5 && uTexMode < 3.5) ? (rim * 0.45) : (rim * 0.24);
+        lit += base * uDynCol[li] * (att * (lndl * 1.48 + treeCatch)) + uDynCol[li] * (att * (lSpec + heroCatch));
       }
     }
     // Crisp sunlit rim highlight
@@ -3327,72 +3340,292 @@ const WATER_FS = `${FPREC}
   }
 `;
 
-// Billboard additive/alpha soft particle, shadow & textured rune circle shader
+// Billboard additive/alpha soft particle, shadow, ground scorch & turbulent ring shader
 const PART_VS = `${FPREC}
   attribute vec3 aPos;
   attribute vec2 aUV;
   uniform mat4 uVP;
   varying vec2 vUV;
+  varying vec3 vWorldPos;
   void main() {
     vUV = aUV;
+    vWorldPos = aPos;
     gl_Position = uVP * vec4(aPos, 1.0);
   }
 `;
 const PART_FS = `${FPREC}
   varying vec2 vUV;
+  varying vec3 vWorldPos;
   uniform vec4 uColor;
-  uniform float uMode; // 0 = soft glow, 1 = ring, 2 = shadow, 3 = rune circle texture
+  uniform vec3 uCol2;
+  uniform float uMode; // 0 = soft glow, 1 = ring, 2 = shadow, 3 = rune, 4 = scorch mark + fissures, 5 = turbulent flame/energy ring
+  uniform float uTime;
+  uniform float uDissolve;
+  uniform float uSoftGround;
   uniform sampler2D uTexRune;
+  uniform sampler2D uTexNoise;
+  uniform sampler2D uTexHeight;
   void main() {
     vec2 p = vUV * 2.0 - 1.0;
     float d = length(p);
     if (d > 1.0) discard;
-    float a = 0.0;
+    float groundFade = 1.0;
+    if (uSoftGround > 0.5) {
+      vec2 hUV = clamp((vWorldPos.xz + 126.0) / 252.0, 0.0, 1.0);
+      float gY = texture2D(uTexHeight, hUV).r * 48.0 - 4.0;
+      groundFade = smoothstep(-0.18, 0.72, vWorldPos.y - gY);
+    }
     if (uMode < 0.5) {
-      a = pow(max(1.0 - d, 0.0001), 1.9);
+      float n = texture2D(uTexNoise, vUV * 1.3 + vec2(uTime * 0.14, -uTime * 0.22)).r;
+      float a = pow(max(1.0 - d, 0.0001), 1.85) * (0.86 + 0.24 * n);
+      gl_FragColor = vec4(uColor.rgb, uColor.a * a * groundFade);
     } else if (uMode < 1.5) {
       float ring = smoothstep(0.66, 0.84, d) * (1.0 - smoothstep(0.86, 1.0, d));
       float inner = (1.0 - d) * 0.14;
-      a = ring + inner;
+      gl_FragColor = vec4(uColor.rgb, uColor.a * (ring + inner) * groundFade);
     } else if (uMode < 2.5) {
-      a = pow(max(1.0 - d, 0.0001), 2.1) * 0.46;
-    } else {
+      float a = pow(max(1.0 - d, 0.0001), 2.1) * 0.46;
+      gl_FragColor = vec4(uColor.rgb, uColor.a * a);
+    } else if (uMode < 3.5) {
       vec4 rt = texture2D(uTexRune, vUV);
-      a = rt.a;
+      gl_FragColor = vec4(uColor.rgb, uColor.a * rt.a);
+    } else if (uMode < 4.5) {
+      // Mode 4: Noise-dissolved charred scorch crater with glowing cooling magma veins
+      float n1 = texture2D(uTexNoise, vUV * 1.6 + vec2(0.17, 0.43)).r;
+      float n2 = texture2D(uTexNoise, vUV * 3.1 - vec2(uTime * 0.03, 0.27)).g;
+      float scorchMask = (1.0 - smoothstep(0.32, 0.96, d + (n1 - 0.5) * 0.36)) * (0.68 + 0.32 * n2);
+      float dissolveCut = smoothstep(uDissolve * 0.85, uDissolve * 0.85 + 0.16, n1 * 0.6 + (1.0 - d) * 0.4);
+      scorchMask *= dissolveCut;
+      float emberHeat = clamp(1.0 - uDissolve * 1.15, 0.0, 1.0);
+      float vein = smoothstep(0.085, 0.01, abs(n1 - n2)) * (1.0 - smoothstep(0.12, 0.78, d)) * emberHeat;
+      float coreGlow = (1.0 - smoothstep(0.0, 0.52, d)) * (0.45 + 0.55 * n1) * emberHeat * 0.65;
+      vec3 col = mix(uColor.rgb, uCol2 * 1.25, clamp(vein + coreGlow, 0.0, 1.0));
+      float a = clamp(uColor.a * scorchMask + (vein * 0.85 + coreGlow * 0.45), 0.0, 0.96);
+      gl_FragColor = vec4(col, a);
+    } else {
+      // Mode 5: Turbulent scrolling-noise shockwave fire/energy ring
+      float ang = atan(p.y + 0.0001, p.x + 0.0002) * 0.1591549 + 0.5;
+      float n1 = texture2D(uTexNoise, vec2(ang * 3.0 + uTime * 0.45, d * 1.2 - uTime * 0.95)).r;
+      float n2 = texture2D(uTexNoise, vec2(ang * 5.0 - uTime * 0.62, d * 1.8 - uTime * 1.35)).g;
+      float turb = n1 * 0.62 + n2 * 0.38;
+      float band = d + (turb - 0.5) * 0.24;
+      float ring = smoothstep(0.56, 0.78, band) * (1.0 - smoothstep(0.84, 1.02, band));
+      float diss = smoothstep(uDissolve, uDissolve + 0.18, turb + (1.0 - d) * 0.25);
+      vec3 col = mix(uColor.rgb, uCol2, clamp(turb * 0.68 + ring * 0.35, 0.0, 1.0));
+      gl_FragColor = vec4(col, uColor.a * ring * diss * groundFade);
     }
-    gl_FragColor = vec4(uColor.rgb, uColor.a * a);
   }
 `;
 
-// GPU-Accelerated Pooled Point-Sprite Particle Shader (1,200 particles in 1 draw call!)
+// Dedicated Volumetric 3D Spell Shader (Scrolling UV Noise Dissolve + Vertex Boiling + Fresnel Glow + Soft Ground Fade!)
+const VFX_VS = `${FPREC}
+  attribute vec3 aPos;
+  attribute vec3 aNor;
+  attribute vec3 aCol;
+  uniform mat4 uVP;
+  uniform mat4 uModel;
+  uniform mat3 uNormalMat;
+  uniform float uTime;
+  uniform float uTurb;
+  varying vec3 vNor;
+  varying vec3 vWorldPos;
+  varying vec3 vObjPos;
+  void main() {
+    vec3 pos = aPos;
+    vec3 nObj = normalize(aNor);
+    vObjPos = pos;
+    if (uTurb > 0.001) {
+      float w1 = sin(pos.x * 5.2 + pos.y * 6.4 - uTime * 10.5);
+      float w2 = cos(pos.z * 5.8 - pos.y * 4.9 + uTime * 8.2);
+      pos += nObj * (w1 * w2 * uTurb);
+    }
+    vec4 wp = uModel * vec4(pos, 1.0);
+    vWorldPos = wp.xyz;
+    vNor = normalize(uNormalMat * nObj);
+    gl_Position = uVP * wp;
+  }
+`;
+const VFX_FS = `${FPREC}
+  varying vec3 vNor;
+  varying vec3 vWorldPos;
+  varying vec3 vObjPos;
+  uniform vec3 uCamPos;
+  uniform float uTime;
+  uniform vec3 uCol1;
+  uniform vec3 uCol2;
+  uniform float uAlpha;
+  uniform float uDissolve;
+  uniform float uEdgeWidth;
+  uniform float uFresPow;
+  uniform float uVfxMode; // 0 = fire/element core & cloud, 1 = Fresnel dome/shield, 2 = vortex funnel, 3 = beam sheath
+  uniform float uSoftGround;
+  uniform sampler2D uTexNoise;
+  uniform sampler2D uTexHeight;
+  void main() {
+    vec3 n = normalize(vNor);
+    vec3 viewDir = normalize(uCamPos - vWorldPos);
+    float ndv = abs(dot(n, viewDir));
+    float fres = pow(max(1.0 - ndv, 0.0001), max(0.4, uFresPow));
+
+    vec2 uvA = vObjPos.xy * 0.54 + vec2(uTime * 0.34, -uTime * 1.15);
+    vec2 uvB = vObjPos.zy * 0.68 + vec2(-uTime * 0.42, -uTime * 1.52);
+    if (uVfxMode > 1.5 && uVfxMode < 2.5) {
+      uvA = vec2(vWorldPos.x * 0.24 + vWorldPos.z * 0.24 - uTime * 0.68, vWorldPos.y * 0.28 - uTime * 1.45);
+      uvB = vec2(vWorldPos.x * 0.46 - vWorldPos.z * 0.40 + uTime * 0.85, vWorldPos.y * 0.48 - uTime * 2.05);
+    } else if (uVfxMode > 2.5) {
+      uvA = vec2(vObjPos.x * 0.9 + uTime * 0.5, vObjPos.y * 0.45 - uTime * 3.4);
+      uvB = vec2(vObjPos.z * 1.2 - uTime * 0.6, vObjPos.y * 0.85 - uTime * 4.8);
+    }
+
+    float nA = texture2D(uTexNoise, uvA).r;
+    float nB = texture2D(uTexNoise, uvB + vec2(nA * 0.26, -nA * 0.18)).g;
+    float turb = nA * 0.58 + nB * 0.42;
+
+    float dCut = clamp(uDissolve, 0.0, 0.98);
+    float dEdge = max(0.08, uEdgeWidth);
+    float rimSoft = pow(smoothstep(0.04, 0.72, ndv), 1.35);
+    float dissolveMask = smoothstep(dCut, dCut + dEdge, turb * (uVfxMode < 0.5 ? (0.42 + 0.58 * ndv) : 1.0) + (uVfxMode >= 0.5 ? fres * 0.16 : 0.0));
+    if (dissolveMask <= 0.01) discard;
+
+    float hotRim = smoothstep(dCut + dEdge * 1.45, dCut, turb) * step(0.02, dCut);
+    float hotCore = pow(max(turb, 0.0001), 1.85);
+
+    vec3 col;
+    float aOut = uAlpha * dissolveMask;
+    if (uVfxMode < 0.5) {
+      // Turbulent fireball / impact cloud: soft-edged volumetric fire without polygonal rims
+      vec3 outerC = mix(uCol2 * 0.78, uCol1, smoothstep(0.18, 0.78, turb));
+      vec3 midC = mix(outerC, uCol2, smoothstep(0.38, 0.88, hotCore * 0.72 + (1.0 - ndv) * 0.28));
+      vec3 whiteHot = mix(uCol1, vec3(1.0, 0.96, 0.82), 0.72);
+      float coreWeight = clamp(pow(ndv, 2.2) * pow(turb, 1.55) * 0.92 + hotRim * 0.42 * ndv, 0.0, 0.88);
+      col = mix(midC, whiteHot, coreWeight);
+      aOut *= rimSoft * clamp(0.45 + 0.55 * hotCore + 0.25 * (1.0 - ndv), 0.0, 1.0);
+    } else if (uVfxMode < 1.5) {
+      // Fresnel Shield & Shockwave Dome
+      vec3 baseShell = mix(uCol1, uCol2, clamp(fres * 0.72 + hotCore * 0.32, 0.0, 1.0));
+      col = mix(baseShell, vec3(1.0, 0.96, 0.86), clamp(fres * 0.36 + hotRim * 0.50, 0.0, 1.0));
+      float rimCutoff = smoothstep(0.0, 0.22, ndv);
+      aOut *= rimCutoff * clamp(0.12 + 0.74 * fres + 0.28 * hotCore, 0.0, 0.92);
+    } else {
+      // Helical Vortex Funnel or Beam Plasma Sheath
+      vec3 streakCol = mix(uCol1 * 0.85, uCol2, clamp(turb * 0.72 + fres * 0.42, 0.0, 1.0));
+      col = mix(streakCol, vec3(1.0, 0.95, 0.84), clamp(hotCore * 0.48 + fres * 0.32 + hotRim * 0.45, 0.0, 0.90));
+      aOut *= smoothstep(0.02, 0.26, ndv) * clamp(0.20 + 0.65 * fres + 0.48 * hotCore, 0.0, 0.92);
+    }
+
+    if (uSoftGround > 0.5) {
+      vec2 hUV = clamp((vWorldPos.xz + 126.0) / 252.0, 0.0, 1.0);
+      float gY = texture2D(uTexHeight, hUV).r * 48.0 - 4.0;
+      aOut *= smoothstep(-0.14, 0.74, vWorldPos.y - gY);
+    }
+    gl_FragColor = vec4(col, clamp(aOut, 0.0, 1.0));
+  }
+`;
+
+// GPU-Accelerated Pooled Point-Sprite Particle Shader (rotating, noise-dissolving, soft-ground-fading!)
 const GPU_PART_VS = `${FPREC}
   attribute vec3 aPos;
+  attribute vec4 aParam; // x = rot, y = ageFrac (0..1), z = kind (0=glow, 1=flame, 2=ember, 3=smoke), w = seed
   attribute vec4 aCol;
   attribute float aSize;
   uniform mat4 uVP;
   uniform float uScale;
+  uniform float uMaxPtSize;
   varying vec4 vCol;
+  varying vec4 vParam;
+  varying vec3 vWorldPos;
+  varying float vWorldRad;
   void main() {
+    if (aCol.a <= 0.004 || aSize <= 0.05) {
+      vCol = vec4(0.0);
+      vParam = vec4(0.0);
+      vWorldPos = vec3(0.0);
+      vWorldRad = 0.0;
+      gl_Position = vec4(9.0, 9.0, 9.0, 1.0);
+      gl_PointSize = 0.0;
+      return;
+    }
     vCol = aCol;
+    vParam = aParam;
+    vWorldPos = aPos;
+    vWorldRad = max(0.08, aSize * 0.025);
     vec4 clip = uVP * vec4(aPos, 1.0);
     gl_Position = clip;
-    gl_PointSize = clamp((aSize * uScale) / max(clip.w, 0.5), 1.0, 96.0);
+    gl_PointSize = clamp((aSize * uScale) / max(clip.w, 0.5), 1.0, max(16.0, uMaxPtSize));
   }
 `;
 const GPU_PART_FS = `${FPREC}
   varying vec4 vCol;
+  varying vec4 vParam;
+  varying vec3 vWorldPos;
+  varying float vWorldRad;
+  uniform float uTime;
+  uniform sampler2D uTexNoise;
+  uniform sampler2D uTexHeight;
   void main() {
+    if (vCol.a <= 0.004) discard;
     vec2 p = gl_PointCoord * 2.0 - 1.0;
     float d = length(p);
     if (d > 1.0) discard;
-    float halo = pow(max(1.0 - d, 0.0001), 2.15);
-    float core = exp(-d * d * 12.0);
-    vec3 col = mix(vCol.rgb, vec3(1.0, 0.98, 0.92), core * 0.62);
-    gl_FragColor = vec4(col, vCol.a * clamp(halo * 0.85 + core * 0.55, 0.0, 1.0));
+
+    // Soft ground height proximity fade (no harsh terrain slicing!)
+    vec2 hUV = clamp((vWorldPos.xz + 126.0) / 252.0, 0.0, 1.0);
+    float gY = texture2D(uTexHeight, hUV).r * 48.0 - 4.0;
+    float pixY = vWorldPos.y + (0.5 - gl_PointCoord.y) * vWorldRad * 1.6;
+    float softGround = smoothstep(-0.16, max(0.32, vWorldRad * 0.85), pixY - gY);
+    if (softGround <= 0.01) discard;
+
+    float cs = cos(vParam.x), sn = sin(vParam.x);
+    vec2 rp = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+    float ageFrac = clamp(vParam.y, 0.0, 1.0);
+    float kind = vParam.z;
+    float seed = vParam.w;
+
+    if (kind < 0.5) {
+      // Kind 0: Soft glowing spark / arcane orb
+      float halo = pow(max(1.0 - d, 0.0001), 2.4);
+      float core = exp(-d * d * 12.5);
+      vec3 col = mix(vCol.rgb, vec3(1.0, 0.98, 0.90), core * 0.52);
+      gl_FragColor = vec4(col, vCol.a * softGround * clamp(halo * 0.72 + core * 0.52, 0.0, 1.0));
+    } else if (kind < 1.5) {
+      // Kind 1: Turbulent fire flame tongue (scrolling noise dissolve + saturated flame body)
+      vec2 nUV = rp * 0.40 + vec2(seed * 0.71, -uTime * 1.45 - ageFrac * 0.72);
+      float n1 = texture2D(uTexNoise, nUV).r;
+      float n2 = texture2D(uTexNoise, nUV * 2.15 - vec2(uTime * 0.55, 0.31)).g;
+      float turb = n1 * 0.58 + n2 * 0.42;
+      vec2 fp = vec2(rp.x * (1.38 - rp.y * 0.32), rp.y * 0.95 + 0.12);
+      float fd = length(fp + (vec2(n1, n2) - 0.5) * 0.42);
+      float radialFade = pow(max(1.0 - d, 0.0), 1.65);
+      float flameShape = clamp(1.0 - fd, 0.0, 1.0);
+      float diss = smoothstep(0.18 + ageFrac * 0.42, 0.78, flameShape * 0.72 + turb * 0.40) * radialFade;
+      float hot = pow(clamp(1.0 - fd, 0.0, 1.0), 2.8) * (1.0 - ageFrac * 0.78) * 0.70;
+      vec3 col = mix(vCol.rgb, vec3(1.0, 0.95, 0.76), hot);
+      gl_FragColor = vec4(col, vCol.a * diss * softGround * 0.68);
+    } else if (kind < 2.5) {
+      // Kind 2: Rising flickering hot ember spark
+      vec2 ep = vec2(rp.x * 1.9, rp.y * 0.86);
+      float ed = length(ep);
+      if (ed > 1.0) discard;
+      float flicker = 0.74 + 0.26 * sin(uTime * 30.0 + seed * 53.0);
+      float core = exp(-ed * ed * 10.0);
+      float halo = pow(max(1.0 - ed, 0.0001), 2.2);
+      vec3 col = mix(vCol.rgb, vec3(1.0, 0.96, 0.80), core * 0.72);
+      gl_FragColor = vec4(col, vCol.a * flicker * softGround * clamp(core * 0.85 + halo * 0.48, 0.0, 1.0));
+    } else {
+      // Kind 3: Billowing dark soot smoke plume with scrolling noise dissolve & soft ground blend
+      vec2 sUV = rp * 0.36 + vec2(seed * 0.63, -uTime * 0.32);
+      float n1 = texture2D(uTexNoise, sUV).r;
+      float n2 = texture2D(uTexNoise, sUV * 2.1 - vec2(uTime * 0.18, seed)).g;
+      float billow = n1 * 0.62 + n2 * 0.38;
+      float falloff = pow(max(1.0 - d, 0.0), 1.35);
+      float mask = smoothstep(0.14 + ageFrac * 0.42, 0.68, falloff * (0.48 + 0.65 * billow));
+      float topLit = 0.46 + 0.36 * (0.5 - gl_PointCoord.y) + billow * 0.22;
+      gl_FragColor = vec4(vCol.rgb * topLit, vCol.a * mask * softGround * 0.78);
+    }
   }
 `;
 
-// Fullscreen Quad Post-Processing: HDR Bloom Blur + Chromatic Aberration + Heat Distortion + Volumetric Sun + Impact Frame!
+// Fullscreen Quad Post-Processing: HDR Bloom Blur + Chromatic Aberration + Heat Haze + Shockwave Refraction + Volumetric Sun + Impact Frame!
 const POST_VS = `${FPREC}
   attribute vec2 aPos;
   varying vec2 vUV;
@@ -3411,7 +3644,7 @@ const BLUR_FS = `${FPREC}
     if (uExtract > 0.5) {
       float lum = dot(c, vec3(0.299, 0.587, 0.114));
       float peak = max(c.r, max(c.g, c.b));
-      float knee = smoothstep(0.58, 1.02, max(lum, peak * 0.86));
+      float knee = smoothstep(0.70, 1.14, max(lum, peak * 0.86));
       c *= knee;
     }
     return c;
@@ -3428,33 +3661,54 @@ const POST_FS = `${FPREC}
   varying vec2 vUV;
   uniform sampler2D uScene;
   uniform sampler2D uBloom;
+  uniform sampler2D uTexNoise;
   uniform float uBloomAmt;
   uniform float uChroma;
   uniform float uImpact;
-  uniform vec3 uDistort; // xy = screen uv, z = strength
+  uniform float uTime;
+  uniform float uHeatAmt;
+  uniform vec4 uHeatZones[3]; // xy = screen uv, z = screen radius, w = intensity
+  uniform vec3 uDistort;      // xy = screen uv, z = strength
   uniform float uDistortAge;
-  uniform vec3 uSunUV;   // xy = screen uv, z = visibility
+  uniform vec3 uSunUV;        // xy = screen uv, z = visibility
   uniform vec3 uSunCol;
   void main() {
     vec2 uv = vUV;
-    // Shockwave / Heat Distortion UV refraction ripple
+    // Rising shimmering heat haze around active fire spells, explosions & lava
+    if (uHeatAmt > 0.01) {
+      vec2 hnA = texture2D(uTexNoise, vec2(vUV.x * 3.1, vUV.y * 3.6 - uTime * 1.15)).rg;
+      vec2 hnB = texture2D(uTexNoise, vec2(vUV.x * 5.7 + 0.3, vUV.y * 6.2 - uTime * 1.85)).gb;
+      vec2 hOff = (hnA + hnB - 1.0);
+      for (int hi = 0; hi < 3; hi++) {
+        if (uHeatZones[hi].w > 0.01) {
+          vec2 hd = vUV - uHeatZones[hi].xy;
+          float hr = max(0.03, uHeatZones[hi].z);
+          vec2 hScaled = vec2(hd.x, (hd.y - hr * 0.25) * 0.72);
+          float mask = exp(-dot(hScaled, hScaled) / (hr * hr)) * uHeatZones[hi].w;
+          uv += vec2(hOff.x * 0.75, abs(hOff.y) * 1.05) * mask * uHeatAmt * 0.016;
+        }
+      }
+    }
+    // Shockwave Refraction + Prismatic Ring Dispersion
+    float shockDisp = 0.0;
     if (uDistort.z > 0.001) {
       vec2 dv = uv - uDistort.xy;
       float d = length(dv);
       float front = uDistortAge * 0.72;
-      float df = (d - front) * 10.0;
-      float wave = exp(-(df * df)) * sin((d - front) * 42.0) * uDistort.z;
-      uv += (dv / max(d, 0.02)) * wave * 0.032;
+      float df = (d - front) * 10.5;
+      float wave = exp(-(df * df)) * sin((d - front) * 44.0) * uDistort.z;
+      uv += (dv / max(d, 0.02)) * wave * 0.036;
+      shockDisp = abs(wave) * 0.85;
     }
     vec2 clamped = clamp(uv, 0.001, 0.999);
-    // Chromatic Aberration pulse on heavy impacts / Black Holes / Eclipse
-    vec2 dirC = (clamped - 0.5) * clamp(uChroma, 0.0, 2.0) * 0.016;
+    // Chromatic Aberration pulse on heavy impacts / shockwave fronts / Black Holes
+    vec2 dirC = (clamped - 0.5) * clamp(uChroma + shockDisp * 0.65, 0.0, 2.2) * 0.016;
     float r = texture2D(uScene, clamp(clamped + dirC, 0.001, 0.999)).r;
     float g = texture2D(uScene, clamped).g;
     float b = texture2D(uScene, clamp(clamped - dirC, 0.001, 0.999)).b;
     vec3 col = vec3(r, g, b);
 
-    // Rich HDR Bloom composite + gentle ACES filmic rolloff (keeps vibrant colors without white clipping!)
+    // Rich HDR Bloom composite + gentle ACES filmic rolloff
     vec3 bloom = texture2D(uBloom, clamped).rgb;
     col += bloom * uBloomAmt;
     vec3 aces = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
@@ -3465,7 +3719,7 @@ const POST_FS = `${FPREC}
       vec2 sv = uSunUV.xy - vUV;
       float sd = length(sv * vec2(1.4, 1.0));
       float halo = exp(-sd * 3.8) * 0.24 * uSunUV.z;
-      float rays = (0.5 + 0.5 * sin(atan(sv.y, sv.x) * 12.0)) * exp(-sd * 5.2) * 0.09 * uSunUV.z;
+      float rays = (0.5 + 0.5 * sin(atan(sv.y, sv.x + 0.0001) * 12.0)) * exp(-sd * 5.2) * 0.09 * uSunUV.z;
       col += uSunCol * (halo + rays);
     }
 
@@ -3488,6 +3742,7 @@ const progOutline = createProg(OUTLINE_VS, OUTLINE_FS);
 const progSky = createProg(SKY_VS, SKY_FS);
 const progWater = createProg(WATER_VS, WATER_FS);
 const progPart = createProg(PART_VS, PART_FS);
+const progVFX = createProg(VFX_VS, VFX_FS);
 const progGPUPart = createProg(GPU_PART_VS, GPU_PART_FS);
 const progBlur = createProg(POST_VS, BLUR_FS);
 const progPost = createProg(POST_VS, POST_FS);
@@ -3791,9 +4046,60 @@ const TEX = {};
   }
   nx.putImageData(nImg, 0, 0);
   TEX.noise = uploadCanvasTex(nc, true);
+
+  // 8. Soft-Particle Ground Height Map (256x256, CLAMP_TO_EDGE, LINEAR, TEXTURE7)
+  const hCanvas = document.createElement('canvas'); hCanvas.width = hCanvas.height = 256;
+  const hCtx = hCanvas.getContext('2d');
+  const hImg = hCtx.createImageData(256, 256);
+  for (let py = 0; py < 256; py++) {
+    const wz = lerp(-WORLD_HALF, WORLD_HALF, py / 255);
+    for (let px = 0; px < 256; px++) {
+      const wx = lerp(-WORLD_HALF, WORLD_HALF, px / 255);
+      const gy = Math.max(getTerrainHeight(wx, wz), WATER_LEVEL);
+      const v = clamp(Math.round(((gy + 4.0) / 48.0) * 255), 0, 255);
+      const idx = (py * 256 + px) * 4;
+      hImg.data[idx] = hImg.data[idx + 1] = hImg.data[idx + 2] = v;
+      hImg.data[idx + 3] = 255;
+    }
+  }
+  hCtx.putImageData(hImg, 0, 0);
+  const hTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, hTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, hCanvas);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  TEX.height = hTex;
 })();
 
-// Pre-bind texture units cleanly once (0..6, safely within WebGL1's 8-unit minimum!)
+function syncTerrainHeightTexPatch(wx, wz, r) {
+  if (!TEX.height) return;
+  const px0 = clamp(Math.floor(((wx - r + WORLD_HALF) / (WORLD_HALF * 2)) * 255) - 1, 0, 255);
+  const px1 = clamp(Math.ceil(((wx + r + WORLD_HALF) / (WORLD_HALF * 2)) * 255) + 1, 0, 255);
+  const py0 = clamp(Math.floor(((wz - r + WORLD_HALF) / (WORLD_HALF * 2)) * 255) - 1, 0, 255);
+  const py1 = clamp(Math.ceil(((wz + r + WORLD_HALF) / (WORLD_HALF * 2)) * 255) + 1, 0, 255);
+  const pw = px1 - px0 + 1, ph = py1 - py0 + 1;
+  if (pw <= 0 || ph <= 0) return;
+  const patch = new Uint8Array(pw * ph * 4);
+  for (let y = 0; y < ph; y++) {
+    const wzSample = lerp(-WORLD_HALF, WORLD_HALF, (py0 + y) / 255);
+    for (let x = 0; x < pw; x++) {
+      const wxSample = lerp(-WORLD_HALF, WORLD_HALF, (px0 + x) / 255);
+      const gy = Math.max(getTerrainHeight(wxSample, wzSample), WATER_LEVEL);
+      const v = clamp(Math.round(((gy + 4.0) / 48.0) * 255), 0, 255);
+      const idx = (y * pw + x) * 4;
+      patch[idx] = patch[idx + 1] = patch[idx + 2] = v;
+      patch[idx + 3] = 255;
+    }
+  }
+  gl.activeTexture(gl.TEXTURE7);
+  gl.bindTexture(gl.TEXTURE_2D, TEX.height);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, px0, py0, pw, ph, gl.RGBA, gl.UNSIGNED_BYTE, patch);
+  gl.activeTexture(gl.TEXTURE0);
+}
+
+// Pre-bind texture units cleanly once (0..7, within WebGL1's 8-unit minimum!)
 gl.useProgram(progWorld.p);
 gl.uniform1i(progWorld.uniforms.uTexGrass, 0);
 gl.uniform1i(progWorld.uniforms.uTexStone, 1);
@@ -3807,6 +4113,18 @@ gl.uniform1i(progWater.uniforms.uTexDepth, 5);
 gl.uniform1i(progWater.uniforms.uTexNoise, 6);
 gl.useProgram(progPart.p);
 gl.uniform1i(progPart.uniforms.uTexRune, 3);
+gl.uniform1i(progPart.uniforms.uTexNoise, 6);
+gl.uniform1i(progPart.uniforms.uTexHeight, 7);
+gl.useProgram(progVFX.p);
+gl.uniform1i(progVFX.uniforms.uTexNoise, 6);
+gl.uniform1i(progVFX.uniforms.uTexHeight, 7);
+gl.useProgram(progGPUPart.p);
+gl.uniform1i(progGPUPart.uniforms.uTexNoise, 6);
+gl.uniform1i(progGPUPart.uniforms.uTexHeight, 7);
+gl.useProgram(progPost.p);
+gl.uniform1i(progPost.uniforms.uScene, 4);
+gl.uniform1i(progPost.uniforms.uBloom, 5);
+gl.uniform1i(progPost.uniforms.uTexNoise, 6);
 gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, TEX.grass);
 gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, TEX.stone);
 gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, TEX.caustic);
@@ -3814,6 +4132,7 @@ gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, TEX.rune);
 gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, TEX.splat);
 gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, TEX.depth);
 gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, TEX.noise);
+gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, TEX.height);
 gl.activeTexture(gl.TEXTURE0);
 
 // Buffer uploader helper
@@ -4183,10 +4502,11 @@ function deformGroundCrater(wx, wz, radius = 4.2, depth = 0.65, elId = 'ember', 
       : [0.16, 0.11, 0.08];
     if (groundDecals.length >= 42) groundDecals.shift();
     groundDecals.push({
-      x: wx, y: gBaseY + 0.07, z: wz,
-      r: clamp(radius * 0.92, 1.6, 8.8),
+      x: wx, y: gBaseY + 0.08, z: wz,
+      r: clamp(radius * 0.96, 1.8, 9.2),
       rgb: tint,
       glowRgb: rgb,
+      elId,
       glow: elId === 'ember' || elId === 'tempest' || elId === 'light' || elId === 'gravity' ? 1.0 : 0.4,
       life: 32, maxLife: 32,
       rot: rand() * Math.PI * 2,
@@ -4268,6 +4588,7 @@ function deformGroundCrater(wx, wz, radius = 4.2, depth = 0.65, elId = 'ember', 
     gl.bindBuffer(gl.ARRAY_BUFFER, cBuf);
     gl.bufferSubData(gl.ARRAY_BUFFER, startIdx * 4, colArr.subarray(startIdx, startIdx + lenFloats));
   }
+  syncTerrainHeightTexPatch(wx, wz, r + 2.0);
 }
 
 // ============================================================
@@ -5029,81 +5350,254 @@ const dynColArr = new Float32Array(18);
 const waterRippleArr = new Float32Array(16);
 const boatState = { x: -1.75, z: 24.4, roll: 0, pitch: 0, vRoll: 0, vPitch: 0, heave: 0, vHeave: 0 };
 
-// GPU Point-Sprite Particle Pool (1,200 pooled particles in 1 draw call!)
-const GPU_MAX = 1200;
-const gpuPos = new Float32Array(GPU_MAX * 3);
-const gpuVel = new Float32Array(GPU_MAX * 3);
-const gpuCol = new Float32Array(GPU_MAX * 4);
-const gpuSize = new Float32Array(GPU_MAX);
-const gpuLife = new Float32Array(GPU_MAX);
-const gpuMaxLife = new Float32Array(GPU_MAX);
-const gpuGrav = new Float32Array(GPU_MAX);
-const gpuMode = new Uint8Array(GPU_MAX); // 0 = ballistic, 1 = pull inward to target
-const gpuPullX = new Float32Array(GPU_MAX);
-const gpuPullY = new Float32Array(GPU_MAX);
-const gpuPullZ = new Float32Array(GPU_MAX);
+// Pre-allocated Zero-GC GPU Particle Pools (Smoke rendered alpha before Additive Glow!)
+function createParticlePool(maxCap, highCap, medCap, lowCap) {
+  return {
+    maxCap, highCap, medCap, lowCap, head: 0,
+    pos: new Float32Array(maxCap * 3),
+    vel: new Float32Array(maxCap * 3),
+    col: new Float32Array(maxCap * 4),
+    param: new Float32Array(maxCap * 4), // rot, ageFrac, kind, seed
+    colStart: new Float32Array(maxCap * 3),
+    colEnd: new Float32Array(maxCap * 3),
+    size: new Float32Array(maxCap),
+    baseSize: new Float32Array(maxCap),
+    growRate: new Float32Array(maxCap),
+    rot: new Float32Array(maxCap),
+    vrot: new Float32Array(maxCap),
+    life: new Float32Array(maxCap),
+    maxLife: new Float32Array(maxCap),
+    grav: new Float32Array(maxCap),
+    drag: new Float32Array(maxCap),
+    turb: new Float32Array(maxCap),
+    seed: new Float32Array(maxCap),
+    kind: new Float32Array(maxCap),
+    mode: new Uint8Array(maxCap),
+    pullX: new Float32Array(maxCap),
+    pullY: new Float32Array(maxCap),
+    pullZ: new Float32Array(maxCap),
+    posBuf: gl.createBuffer(),
+    paramBuf: gl.createBuffer(),
+    colBuf: gl.createBuffer(),
+    sizeBuf: gl.createBuffer(),
+  };
+}
+const glowPool = createParticlePool(960, 960, 620, 320);
+const smokePool = createParticlePool(260, 260, 160, 80);
 const muzzleFlashes = [];
-let gpuHead = 0;
-const gpuPosBuf = gl.createBuffer();
-const gpuColBuf = gl.createBuffer();
-const gpuSizeBuf = gl.createBuffer();
+const fireClouds = [];
+const pendingCasts = [];
+const heatZones = [];
 
-function getGpuActiveCap() {
-  return qualityLevel === 'low' ? 420 : qualityLevel === 'med' ? 780 : GPU_MAX;
+function getPoolCap(pool) {
+  return qualityLevel === 'low' ? pool.lowCap : qualityLevel === 'med' ? pool.medCap : pool.highCap;
 }
 
-function allocGpuSlot() {
-  const cap = getGpuActiveCap();
-  const idx = gpuHead % cap;
-  gpuHead = (gpuHead + 1) % cap;
+function allocPoolSlot(pool) {
+  const cap = getPoolCap(pool);
+  const idx = pool.head % cap;
+  pool.head = (pool.head + 1) % cap;
   return idx;
 }
 
-function spawnGPUBurst(x, y, z, rgb, count = 24, speed = 9, size = 48, life = 0.7, grav = 6.5, upward = 2.0) {
-  const budgetMul = qualityLevel === 'low' ? 0.45 : qualityLevel === 'med' ? 0.75 : 1.0;
+function spawnPoolParticle(pool, opts) {
+  const idx = allocPoolSlot(pool);
+  const i3 = idx * 3, i4 = idx * 4;
+  pool.pos[i3] = opts.x; pool.pos[i3 + 1] = opts.y; pool.pos[i3 + 2] = opts.z;
+  pool.vel[i3] = opts.vx; pool.vel[i3 + 1] = opts.vy; pool.vel[i3 + 2] = opts.vz;
+  const c1 = opts.c1 || [1, 1, 1], c2 = opts.c2 || c1;
+  pool.colStart[i3] = c1[0]; pool.colStart[i3 + 1] = c1[1]; pool.colStart[i3 + 2] = c1[2];
+  pool.colEnd[i3] = c2[0]; pool.colEnd[i3 + 1] = c2[1]; pool.colEnd[i3 + 2] = c2[2];
+  pool.col[i4] = c1[0]; pool.col[i4 + 1] = c1[1]; pool.col[i4 + 2] = c1[2]; pool.col[i4 + 3] = opts.alpha ?? 0.95;
+  const sz = opts.size || 32;
+  pool.baseSize[idx] = sz;
+  pool.size[idx] = sz;
+  pool.growRate[idx] = opts.growRate || 0;
+  const lf = Math.max(0.05, opts.life || 0.6);
+  pool.maxLife[idx] = lf;
+  pool.life[idx] = lf;
+  pool.grav[idx] = opts.grav ?? 0;
+  pool.drag[idx] = opts.drag ?? 0.15;
+  pool.turb[idx] = opts.turb ?? 0;
+  pool.rot[idx] = opts.rot ?? (rand() * Math.PI * 2);
+  pool.vrot[idx] = opts.vrot ?? ((rand() - 0.5) * 4.5);
+  pool.seed[idx] = opts.seed ?? rand();
+  pool.kind[idx] = opts.kind ?? 0;
+  pool.mode[idx] = opts.mode ?? 0;
+  pool.pullX[idx] = opts.tx ?? 0;
+  pool.pullY[idx] = opts.ty ?? 0;
+  pool.pullZ[idx] = opts.tz ?? 0;
+  pool.param[i4] = pool.rot[idx];
+  pool.param[i4 + 1] = 0;
+  pool.param[i4 + 2] = pool.kind[idx];
+  pool.param[i4 + 3] = pool.seed[idx];
+}
+
+function addHeatZone(wx, wy, wz, radius = 0.14, strength = 0.85, life = 0.55) {
+  if (heatZones.length >= 6) heatZones.shift();
+  heatZones.push({ x: wx, y: wy, z: wz, r: radius, str: strength, life, maxLife: life });
+}
+
+function spawnGPUBurst(x, y, z, rgb, count = 24, speed = 9, size = 48, life = 0.7, grav = 6.5, upward = 2.0, extra = null) {
+  const budgetMul = qualityLevel === 'low' ? 0.42 : qualityLevel === 'med' ? 0.72 : 1.0;
   const n = Math.max(1, Math.round(count * budgetMul));
+  const kind = extra ? (extra.kind ?? 0) : 0;
+  const pool = kind === 3 ? smokePool : glowPool;
+  const c2 = (extra && extra.c2) ? extra.c2 : rgb;
   for (let i = 0; i < n; i++) {
-    const idx = allocGpuSlot();
     const th = rand() * Math.PI * 2;
     const ph = (rand() - 0.32) * Math.PI;
-    const sp = speed * (0.3 + rand() * 0.9);
-    gpuPos[idx*3] = x; gpuPos[idx*3+1] = y; gpuPos[idx*3+2] = z;
-    gpuVel[idx*3] = Math.cos(th)*Math.cos(ph)*sp;
-    gpuVel[idx*3+1] = Math.sin(ph)*sp + upward;
-    gpuVel[idx*3+2] = Math.sin(th)*Math.cos(ph)*sp;
-    gpuCol[idx*4] = clamp(rgb[0] + (rand()-0.5)*0.12, 0, 1);
-    gpuCol[idx*4+1] = clamp(rgb[1] + (rand()-0.5)*0.12, 0, 1);
-    gpuCol[idx*4+2] = clamp(rgb[2] + (rand()-0.5)*0.12, 0, 1);
-    gpuCol[idx*4+3] = 0.95;
-    gpuSize[idx] = size * (0.65 + rand() * 0.75);
-    gpuMaxLife[idx] = life * (0.65 + rand() * 0.6);
-    gpuLife[idx] = gpuMaxLife[idx];
-    gpuGrav[idx] = grav;
-    gpuMode[idx] = 0;
+    const sp = speed * (0.35 + rand() * 0.9);
+    spawnPoolParticle(pool, {
+      x: x + (rand() - 0.5) * (extra && extra.spread ? extra.spread : 0.25),
+      y: y + (rand() - 0.5) * (extra && extra.spread ? extra.spread * 0.6 : 0.2),
+      z: z + (rand() - 0.5) * (extra && extra.spread ? extra.spread : 0.25),
+      vx: Math.cos(th) * Math.cos(ph) * sp,
+      vy: Math.sin(ph) * sp + upward,
+      vz: Math.sin(th) * Math.cos(ph) * sp,
+      c1: [clamp(rgb[0] + (rand() - 0.5) * 0.10, 0, 1), clamp(rgb[1] + (rand() - 0.5) * 0.10, 0, 1), clamp(rgb[2] + (rand() - 0.5) * 0.10, 0, 1)],
+      c2,
+      alpha: extra && extra.alpha !== undefined ? extra.alpha : 0.95,
+      size: size * (0.68 + rand() * 0.72),
+      growRate: extra ? (extra.growRate ?? (kind === 3 ? 0.85 : kind === 1 ? 0.35 : -0.25)) : -0.2,
+      life: life * (0.68 + rand() * 0.58),
+      grav,
+      drag: extra ? (extra.drag ?? 0.35) : 0.15,
+      turb: extra ? (extra.turb ?? 1.2) : 0.3,
+      kind,
+      mode: 0,
+    });
   }
 }
 
-function spawnGPUPull(x, y, z, tx, ty, tz, rgb, count = 4, size = 30, life = 0.42) {
-  const budgetMul = qualityLevel === 'low' ? 0.5 : qualityLevel === 'med' ? 0.75 : 1.0;
+function spawnGPUPull(x, y, z, tx, ty, tz, rgb, count = 4, size = 30, life = 0.42, extra = null) {
+  const budgetMul = qualityLevel === 'low' ? 0.45 : qualityLevel === 'med' ? 0.75 : 1.0;
   const n = Math.max(1, Math.round(count * budgetMul));
+  const kind = extra ? (extra.kind ?? 0) : 0;
+  const c2 = (extra && extra.c2) ? extra.c2 : [1.0, 0.96, 0.84];
   for (let i = 0; i < n; i++) {
-    const idx = allocGpuSlot();
-    gpuPos[idx*3] = x + (rand() - 0.5) * 0.45;
-    gpuPos[idx*3+1] = y + (rand() - 0.5) * 0.45;
-    gpuPos[idx*3+2] = z + (rand() - 0.5) * 0.45;
-    gpuVel[idx*3] = (rand() - 0.5) * 2.2;
-    gpuVel[idx*3+1] = (rand() - 0.5) * 1.8;
-    gpuVel[idx*3+2] = (rand() - 0.5) * 2.2;
-    gpuPullX[idx] = tx; gpuPullY[idx] = ty; gpuPullZ[idx] = tz;
-    gpuCol[idx*4] = clamp(rgb[0], 0, 1);
-    gpuCol[idx*4+1] = clamp(rgb[1], 0, 1);
-    gpuCol[idx*4+2] = clamp(rgb[2], 0, 1);
-    gpuCol[idx*4+3] = 0.95;
-    gpuSize[idx] = size * (0.7 + rand() * 0.55);
-    gpuMaxLife[idx] = life * (0.8 + rand() * 0.35);
-    gpuLife[idx] = gpuMaxLife[idx];
-    gpuGrav[idx] = 0;
-    gpuMode[idx] = 1;
+    spawnPoolParticle(glowPool, {
+      x: x + (rand() - 0.5) * 0.48,
+      y: y + (rand() - 0.5) * 0.45,
+      z: z + (rand() - 0.5) * 0.48,
+      vx: (rand() - 0.5) * 2.4,
+      vy: (rand() - 0.5) * 1.9,
+      vz: (rand() - 0.5) * 2.4,
+      c1: rgb, c2,
+      alpha: 0.95,
+      size: size * (0.65 + rand() * 0.65),
+      growRate: -0.35,
+      life: life * (0.78 + rand() * 0.38),
+      grav: 0, drag: 0.08, turb: 0.8,
+      kind, mode: 1, tx, ty, tz,
+    });
+  }
+}
+
+// Fire-Specialized Pooled Emitters (Turbulent Flames + White-Hot Core -> Dark Smoke + Rising Embers!)
+function spawnFireVFX(x, y, z, c1, c2, scale = 1.0, isImpact = false) {
+  const bud = qualityLevel === 'low' ? 0.42 : qualityLevel === 'med' ? 0.72 : 1.0;
+  const whiteHot = [clamp(c2[0] * 0.3 + 0.70, 0, 1), clamp(c2[1] * 0.3 + 0.68, 0, 1), clamp(c2[2] * 0.35 + 0.55, 0, 1)];
+  const deepFlame = [clamp(c1[0] * 0.78, 0, 1), clamp(c1[1] * 0.55, 0, 1), clamp(c1[2] * 0.45, 0, 1)];
+  const smokeStart = [clamp(c1[0] * 0.24 + 0.12, 0.08, 0.36), clamp(c1[1] * 0.16 + 0.09, 0.06, 0.24), clamp(c1[2] * 0.14 + 0.09, 0.07, 0.22)];
+  const smokeEnd = [0.09, 0.085, 0.095];
+
+  if (isImpact) {
+    // 1. Dissolving 3D volumetric core fireball + outer rolling fire shell (rendered with progVFX!)
+    if (fireClouds.length >= 10) fireClouds.shift();
+    fireClouds.push({
+      x, y: y + 0.30 * scale, z,
+      vx: (rand() - 0.5) * 0.6, vy: 1.45 + rand() * 0.9, vz: (rand() - 0.5) * 0.6,
+      r: clamp(0.88 * scale, 0.65, 2.15),
+      startR: clamp(0.46 * scale, 0.38, 1.15),
+      maxR: clamp(1.45 * scale, 1.05, 3.1),
+      c1, c2, whiteHot,
+      life: 0.88 + clamp(scale * 0.14, 0, 0.36),
+      maxLife: 0.88 + clamp(scale * 0.14, 0, 0.36),
+      seed: rand() * 6.28,
+    });
+    // 2. Dark billowing soot smoke rising slowly
+    const smokeN = Math.max(2, Math.round(12 * bud));
+    for (let i = 0; i < smokeN; i++) {
+      const a = rand() * Math.PI * 2;
+      const spd = (1.6 + rand() * 4.2) * Math.sqrt(scale);
+      spawnPoolParticle(smokePool, {
+        x: x + Math.cos(a) * (0.3 + rand() * 0.9 * scale),
+        y: y + 0.2 + rand() * 0.7,
+        z: z + Math.sin(a) * (0.3 + rand() * 0.9 * scale),
+        vx: Math.cos(a) * spd + windGust.x * 0.8,
+        vy: 2.2 + rand() * 3.8,
+        vz: Math.sin(a) * spd + windGust.z * 0.8,
+        c1: smokeStart, c2: smokeEnd, alpha: 0.82,
+        size: (44 + rand() * 28) * clamp(scale * 0.55 + 0.55, 0.75, 1.55),
+        growRate: 1.05, life: 1.35 + rand() * 0.85,
+        grav: -2.2, drag: 1.5, turb: 2.4, kind: 3, mode: 0,
+      });
+    }
+    // 3. Turbulent fire flame tongues (white-hot -> c1/c2)
+    const flameN = Math.max(3, Math.round(18 * bud));
+    for (let i = 0; i < flameN; i++) {
+      const a = rand() * Math.PI * 2;
+      const sp = (2.8 + rand() * 7.2) * Math.sqrt(scale);
+      spawnPoolParticle(glowPool, {
+        x: x + Math.cos(a) * (0.2 + rand() * 0.65 * scale),
+        y: y + 0.2 + rand() * 0.45,
+        z: z + Math.sin(a) * (0.2 + rand() * 0.65 * scale),
+        vx: Math.cos(a) * sp, vy: 3.5 + rand() * 6.5, vz: Math.sin(a) * sp,
+        c1: i % 3 === 0 ? whiteHot : c2, c2: deepFlame, alpha: 0.96,
+        size: (36 + rand() * 24) * clamp(scale * 0.45 + 0.6, 0.75, 1.45),
+        growRate: 0.42, life: 0.48 + rand() * 0.36,
+        grav: -4.8, drag: 1.8, turb: 3.6, kind: 1, mode: 0,
+      });
+    }
+    // 4. Buoyant rising glowing embers lingering into slow fade
+    const emberN = Math.max(4, Math.round(24 * bud));
+    for (let i = 0; i < emberN; i++) {
+      const a = rand() * Math.PI * 2;
+      const sp = (3.5 + rand() * 9.5) * Math.sqrt(scale);
+      spawnPoolParticle(glowPool, {
+        x: x + (rand() - 0.5) * 0.7 * scale,
+        y: y + 0.25 + rand() * 0.6,
+        z: z + (rand() - 0.5) * 0.7 * scale,
+        vx: Math.cos(a) * sp, vy: 4.5 + rand() * 9.5, vz: Math.sin(a) * sp,
+        c1: whiteHot, c2: c1, alpha: 1.0,
+        size: 16 + rand() * 14,
+        growRate: -0.35, life: 0.85 + rand() * 0.85,
+        grav: -3.2, drag: 1.35, turb: 4.8, kind: 2, mode: 0,
+      });
+    }
+    addHeatZone(x, y + 0.9, z, clamp(0.12 + scale * 0.05, 0.12, 0.24), 0.95, 0.78);
+  } else {
+    // Projectile travel turbulent flame + ember + subtle dark soot wisp!
+    spawnPoolParticle(glowPool, {
+      x: x + (rand() - 0.5) * 0.28 * scale,
+      y: y + (rand() - 0.5) * 0.24 * scale,
+      z: z + (rand() - 0.5) * 0.28 * scale,
+      vx: (rand() - 0.5) * 2.1, vy: 1.4 + rand() * 2.2, vz: (rand() - 0.5) * 2.1,
+      c1: rand() < 0.35 ? whiteHot : c2, c2: deepFlame, alpha: 0.94,
+      size: (28 + rand() * 16) * clamp(scale, 0.65, 1.5),
+      growRate: 0.28, life: 0.28 + rand() * 0.18,
+      grav: -4.2, drag: 1.1, turb: 3.4, kind: 1, mode: 0,
+    });
+    if (rand() < 0.65) {
+      spawnPoolParticle(glowPool, {
+        x: x + (rand() - 0.5) * 0.32 * scale, y, z: z + (rand() - 0.5) * 0.32 * scale,
+        vx: (rand() - 0.5) * 3.0, vy: 1.8 + rand() * 3.2, vz: (rand() - 0.5) * 3.0,
+        c1: whiteHot, c2: c1, alpha: 0.98,
+        size: 13 + rand() * 10, growRate: -0.35, life: 0.45 + rand() * 0.42,
+        grav: -2.8, drag: 0.9, turb: 4.4, kind: 2, mode: 0,
+      });
+    }
+    if (rand() < (qualityLevel === 'low' ? 0.18 : 0.42)) {
+      spawnPoolParticle(smokePool, {
+        x: x + (rand() - 0.5) * 0.25, y: y + 0.12, z: z + (rand() - 0.5) * 0.25,
+        vx: windGust.x * 0.6 + (rand() - 0.5) * 1.1, vy: 1.1 + rand() * 1.6, vz: windGust.z * 0.6 + (rand() - 0.5) * 1.1,
+        c1: smokeStart, c2: smokeEnd, alpha: 0.56,
+        size: (24 + rand() * 14) * clamp(scale, 0.65, 1.4),
+        growRate: 0.85, life: 0.65 + rand() * 0.45,
+        grav: -1.8, drag: 1.2, turb: 2.0, kind: 3, mode: 0,
+      });
+    }
   }
 }
 
@@ -5909,9 +6403,49 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
   if (!isEcho && st.instability >= 45 && rand() < (st.instability - 35) / 100) {
     unstable = true;
     spawnFloat(player.x, player.y + 3.0, player.z, 'UNSTABLE!', '#ff6b6b', 14);
-    spawnLightning(player.x, player.y + 2.0, player.z, player.x + (rand()-0.5)*8, player.y + 4, player.z + (rand()-0.5)*8, st.rgb2, 0.22, 1.5);
+    spawnLightning(player.x, player.y + 2.0, player.z, player.x + (rand() - 0.5) * 8, player.y + 4, player.z + (rand() - 0.5) * 8, st.rgb2, 0.22, 1.5);
   }
 
+  const aim = getAimDirection();
+  player.yaw = Math.atan2(aim.x, aim.z);
+  const ox = player.x + Math.sin(player.yaw) * 0.95;
+  const oy = player.y + 1.55;
+  const oz = player.z + Math.cos(player.yaw) * 0.95;
+
+  const ctx = { recipe, st, dmg, imp, rad, chargeBoost, isEcho, unstable };
+
+  // Echo casts fire immediately (already delayed 0.34s); primary casts pull energy in + short compression pause!
+  if (isEcho) {
+    launchSpellPayload(ctx);
+    return;
+  }
+
+  // Stage 1b: Rapid inward pull + short compression pause before explosive release
+  const compressDelay = chargeBoost > 0.08 ? 0.05 : 0.105;
+  const pullCount = chargeBoost > 0.08 ? 10 : 18;
+  if (st.el.id === 'ember') {
+    spawnGPUPull(ox, oy, oz, ox, oy, oz, st.rgb, pullCount, (32 + st.size * 12) * (0.85 + rand() * 0.3), compressDelay + 0.06, {
+      kind: 1, c2: st.rgb2, alpha: 0.92, turb: 3.4, rad: 1.7 + st.size * 0.6
+    });
+    spawnGPUPull(ox, oy, oz, ox, oy, oz, [1.0, 0.94, 0.72], Math.ceil(pullCount * 0.7), 22 * (0.85 + rand() * 0.3), compressDelay + 0.04, {
+      kind: 2, c2: st.rgb, alpha: 0.98, turb: 2.2, rad: 2.1 + st.size * 0.6
+    });
+    addHeatZone(ox, oy, oz, 2.2 + st.size * 0.8, 0.38, compressDelay + 0.08);
+  } else {
+    spawnGPUPull(ox, oy, oz, ox, oy, oz, st.rgb, pullCount, 28 * st.size, compressDelay + 0.05, {
+      kind: 0, c2: st.rgb2, alpha: 0.88, turb: 2.0, rad: 1.8 + st.size * 0.5
+    });
+  }
+  pendingCasts.push({
+    ...ctx,
+    delay: compressDelay,
+    totalDelay: compressDelay,
+    seed: rand() * 100
+  });
+}
+
+function launchSpellPayload(ctx) {
+  const { st, dmg, imp, rad, chargeBoost, isEcho, unstable } = ctx;
   audio.playCast(st.el.id, st.form.id, player.x, player.y, player.z, chargeBoost);
 
   const aim = getAimDirection();
@@ -5936,11 +6470,29 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
     scarfChain[i].ox += aim.x * 0.28; scarfChain[i].oz += aim.z * 0.28;
   }
 
-  // Stage 2: RELEASE Flash, light burst & mini ring (dual-colored!)
-  spawnMuzzleFlash(ox, oy, oz, 2.2 + st.size * 1.1 + chargeBoost * 1.3, st.rgb, st.rgb2, 0.24);
-  spawnGPUBurst(ox, oy, oz, st.rgb, 18 + Math.round(chargeBoost * 24), 8 + chargeBoost * 6, 40 * st.size, 0.36, 2, 1);
-  spawnGPUBurst(ox, oy, oz, st.rgb2, 12 + Math.round(chargeBoost * 16), 11 + chargeBoost * 5, 34, 0.28, 0.5, 0.5);
-  spawnShockwave(ox, Math.max(oy - 0.8, getTerrainHeight(ox, oz) + 0.2), oz, st.rgb2, 2.6 + st.size * 1.4 + chargeBoost * 1.8, 0.28);
+  // Stage 2: Fast RELEASE Flash, light burst, fire plumes & mini ring (dual-colored + randomized!)
+  const relJitter = 0.88 + rand() * 0.24;
+  spawnMuzzleFlash(ox, oy, oz, (2.2 + st.size * 1.1 + chargeBoost * 1.3) * relJitter, st.rgb, st.rgb2, 0.24);
+  if (st.el.id === 'ember') {
+    const fScale = (0.95 + st.size * 0.35 + chargeBoost * 0.45) * relJitter;
+    spawnFireVFX(ox, oy, oz, st.rgb, st.rgb2, fScale, false);
+    for (let i = 0; i < 10; i++) {
+      const fVel = (7.5 + rand() * 9.5) * (0.85 + st.size * 0.2);
+      const sp = 0.34;
+      spawnPoolParticle(glowPool, {
+        x: ox + (rand() - 0.5) * 0.28, y: oy + (rand() - 0.5) * 0.24, z: oz + (rand() - 0.5) * 0.28,
+        vx: (aim.x + (rand() - 0.5) * sp) * fVel, vy: (aim.y + (rand() - 0.5) * sp) * fVel + 1.2, vz: (aim.z + (rand() - 0.5) * sp) * fVel,
+        c1: i % 3 === 0 ? [1.0, 0.96, 0.78] : st.rgb, c2: st.rgb2,
+        alpha: 0.94, size: (28 + rand() * 24) * fScale, growRate: -1.1, life: 0.22 + rand() * 0.16,
+        grav: -2.2, drag: 3.4, turb: 4.5, kind: i % 2 === 0 ? 1 : 2
+      });
+    }
+    addHeatZone(ox, oy, oz, 3.2 + st.size * 1.4, 0.62 + chargeBoost * 0.25, 0.34);
+  } else {
+    spawnGPUBurst(ox, oy, oz, st.rgb, 18 + Math.round(chargeBoost * 24), (8 + chargeBoost * 6) * relJitter, 40 * st.size * relJitter, 0.36, 2, 1, { c2: st.rgb2 });
+    spawnGPUBurst(ox, oy, oz, st.rgb2, 12 + Math.round(chargeBoost * 16), (11 + chargeBoost * 5) * relJitter, 34 * relJitter, 0.28, 0.5, 0.5, { c2: st.rgb });
+  }
+  spawnShockwave(ox, Math.max(oy - 0.8, getTerrainHeight(ox, oz) + 0.2), oz, st.rgb2, (2.6 + st.size * 1.4 + chargeBoost * 1.8) * relJitter, 0.28);
 
   const fusionId = st.fusion ? st.fusion.id : null;
   const moveMode = st.movement.id === 'default'
@@ -5952,24 +6504,32 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
 
   if (st.form.id === 'bolt' || st.form.id === 'orb' || st.form.id === 'spiral') {
     for (let i = 0; i < count; i++) {
-      const spread = count === 1 ? 0 : (i - (count - 1) * 0.5) * 0.20;
+      const sizeJitter = 0.86 + rand() * 0.28;
+      const speedJitter = 0.90 + rand() * 0.20;
+      const spread = count === 1 ? 0 : (i - (count - 1) * 0.5) * 0.20 + (rand() - 0.5) * 0.03;
       const cs = Math.cos(spread), sn = Math.sin(spread);
       const dx = aim.x * cs + aim.z * sn;
       const dz = -aim.x * sn + aim.z * cs;
-      const baseVy = aim.y * st.speed + (moveMode === 'arc' ? 11.5 : (st.form.id === 'spiral' ? 0.5 : 0));
+      const spd = st.speed * speedJitter;
+      const baseVy = aim.y * spd + (moveMode === 'arc' ? 11.5 : (st.form.id === 'spiral' ? 0.5 : 0));
+      const targetScale = (st.form.id === 'orb' ? 0.92 : 0.48) * st.size * (st.cat.id === 'colossal' ? 1.45 : 1.0) * (1 + chargeBoost * 0.34) * (isEcho ? 0.75 : 1.0) * sizeJitter;
       projectiles.push({
         x: ox, y: oy, z: oz,
-        vx: dx * st.speed, vy: baseVy, vz: dz * st.speed,
-        baseDirX: dx, baseDirZ: dz,
+        vx: dx * spd, vy: baseVy, vz: dz * spd,
+        baseDirX: dx, baseDirZ: dz, baseSpeed: spd,
         moveMode, impactMode, age: 0,
         dmg, radius: st.form.id === 'orb' ? rad : rad * 0.88,
-        impulse: imp, duration: st.duration, sizeMul: st.size,
+        impulse: imp, duration: st.duration, sizeMul: st.size * sizeJitter,
         fusionId, rgb: st.rgb, rgb2: st.rgb2,
-        hitRad: (st.form.id === 'orb' ? 1.55 : 0.95) * (0.72 + st.size * 0.35),
-        scale: (st.form.id === 'orb' ? 0.92 : 0.48) * st.size * (st.cat.id === 'colossal' ? 1.45 : 1.0) * (1 + chargeBoost * 0.34) * (isEcho ? 0.75 : 1.0),
+        hitRad: (st.form.id === 'orb' ? 1.55 : 0.95) * (0.72 + st.size * 0.35) * sizeJitter,
+        scale: targetScale * 0.34,
+        targetScale,
+        rotPhase: rand() * Math.PI * 2,
+        spinSpd: (rand() < 0.5 ? -1 : 1) * (4.0 + rand() * 4.5),
+        vfxSeed: rand() * 100,
         isOrb: st.form.id === 'orb',
         isSpiral: moveMode === 'spiral' || st.form.id === 'spiral',
-        spiralPhase: i * (Math.PI * 2 / Math.max(1, count)), spiralAge: 0,
+        spiralPhase: i * (Math.PI * 2 / Math.max(1, count)) + (rand() - 0.5) * 0.3, spiralAge: 0,
         el: st.el, el2: st.el2, mod: st.mod, cat: st.cat,
         bounces: bounceCount,
         life: (st.form.id === 'orb' ? 2.8 : 2.1) * (0.75 + st.duration * 0.42),
@@ -5980,13 +6540,27 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
   } else if (st.form.id === 'nova') {
     const waves = Math.min(3, Math.max(1, Math.ceil(count / 2)));
     for (let wv = 0; wv < waves; wv++) {
-      const rWave = rad * (1 + wv * 0.25);
+      const rWave = rad * (1 + wv * 0.25) * (0.94 + rand() * 0.14);
       spawnShockwave(player.x, player.y + 0.3 + wv * 0.12, player.z, wv % 2 ? st.rgb2 : st.rgb, rWave, 0.52 + wv * 0.14);
       spawnDome(player.x, player.y, player.z, wv % 2 ? st.rgb2 : st.rgb, rWave * 1.12, 0.54 + wv * 0.12);
     }
     deformGroundCrater(player.x, player.z, clamp(rad * 0.55, 3.0, 6.8), 0.44 * st.size, st.el.id, st.rgb);
-    spawnGPUBurst(player.x, player.y + 1.0, player.z, st.rgb, 44 + Math.round(chargeBoost * 26), rad * 1.18, 48 * st.size, 0.65, 3, 3);
-    spawnGPUBurst(player.x, player.y + 1.0, player.z, st.rgb2, 26, rad * 0.9, 36, 0.55, 1.5, 4);
+    if (st.el.id === 'ember') {
+      spawnFireVFX(player.x, player.y + 0.9, player.z, st.rgb, st.rgb2, 1.55 * st.size * (1 + chargeBoost * 0.35), true);
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2 + rand() * 0.6;
+        const rr = rad * 0.45;
+        const sx = player.x + Math.cos(ang) * rr, sz = player.z + Math.sin(ang) * rr;
+        fireClouds.push({
+          x: sx, y: getTerrainHeight(sx, sz) + 0.6, z: sz,
+          vy: 1.8 + rand() * 1.4, r: (1.1 + st.size * 0.55) * (0.85 + rand() * 0.3), maxR: (2.2 + st.size * 0.95) * (0.85 + rand() * 0.3),
+          c1: st.rgb, c2: st.rgb2, life: 0.72 + rand() * 0.32, maxLife: 0.9, seed: rand() * 100
+        });
+      }
+    } else {
+      spawnGPUBurst(player.x, player.y + 1.0, player.z, st.rgb, 44 + Math.round(chargeBoost * 26), rad * 1.18, 48 * st.size, 0.65, 3, 3, { c2: st.rgb2 });
+      spawnGPUBurst(player.x, player.y + 1.0, player.z, st.rgb2, 26, rad * 0.9, 36, 0.55, 1.5, 4, { c2: st.rgb });
+    }
     applyRadialImpulse(player.x, player.y, player.z, rad * 1.2, imp * 1.35, dmg, st.el.id, st.mod.id === 'tornado' ? 12 : 6.5);
     triggerDistortion(player.x, player.y + 1.0, player.z, 0.85 + chargeBoost * 0.55);
     triggerImpactEffect(impactMode, player.x + aim.x * 5, player.y, player.z + aim.z * 5, rad, st.duration, dmg, imp, st.el.id, st.rgb, st.rgb2);
@@ -5999,17 +6573,26 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
         applyDamage(e, dmg, st.el, st.mod, st.cat, player);
       }
     }
-    if (chargeBoost > 0.5 || unstable) triggerHitStop(0.04, 0.38, 0.65);
+    if (chargeBoost > 0.5 || unstable || st.el.id === 'ember') triggerHitStop(0.045, 0.42, 0.68, aim.x, aim.z);
   } else if (st.form.id === 'beam') {
     const beamCount = count;
     const len = 34 * (0.85 + st.size * 0.25);
+    let anyBeamHit = false;
     for (let i = 0; i < beamCount; i++) {
       const spread = beamCount === 1 ? 0 : (i - (beamCount - 1) * 0.5) * 0.14;
       const cs = Math.cos(spread), sn = Math.sin(spread);
       const dx = aim.x * cs + aim.z * sn;
       const dz = -aim.x * sn + aim.z * cs;
       const ex = ox + dx * len, ey = oy + aim.y * len, ez = oz + dz * len;
-      beams.push({ x1: ox, y1: oy, z1: oz, x2: ex, y2: ey, z2: ez, life: 0.32 * (0.8 + st.duration * 0.3), maxLife: 0.32 * (0.8 + st.duration * 0.3), rgb: st.rgb, rgb2: st.rgb2, width: (st.cat.id === 'colossal' ? 0.52 : 0.30) * st.size * (1 + chargeBoost * 0.42) });
+      beams.push({ x1: ox, y1: oy, z1: oz, x2: ex, y2: ey, z2: ez, life: 0.34 * (0.8 + st.duration * 0.3), maxLife: 0.34 * (0.8 + st.duration * 0.3), rgb: st.rgb, rgb2: st.rgb2, elId: st.el.id, width: (st.cat.id === 'colossal' ? 0.52 : 0.30) * st.size * (1 + chargeBoost * 0.42) * (0.9 + rand() * 0.2) });
+      if (st.el.id === 'ember') {
+        for (let k = 1; k <= 4; k++) {
+          const t = k * 0.22;
+          const bx = ox + dx * (len * t), by = oy + aim.y * (len * t), bz = oz + dz * (len * t);
+          spawnFireVFX(bx, by, bz, st.rgb, st.rgb2, 0.72 * st.size, false);
+        }
+        addHeatZone(ox + dx * 8, oy, oz + dz * 8, 5.2, 0.75, 0.48);
+      }
       if (st.el.id === 'tempest' || st.mod.id === 'chain' || impactMode === 'chain' || fusionId === 'electrocution') {
         spawnLightning(ox, oy, oz, ex, ey, ez, st.rgb2, 0.28, 1.5);
       }
@@ -6020,7 +6603,9 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
         const cx = ox + dx*proj, cy = oy + aim.y*proj, cz = oz + dz*proj;
         if (Math.hypot(e.x - cx, (e.y + 0.8) - cy, e.z - cz) <= e.rad + rad * 0.65) {
           applyDamage(e, dmg, st.el, st.mod, st.cat, player);
-          spawnGPUBurst(e.x, e.y + 0.8, e.z, st.rgb, 18, 9, 40 * st.size, 0.42, 4, 2);
+          anyBeamHit = true;
+          if (st.el.id === 'ember') spawnFireVFX(e.x, e.y + 0.9, e.z, st.rgb, st.rgb2, 1.05 * st.size, true);
+          else spawnGPUBurst(e.x, e.y + 0.8, e.z, st.rgb, 18, 9, 40 * st.size, 0.42, 4, 2, { c2: st.rgb2 });
           triggerImpactEffect(impactMode, e.x, e.y, e.z, rad, st.duration, dmg, imp, st.el.id, st.rgb, st.rgb2);
           if (fusionId) triggerFusionEffect(fusionId, e.x, e.y, e.z, rad * 1.4, st.duration, dmg, imp);
         }
@@ -6045,6 +6630,7 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
         }
       }
     }
+    if (anyBeamHit) triggerHitStop(0.032, 0.34, 0.55, aim.x, aim.z);
     triggerDistortion(ox + aim.x * 5, oy, oz + aim.z * 5, 0.55);
   } else if (st.form.id === 'meteor') {
     const mCount = count;
@@ -6052,20 +6638,31 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
     if (aim.target) { tx = aim.target.x; tz = aim.target.z; }
     else { tx = player.x + aim.x * 16; tz = player.z + aim.z * 16; }
     for (let i = 0; i < mCount; i++) {
-      const mx = tx + (mCount === 1 ? 0 : (i - (mCount - 1) * 0.5) * 4.8 + (rand()-0.5)*1.8);
-      const mz = tz + (mCount === 1 ? 0 : (rand()-0.5)*4.5);
+      const sizeJitter = 0.88 + rand() * 0.26;
+      const speedJitter = 0.92 + rand() * 0.18;
+      const mx = tx + (mCount === 1 ? 0 : (i - (mCount - 1) * 0.5) * 4.8 + (rand() - 0.5) * 1.8);
+      const mz = tz + (mCount === 1 ? 0 : (rand() - 0.5) * 4.5);
       const my = getTerrainHeight(mx, mz);
+      const sx = mx + (rand() - 0.5) * 5;
+      const sy = my + 34 + i * 5;
+      const sz = mz + (rand() - 0.5) * 5;
       meteors.push({
         tx: mx, ty: my, tz: mz,
-        x: mx + (rand()-0.5)*4, y: my + 34 + i * 5, z: mz + (rand()-0.5)*4,
-        speed: 40 * st.speedMul, radius: rad, impulse: imp, duration: st.duration, fusionId, impactMode,
-        rgb: st.rgb, rgb2: st.rgb2, sizeMul: st.size,
-        scale: (st.cat.id === 'colossal' ? 2.6 : 1.9) * st.size * (1 + chargeBoost * 0.30) * (isEcho ? 0.72 : 1.0),
+        x: sx, y: sy, z: sz,
+        startX: sx, startY: sy, startZ: sz,
+        fallAge: 0,
+        fallDur: Math.max(0.48, (34 + i * 5) / (40 * st.speedMul * speedJitter)),
+        speed: 40 * st.speedMul * speedJitter, radius: rad, impulse: imp, duration: st.duration, fusionId, impactMode,
+        rgb: st.rgb, rgb2: st.rgb2, sizeMul: st.size * sizeJitter,
+        rotPhase: rand() * Math.PI * 2, spinSpd: (rand() < 0.5 ? -1 : 1) * (3.5 + rand() * 3.5),
+        vfxSeed: rand() * 100,
+        scale: (st.cat.id === 'colossal' ? 2.6 : 1.9) * st.size * (1 + chargeBoost * 0.30) * (isEcho ? 0.72 : 1.0) * sizeJitter,
         dmg, el: st.el, mod: st.mod, cat: st.cat,
       });
     }
   } else if (st.form.id === 'blink') {
-    spawnGPUBurst(player.x, player.y + 1.0, player.z, st.rgb, 28, 10, 42, 0.45, 2, 2);
+    if (st.el.id === 'ember') spawnFireVFX(player.x, player.y + 1.0, player.z, st.rgb, st.rgb2, 1.15 * st.size, false);
+    else spawnGPUBurst(player.x, player.y + 1.0, player.z, st.rgb, 28, 10, 42, 0.45, 2, 2, { c2: st.rgb2 });
     const dist = (14 + chargeBoost * 5) * (0.85 + st.speedMul * 0.25);
     let nx = clamp(player.x + aim.x * dist, -102, 102);
     let nz = clamp(player.z + aim.z * dist, -102, 102);
@@ -6073,7 +6670,12 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
     player.x = nx; player.z = nz;
     player.y = Math.max(player.y, getTerrainHeight(nx, nz) + 0.3);
     spawnShockwave(player.x, player.y + 0.2, player.z, st.rgb, rad, 0.44);
-    spawnGPUBurst(player.x, player.y + 1.0, player.z, st.rgb2, 36, 12, 46, 0.55, 3, 2);
+    if (st.el.id === 'ember') {
+      spawnFireVFX(player.x, player.y + 1.0, player.z, st.rgb, st.rgb2, 1.3 * st.size, true);
+      deformGroundCrater(player.x, player.z, rad * 0.5, 0.32 * st.size, st.el.id, st.rgb);
+    } else {
+      spawnGPUBurst(player.x, player.y + 1.0, player.z, st.rgb2, 36, 12, 46, 0.55, 3, 2, { c2: st.rgb });
+    }
     applyRadialImpulse(player.x, player.y, player.z, rad, imp * 1.2, dmg, st.el.id, 6);
     triggerDistortion(player.x, player.y + 1.0, player.z, 0.75);
     triggerImpactEffect(impactMode, player.x, player.y, player.z, rad, st.duration, dmg, imp, st.el.id, st.rgb, st.rgb2);
@@ -6322,7 +6924,8 @@ let simTime = 0;
 
 function update(dt) {
   simTime += dt;
-  screenShake = Math.max(0, screenShake - dt * 1.8);
+  screenShake = screenShake * Math.exp(-7.5 * dt);
+  if (screenShake < 0.004) screenShake = 0;
 
   // Cooldowns & regen
   for (let i = 0; i < 4; i++) player.castCd[i] = Math.max(0, player.castCd[i] - dt);
@@ -6371,6 +6974,16 @@ function update(dt) {
       const idx = echoQueue[i].slotIdx;
       echoQueue.splice(i, 1);
       castSpell(idx, true);
+    }
+  }
+
+  // Charge compression -> fast release queue
+  for (let i = pendingCasts.length - 1; i >= 0; i--) {
+    const pc = pendingCasts[i];
+    pc.delay -= dt;
+    if (pc.delay <= 0) {
+      pendingCasts.splice(i, 1);
+      launchSpellPayload(pc);
     }
   }
 
@@ -6616,6 +7229,11 @@ function update(dt) {
       if (p.isOrb) explodeProjectile(p);
       projectiles.splice(i, 1); continue;
     }
+    if (p.targetScale) {
+      const popU = clamp(p.age / 0.13, 0, 1);
+      p.scale = p.targetScale * lerp(0.34, 1.0, easeOutBack(popU));
+    }
+    p.rotPhase = (p.rotPhase || 0) + (p.spinSpd || 4.5) * dt;
     const mv = p.moveMode || (p.isSpiral ? 'spiral' : p.mod.id === 'homing' ? 'homing' : 'straight');
     if (mv === 'arc') {
       p.vy -= 22.0 * dt;
@@ -6661,10 +7279,41 @@ function update(dt) {
     }
     // Stage 3: Distinct Elemental TRAVEL VFX!
     const elId = p.el ? p.el.id : 'ember';
-    const c2 = p.rgb2 || p.rgb || p.el.rgb;
+    const c1 = p.rgb || p.el.rgb;
+    const c2 = p.rgb2 || c1;
     if (elId === 'ember') {
-      spawnGPUBurst(p.x + (rand()-0.5)*0.35, p.y + (rand()-0.5)*0.25, p.z + (rand()-0.5)*0.35, rand() < 0.5 ? (p.rgb || p.el.rgb) : [1.0, 0.78, 0.18], 1, 2.2, p.scale * 44, 0.34, -4.5, 2.4);
-      if (p.isOrb && distortState.z < 0.12 && rand() < 0.08) triggerDistortion(p.x, p.y, p.z, 0.28);
+      const qRate = qualityLevel === 'low' ? 0.45 : qualityLevel === 'med' ? 0.72 : 1.0;
+      if (rand() < qRate) {
+        spawnPoolParticle(glowPool, {
+          x: p.x + (rand() - 0.5) * 0.28 * p.scale, y: p.y + (rand() - 0.5) * 0.24 * p.scale, z: p.z + (rand() - 0.5) * 0.28 * p.scale,
+          vx: -p.vx * 0.14 + (rand() - 0.5) * 2.4, vy: 1.2 + rand() * 2.4, vz: -p.vz * 0.14 + (rand() - 0.5) * 2.4,
+          c1: rand() < 0.38 ? [1.0, 0.94, 0.72] : c1, c2,
+          alpha: 0.90, size: p.scale * (34 + rand() * 18), growRate: -0.75, life: 0.24 + rand() * 0.16,
+          grav: -3.2, drag: 2.8, turb: 3.6, kind: 1
+        });
+      }
+      if (rand() < 0.55 * qRate) {
+        spawnPoolParticle(glowPool, {
+          x: p.x + (rand() - 0.5) * 0.32, y: p.y + (rand() - 0.5) * 0.25, z: p.z + (rand() - 0.5) * 0.32,
+          vx: -p.vx * 0.08 + (rand() - 0.5) * 3.8, vy: 2.2 + rand() * 3.2, vz: -p.vz * 0.08 + (rand() - 0.5) * 3.8,
+          c1: [1.0, 0.88, 0.44], c2: c1,
+          alpha: 0.96, size: (11 + rand() * 10) * Math.max(0.65, p.scale), growRate: -0.5, life: 0.36 + rand() * 0.24,
+          grav: -4.2, drag: 2.2, turb: 4.2, kind: 2
+        });
+      }
+      if (rand() < 0.45 * qRate) {
+        spawnPoolParticle(smokePool, {
+          x: p.x + (rand() - 0.5) * 0.35, y: p.y + 0.15 + rand() * 0.25, z: p.z + (rand() - 0.5) * 0.35,
+          vx: (rand() - 0.5) * 1.4, vy: 1.6 + rand() * 1.5, vz: (rand() - 0.5) * 1.4,
+          c1: [0.18, 0.14, 0.13], c2: [0.06, 0.05, 0.06],
+          alpha: 0.44, size: p.scale * (28 + rand() * 16), growRate: 1.4, life: 0.48 + rand() * 0.32,
+          grav: -1.4, drag: 1.8, turb: 2.2, kind: 3
+        });
+      }
+      if (p.isOrb) {
+        if (rand() < 0.22) addHeatZone(p.x, p.y, p.z, p.radius * 0.58, 0.46, 0.24);
+        if (distortState.z < 0.12 && rand() < 0.08) triggerDistortion(p.x, p.y, p.z, 0.28);
+      }
     } else if (elId === 'frost') {
       if (rand() < 0.85) spawnGPUBurst(p.x + (rand()-0.5)*0.4, p.y + (rand()-0.5)*0.4, p.z + (rand()-0.5)*0.4, rand() < 0.6 ? c2 : (p.rgb || p.el.rgb), 1, 1.5, p.scale * 34, 0.42, 3.2, 0.4);
     } else if (elId === 'tempest') {
@@ -6798,19 +7447,40 @@ function update(dt) {
   // Meteors falling from sky
   for (let i = meteors.length - 1; i >= 0; i--) {
     const m = meteors[i];
-    const dx = m.tx - m.x, dy = m.ty - m.y, dz = m.tz - m.z;
-    const d = Math.hypot(dx, dy, dz);
-    if (d < m.speed * dt + 0.5) {
-      spawnShockwave(m.tx, m.ty + 0.25, m.tz, m.rgb || m.el.rgb, m.radius, 0.58);
-      spawnDome(m.tx, m.ty, m.tz, m.rgb || m.el.rgb, m.radius * 1.18, 0.62);
-      deformGroundCrater(m.tx, m.tz, clamp(m.radius * 0.65, 3.6, 7.2), 0.72, m.el.id, m.rgb || m.el.rgb);
-      spawnGPUBurst(m.tx, m.ty + 0.8, m.tz, m.rgb || m.el.rgb, 62, 16, 62, 0.85, 8, 6);
+    m.rotPhase = (m.rotPhase || 0) + (m.spinSpd || 4.0) * dt;
+    let hit = false;
+    if (m.fallDur) {
+      m.fallAge = (m.fallAge || 0) + dt;
+      const u = clamp(m.fallAge / m.fallDur, 0, 1);
+      const eu = easeInCubic(u);
+      m.x = lerp(m.startX, m.tx, eu);
+      m.y = lerp(m.startY, m.ty, eu);
+      m.z = lerp(m.startZ, m.tz, eu);
+      hit = u >= 1.0;
+    } else {
+      const dx = m.tx - m.x, dy = m.ty - m.y, dz = m.tz - m.z;
+      const d = Math.hypot(dx, dy, dz) || 1;
+      if (d < m.speed * dt + 0.5) hit = true;
+      else { m.x += dx / d * m.speed * dt; m.y += dy / d * m.speed * dt; m.z += dz / d * m.speed * dt; }
+    }
+    if (hit) {
+      const c1 = m.rgb || m.el.rgb;
+      const c2 = m.rgb2 || c1;
+      spawnShockwave(m.tx, m.ty + 0.25, m.tz, c1, m.radius, 0.58);
+      spawnDome(m.tx, m.ty, m.tz, c1, m.radius * 1.18, 0.62);
+      deformGroundCrater(m.tx, m.tz, clamp(m.radius * 0.65, 3.6, 7.2), 0.72, m.el.id, c1);
+      if (m.el.id === 'ember') {
+        spawnFireVFX(m.tx, m.ty + 0.75, m.tz, c1, c2, 1.75 * (m.sizeMul || 1), true);
+      } else {
+        spawnGPUBurst(m.tx, m.ty + 0.8, m.tz, c1, 62, 16, 62, 0.85, 8, 6, { c2 });
+      }
       applyRadialImpulse(m.tx, m.ty, m.tz, m.radius * 1.35, (m.impulse || 32) * 1.4, m.dmg, m.el.id, 11);
       triggerDistortion(m.tx, m.ty + 1.0, m.tz, 1.25);
-      triggerHitStop(0.055, 0.5, 0.8, 0, 0.65);
+      triggerHitStop(0.055, 0.5, 0.8, 0, 0.75);
+      shakeDirY -= 0.55;
       audio.playExplosion(m.tx, m.ty, m.tz, 1.2);
-      spawnGroundGlow(m.tx, m.ty + 0.14, m.tz, m.radius * 1.1, m.rgb2 || m.rgb, 1.1);
-      triggerImpactEffect(m.impactMode || 'default', m.tx, m.ty, m.tz, m.radius, m.duration || 1.0, m.dmg, m.impulse || 30, m.el.id, m.rgb || m.el.rgb, m.rgb2 || m.rgb);
+      spawnGroundGlow(m.tx, m.ty + 0.14, m.tz, m.radius * 1.1, c2, 1.1);
+      triggerImpactEffect(m.impactMode || 'default', m.tx, m.ty, m.tz, m.radius, m.duration || 1.0, m.dmg, m.impulse || 30, m.el.id, c1, c2);
       if (m.fusionId) triggerFusionEffect(m.fusionId, m.tx, m.ty, m.tz, m.radius, m.duration || 1.0, m.dmg, m.impulse || 30);
       for (const e of enemies) {
         if (e.dead) continue;
@@ -6820,10 +7490,14 @@ function update(dt) {
       }
       meteors.splice(i, 1);
     } else {
-      m.x += dx/d * m.speed * dt;
-      m.y += dy/d * m.speed * dt;
-      m.z += dz/d * m.speed * dt;
-      spawnGPUBurst(m.x, m.y, m.z, m.rgb || m.el.rgb, 3, 2.5, m.scale * 34, 0.38, -2, 2);
+      if (m.el.id === 'ember') {
+        if (qualityLevel !== 'low' || rand() < 0.6) {
+          spawnFireVFX(m.x, m.y, m.z, m.rgb || m.el.rgb, m.rgb2 || [1.0, 0.42, 0.08], (m.scale || 1.6) * 0.42, false);
+        }
+        if (m.y - m.ty < 12) addHeatZone(m.x, m.y, m.z, 3.6, 0.58, 0.25);
+      } else {
+        spawnGPUBurst(m.x, m.y, m.z, m.rgb || m.el.rgb, 3, 2.5, m.scale * 34, 0.38, -2, 2, { c2: m.rgb2 });
+      }
     }
   }
 
@@ -7100,15 +7774,31 @@ function update(dt) {
   for (let i = shockwaves.length - 1; i >= 0; i--) {
     const s = shockwaves[i];
     s.life -= dt;
-    s.r = lerp(s.maxR, 0.5, s.life / s.maxLife);
+    const u = 1 - Math.max(0, s.life) / s.maxLife;
+    s.r = lerp(0.5, s.maxR, easeOutExpo(u));
     if (s.life <= 0) shockwaves.splice(i, 1);
   }
   for (let i = domeWaves.length - 1; i >= 0; i--) {
     const d = domeWaves[i];
     d.life -= dt;
     const u = 1 - Math.max(0, d.life) / d.maxLife;
-    d.r = lerp(0.4, d.maxR, 1 - (1 - u) * (1 - u));
+    d.r = lerp(0.4, d.maxR, easeOutCubic(u));
     if (d.life <= 0) domeWaves.splice(i, 1);
+  }
+  for (let i = fireClouds.length - 1; i >= 0; i--) {
+    const fc = fireClouds[i];
+    fc.life -= dt;
+    if (fc.life <= 0) { fireClouds.splice(i, 1); continue; }
+    fc.x += (fc.vx || 0) * dt;
+    fc.y += (fc.vy || 0) * dt;
+    fc.z += (fc.vz || 0) * dt;
+    fc.vy = (fc.vy || 0) * Math.exp(-1.4 * dt);
+    const u = 1 - fc.life / fc.maxLife;
+    fc.r = lerp(fc.startR || (fc.maxR * 0.42), fc.maxR, easeOutExpo(u));
+  }
+  for (let i = heatZones.length - 1; i >= 0; i--) {
+    heatZones[i].life -= dt;
+    if (heatZones[i].life <= 0) heatZones.splice(i, 1);
   }
   for (let i = groundDecals.length - 1; i >= 0; i--) {
     groundDecals[i].life -= dt;
@@ -7278,29 +7968,84 @@ function update(dt) {
   updateClothChain(capeChain, player.x - capeSy * 0.22, player.y + 1.44, player.z - capeCy * 0.22, dt, breezeX, breezeZ);
   updateClothChain(scarfChain, player.x - capeSy * 0.19 + capeCy * 0.14, player.y + 1.50, player.z - capeCy * 0.19 - capeSy * 0.14, dt, breezeX * 1.5, breezeZ * 1.5);
 
-  // Update GPU Particle Pool (pooled sprites capped by qualityLevel!)
-  for (let i = 0; i < GPU_MAX; i++) {
-    if (gpuLife[i] <= 0) continue;
-    gpuLife[i] -= dt;
-    if (gpuLife[i] <= 0) { gpuLife[i] = 0; gpuCol[i*4+3] = 0; continue; }
-    if (gpuMode[i] === 1) {
-      const tx = gpuPullX[i], ty = gpuPullY[i], tz = gpuPullZ[i];
-      const dx = tx - gpuPos[i*3], dy = ty - gpuPos[i*3+1], dz = tz - gpuPos[i*3+2];
-      const d = Math.hypot(dx, dy, dz) || 0.05;
-      const pull = 28.0 + 18.0 / Math.max(0.35, d);
-      gpuVel[i*3] += (dx / d * pull - dz / d * 8.0) * dt;
-      gpuVel[i*3+1] += (dy / d * pull) * dt;
-      gpuVel[i*3+2] += (dz / d * pull + dx / d * 8.0) * dt;
-      gpuVel[i*3] *= 0.88; gpuVel[i*3+1] *= 0.88; gpuVel[i*3+2] *= 0.88;
-      if (d < 0.25) { gpuLife[i] = 0; gpuCol[i*4+3] = 0; continue; }
-    } else {
-      gpuVel[i*3+1] -= gpuGrav[i] * dt;
+  // Update Zero-GC GPU Particle Pools (Smoke & Additive Glow with eased curves, curl turbulence & drag!)
+  const updateParticlePool = (pool, dt) => {
+    const cap = pool.maxCap;
+    const isSmoke = pool === smokePool;
+    const pos = pool.pos, vel = pool.vel, col = pool.col, param = pool.param;
+    const cs = pool.colStart, ce = pool.colEnd;
+    for (let i = 0; i < cap; i++) {
+      const lf = pool.life[i];
+      if (lf <= 0) continue;
+      const nlf = lf - dt;
+      if (nlf <= 0) {
+        pool.life[i] = 0;
+        pool.size[i] = 0;
+        col[i * 4 + 3] = 0;
+        continue;
+      }
+      pool.life[i] = nlf;
+      const ml = pool.maxLife[i] || 0.5;
+      const u = clamp(1.0 - nlf / ml, 0.0, 1.0);
+      const eu = easeOutQuad(u);
+      const i3 = i * 3, i4 = i * 4;
+
+      if (pool.mode[i] === 1) {
+        const dx = pool.pullX[i] - pos[i3];
+        const dy = pool.pullY[i] - pos[i3 + 1];
+        const dz = pool.pullZ[i] - pos[i3 + 2];
+        const d = Math.hypot(dx, dy, dz) || 0.04;
+        const pull = 24.0 + 36.0 * easeInQuad(u) + 16.0 / Math.max(0.32, d);
+        vel[i3] += (dx / d * pull - dz / d * 9.5) * dt;
+        vel[i3 + 1] += (dy / d * pull) * dt;
+        vel[i3 + 2] += (dz / d * pull + dx / d * 9.5) * dt;
+        const pd = Math.exp(-5.5 * dt);
+        vel[i3] *= pd; vel[i3 + 1] *= pd; vel[i3 + 2] *= pd;
+        if (d < 0.22) {
+          pool.life[i] = 0;
+          pool.size[i] = 0;
+          col[i4 + 3] = 0;
+          continue;
+        }
+      } else {
+        vel[i3 + 1] -= pool.grav[i] * dt;
+        const tb = pool.turb[i];
+        if (tb > 0.01) {
+          const ph = simTime * 4.2 + pool.seed[i] * 19.3 + pos[i3] * 0.65 + pos[i3 + 2] * 0.65;
+          vel[i3] += Math.sin(ph) * tb * dt;
+          vel[i3 + 2] += Math.cos(ph * 1.17 + pool.seed[i] * 7.1) * tb * dt;
+          vel[i3 + 1] += Math.sin(ph * 0.83) * tb * 0.45 * dt;
+        }
+        const damp = Math.exp(-pool.drag[i] * dt);
+        vel[i3] *= damp; vel[i3 + 1] *= damp; vel[i3 + 2] *= damp;
+      }
+
+      pos[i3] += vel[i3] * dt;
+      pos[i3 + 1] += vel[i3 + 1] * dt;
+      pos[i3 + 2] += vel[i3 + 2] * dt;
+
+      // Eased color gradient start -> end
+      col[i4] = lerp(cs[i3], ce[i3], eu);
+      col[i4 + 1] = lerp(cs[i3 + 1], ce[i3 + 1], eu);
+      col[i4 + 2] = lerp(cs[i3 + 2], ce[i3 + 2], eu);
+
+      // Eased alpha: smoothstep fade-in + power curve fade-out (+ ember flicker)
+      let fIn = clamp(u / 0.14, 0, 1);
+      fIn = fIn * fIn * (3 - 2 * fIn);
+      const fOut = Math.pow(1.0 - u, isSmoke ? 1.25 : 1.45);
+      const flicker = pool.kind[i] === 2 ? (0.78 + 0.22 * Math.sin(simTime * 28.0 + pool.seed[i] * 41.0)) : 1.0;
+      const maxA = isSmoke ? 0.64 : 0.96;
+      col[i4 + 3] = clamp(fIn * fOut * maxA * flicker, 0, 1);
+
+      // Eased non-linear size & rotation updates
+      pool.size[i] = Math.max(2.0, pool.baseSize[i] * clamp(1.0 + pool.growRate[i] * eu, 0.14, 3.2));
+      pool.rot[i] += pool.vrot[i] * dt;
+      param[i4] = pool.rot[i];
+      param[i4 + 1] = u;
     }
-    gpuPos[i*3] += gpuVel[i*3] * dt;
-    gpuPos[i*3+1] += gpuVel[i*3+1] * dt;
-    gpuPos[i*3+2] += gpuVel[i*3+2] * dt;
-    gpuCol[i*4+3] = clamp(gpuLife[i] / gpuMaxLife[i], 0, 1);
-  }
+  };
+  updateParticlePool(smokePool, dt);
+  updateParticlePool(glowPool, dt);
 
   // Update erupting ice crystal spikes, transient ground glow discs & release muzzle flashes
   for (let i = iceSpikes.length - 1; i >= 0; i--) {
@@ -7332,12 +8077,22 @@ function update(dt) {
   // Rising embers from Sanctuary fire braziers & campfires
   if (Math.random() < 0.45 && BRAZIERS.length && Math.hypot(player.x, player.z) < 48) {
     const br = BRAZIERS[Math.floor(Math.random() * BRAZIERS.length)];
-    spawnGPUBurst(br.x + (rand()-0.5)*0.35, br.y, br.z + (rand()-0.5)*0.35, [1.0, 0.68, 0.18], 1, 1.4, 20, 0.72, -1.9, 0);
+    spawnPoolParticle(glowPool, {
+      x: br.x + (rand() - 0.5) * 0.35, y: br.y, z: br.z + (rand() - 0.5) * 0.35,
+      vx: (rand() - 0.5) * 0.8, vy: 1.2 + rand() * 1.1, vz: (rand() - 0.5) * 0.8,
+      c1: [1.0, 0.86, 0.42], c2: [1.0, 0.36, 0.08], alpha: 0.92, size: 14 + rand() * 8,
+      growRate: -0.4, life: 0.72, grav: -1.9, drag: 1.2, turb: 2.5, kind: 2
+    });
   }
   if (Math.random() < 0.55 && CAMPFIRES.length) {
     const cf = CAMPFIRES[Math.floor(Math.random() * CAMPFIRES.length)];
     if (Math.hypot(player.x - cf.x, player.z - cf.z) < 48) {
-      spawnGPUBurst(cf.x + (rand()-0.5)*0.35, cf.y, cf.z + (rand()-0.5)*0.35, [1.0, 0.54 + rand()*0.3, 0.12], 1, 1.8, 28, 0.68, -2.4, 0.6);
+      spawnPoolParticle(glowPool, {
+        x: cf.x + (rand() - 0.5) * 0.35, y: cf.y, z: cf.z + (rand() - 0.5) * 0.35,
+        vx: (rand() - 0.5) * 1.0, vy: 1.6 + rand() * 1.2, vz: (rand() - 0.5) * 1.0,
+        c1: [1.0, 0.72, 0.25], c2: [0.95, 0.24, 0.05], alpha: 0.92, size: 24 + rand() * 10,
+        growRate: -0.5, life: 0.68, grav: -2.4, drag: 1.4, turb: 3.0, kind: 1
+      });
       if (Math.random() < 0.14 && particles.length < 180) {
         particles.push({ x: cf.x, y: cf.y + 0.5, z: cf.z, vx: windGust.x * 0.45, vy: 1.4, vz: windGust.z * 0.45, r: 0.85, g: 0.84, b: 0.86, size: 0.62, life: 2.2, maxLife: 2.2, grav: -0.1, mode: 1 });
       }
@@ -7369,17 +8124,20 @@ function update(dt) {
     const handX = player.x + Math.sin(player.yaw) * 0.95;
     const handY = player.y + 1.65;
     const handZ = player.z + Math.cos(player.yaw) * 0.95;
-    if (Math.random() < 0.75) {
+    if (Math.random() < 0.78) {
       const a = rand() * Math.PI * 2;
-      const dist = 1.6 + rand() * 1.4;
-      spawnGPUPull(
-        handX + Math.cos(a) * dist,
-        player.y + 0.5 + rand() * 1.9,
-        handZ + Math.sin(a) * dist,
-        handX, handY, handZ,
-        rand() < 0.55 ? st.rgb : st.rgb2,
-        2, 28 + (charging ? chargeLevel * 12 : 6), 0.44
-      );
+      const dist = (1.5 + rand() * 1.6) * (1.0 - (charging ? chargeLevel * 0.25 : 0));
+      const px = handX + Math.cos(a) * dist;
+      const py = player.y + 0.55 + rand() * 1.85;
+      const pz = handZ + Math.sin(a) * dist;
+      if (st.el.id === 'ember') {
+        spawnGPUPull(px, py, pz, handX, handY, handZ, rand() < 0.5 ? st.rgb : st.rgb2, 2, 26 + (charging ? chargeLevel * 14 : 6), 0.42, {
+          kind: rand() < 0.5 ? 1 : 2, c2: [1.0, 0.94, 0.72], turb: 2.8
+        });
+        if (rand() < 0.16) addHeatZone(handX, handY, handZ, 0.11, 0.42 + (charging ? chargeLevel * 0.28 : 0.1), 0.22);
+      } else {
+        spawnGPUPull(px, py, pz, handX, handY, handZ, rand() < 0.55 ? st.rgb : st.rgb2, 2, 28 + (charging ? chargeLevel * 12 : 6), 0.44, { c2: st.rgb2 });
+      }
     }
     if (st.el.id === 'tempest' && rand() < 0.22 && lightningBolts.length < 16) {
       spawnLightning(handX, handY, handZ, handX + (rand()-0.5)*1.8, handY + (rand()-0.5)*1.6, handZ + (rand()-0.5)*1.8, st.rgb2, 0.09, 0.45);
@@ -7453,8 +8211,7 @@ function triggerImpactEffect(impactMode, x, y, z, radius, duration, dmg, imp, el
 
   // Distinct per-element impact signature (even on Auto impact!)
   if (elId === 'ember') {
-    spawnGPUBurst(x, gy + 0.5, z, [1.0, 0.68, 0.14], 16, 6.5, 42, 0.68, -4.5, 4.5);
-    spawnGPUBurst(x, gy + 0.3, z, [0.98, 0.28, 0.06], 12, 8, 34, 0.52, -2.5, 2.5);
+    spawnFireVFX(x, gy + 0.55, z, rgb, c2, clamp((radius || 4) / 4.8, 0.85, 1.85), true);
   } else if (elId === 'frost') {
     spawnIceSpikes(x, gy, z, Math.max(2.6, radius * 0.65), c2, 4, 2.2 * dur);
     spawnGPUBurst(x, gy + 0.6, z, [0.80, 0.96, 1.0], 14, 7.5, 28, 0.55, 8, 4.5);
@@ -7477,8 +8234,12 @@ function explodeProjectile(p) {
   const sz = p.sizeMul || 1.0;
   const gy = getTerrainHeight(p.x, p.z);
   const heavy = p.isOrb || p.mod.id === 'vortex' || p.mod.id === 'tornado' || p.cat.id === 'colossal' || sz >= 1.35;
-  spawnGPUBurst(p.x, p.y, p.z, rgb, p.isOrb ? 34 : 18, (p.isOrb ? 12 : 8) * (0.8 + sz * 0.25), (p.isOrb ? 54 : 40) * sz, 0.58, 5, 2);
-  spawnGPUBurst(p.x, p.y, p.z, rgb2, p.isOrb ? 16 : 8, 9, 32 * sz, 0.44, 3, 2.5);
+  if (p.el.id === 'ember') {
+    spawnMuzzleFlash(p.x, Math.max(gy + 0.35, p.y), p.z, (p.isOrb ? 3.8 : 2.3) * sz, rgb, rgb2, 0.18);
+  } else {
+    spawnGPUBurst(p.x, p.y, p.z, rgb, p.isOrb ? 34 : 18, (p.isOrb ? 12 : 8) * (0.8 + sz * 0.25), (p.isOrb ? 54 : 40) * sz, 0.58, 5, 2, { c2: rgb2 });
+    spawnGPUBurst(p.x, p.y, p.z, rgb2, p.isOrb ? 16 : 8, 9, 32 * sz, 0.44, 3, 2.5, { c2: rgb });
+  }
   spawnGroundGlow(p.x, Math.max(gy, WATER_LEVEL) + 0.14, p.z, Math.max(2.6, p.radius * 0.95), rgb2, heavy ? 0.95 : 0.62);
   // Sculpted tumbling debris shards on impact
   const shCnt = heavy ? (qualityLevel === 'low' ? 3 : 6) : (qualityLevel === 'low' ? 1 : 3);
@@ -7494,11 +8255,16 @@ function explodeProjectile(p) {
     });
   }
   applyRadialImpulse(p.x, p.y, p.z, p.radius, (p.impulse || 16) * (p.isOrb ? 1.25 : 0.8), p.dmg * 0.7, p.el.id, p.mod.id === 'tornado' ? 11 : 6);
+  const vL = Math.hypot(p.vx || 0, p.vz || 0) || 1;
+  shakeDirX += ((p.vx || 0) / vL) * (heavy ? 0.45 : 0.22);
+  shakeDirY -= heavy ? 0.42 : 0.18;
   if (heavy) {
-    screenShake = Math.max(screenShake, 0.22);
+    screenShake = Math.max(screenShake, 0.24);
     audio.playExplosion(p.x, p.y, p.z, 0.72);
+    triggerHitStop(0.048, 0.42, 0.65, (p.vx || 0) / vL, (p.vz || 0) / vL);
   } else {
-    screenShake = Math.max(screenShake, 0.09);
+    screenShake = Math.max(screenShake, 0.10);
+    if (p.el.id === 'ember') triggerHitStop(0.022, 0.16, 0.28, (p.vx || 0) / vL, (p.vz || 0) / vL);
   }
   triggerImpactEffect(p.impactMode || 'default', p.x, p.y, p.z, p.radius, p.duration || 1.0, p.dmg, p.impulse || 16, p.el.id, rgb, rgb2);
   if (p.fusionId) {
@@ -7507,9 +8273,11 @@ function explodeProjectile(p) {
   }
   deformGroundCrater(p.x, p.z, clamp(p.radius * (heavy ? 0.56 : 0.36), heavy ? 2.6 : 1.7, 6.2), heavy ? 0.52 : 0.24, p.el.id, rgb);
   spawnDome(p.x, Math.max(gy, p.y - 0.5), p.z, rgb, heavy ? p.radius * 1.12 : Math.max(1.8, p.radius * 0.68), heavy ? 0.52 : 0.34);
+  if (heavy || p.el.id === 'ember') {
+    spawnShockwave(p.x, Math.max(gy + 0.18, p.y - 0.2), p.z, rgb, heavy ? p.radius : Math.max(2.2, p.radius * 0.75), heavy ? 0.44 : 0.30);
+    triggerDistortion(p.x, p.y, p.z, heavy ? 0.82 : 0.38);
+  }
   if (heavy) {
-    spawnShockwave(p.x, p.y, p.z, rgb, p.radius, 0.42);
-    triggerDistortion(p.x, p.y, p.z, 0.7);
     if (p.mod.id === 'tornado') spawnForceField('fire_tornado', p.x, p.y, p.z, p.radius * 0.9, 3.8 * (p.duration||1), rgb, p.el.id, p.dmg * 0.36, 18, 14);
     else if (p.mod.id === 'vortex') spawnForceField('black_hole', p.x, p.y + 1.5, p.z, p.radius * 1.1, 3.5 * (p.duration||1), rgb, p.el.id, p.dmg * 0.38, 28, 4);
     for (const e of enemies) {
@@ -7603,7 +8371,7 @@ function flushOutlines(col = [0.09, 0.11, 0.17]) {
   outlineQueue.length = 0;
 }
 
-function drawBillboard(x, y, z, size, rgb, alpha, mode, right, up) {
+function drawBillboard(x, y, z, size, rgb, alpha, mode, right, up, col2 = null, dissolve = 0, softGround = 1.0) {
   const rx = right[0]*size, ry = right[1]*size, rz = right[2]*size;
   const ux = up[0]*size, uy = up[1]*size, uz = up[2]*size;
   partPosScratch[0]=x-rx-ux; partPosScratch[1]=y-ry-uy; partPosScratch[2]=z-rz-uz;
@@ -7615,12 +8383,17 @@ function drawBillboard(x, y, z, size, rgb, alpha, mode, right, up) {
   gl.bindBuffer(gl.ARRAY_BUFFER, partPosBuf);
   gl.bufferData(gl.ARRAY_BUFFER, partPosScratch, gl.DYNAMIC_DRAW);
   gl.vertexAttribPointer(progPart.attribs.aPos, 3, gl.FLOAT, false, 0, 0);
+  const c2 = col2 || rgb;
   gl.uniform4f(progPart.uniforms.uColor, rgb[0], rgb[1], rgb[2], alpha);
+  gl.uniform3f(progPart.uniforms.uCol2, c2[0], c2[1], c2[2]);
   gl.uniform1f(progPart.uniforms.uMode, mode);
+  gl.uniform1f(progPart.uniforms.uTime, simTime);
+  gl.uniform1f(progPart.uniforms.uDissolve, dissolve);
+  gl.uniform1f(progPart.uniforms.uSoftGround, softGround);
   gl.drawArrays(gl.TRIANGLES, 0, 6);
 }
 
-function drawGroundQuad(x, y, z, r, rgb, alpha, mode, rot = 0) {
+function drawGroundQuad(x, y, z, r, rgb, alpha, mode, rot = 0, col2 = null, dissolve = 0) {
   const c = Math.cos(rot) * r, s = Math.sin(rot) * r;
   const p0x = -c - s, p0z =  s - c;
   const p1x =  c - s, p1z = -s - c;
@@ -7635,12 +8408,17 @@ function drawGroundQuad(x, y, z, r, rgb, alpha, mode, rot = 0) {
   gl.bindBuffer(gl.ARRAY_BUFFER, partPosBuf);
   gl.bufferData(gl.ARRAY_BUFFER, partPosScratch, gl.DYNAMIC_DRAW);
   gl.vertexAttribPointer(progPart.attribs.aPos, 3, gl.FLOAT, false, 0, 0);
+  const c2 = col2 || rgb;
   gl.uniform4f(progPart.uniforms.uColor, rgb[0], rgb[1], rgb[2], alpha);
+  gl.uniform3f(progPart.uniforms.uCol2, c2[0], c2[1], c2[2]);
   gl.uniform1f(progPart.uniforms.uMode, mode);
+  gl.uniform1f(progPart.uniforms.uTime, simTime);
+  gl.uniform1f(progPart.uniforms.uDissolve, dissolve);
+  gl.uniform1f(progPart.uniforms.uSoftGround, 0.0);
   gl.drawArrays(gl.TRIANGLES, 0, 6);
 }
 
-function drawOrientedQuad(x, y, z, r, yaw, rgb, alpha, mode, rot = 0) {
+function drawOrientedQuad(x, y, z, r, yaw, rgb, alpha, mode, rot = 0, col2 = null, dissolve = 0, softGround = 0.0) {
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
   const c = Math.cos(rot) * r, s = Math.sin(rot) * r;
   // 2D rotated square axes mapped onto (right, up) plane facing hero yaw
@@ -7660,10 +8438,40 @@ function drawOrientedQuad(x, y, z, r, yaw, rgb, alpha, mode, rot = 0) {
   gl.bindBuffer(gl.ARRAY_BUFFER, partPosBuf);
   gl.bufferData(gl.ARRAY_BUFFER, partPosScratch, gl.DYNAMIC_DRAW);
   gl.vertexAttribPointer(progPart.attribs.aPos, 3, gl.FLOAT, false, 0, 0);
+  const c2 = col2 || rgb;
   gl.uniform4f(progPart.uniforms.uColor, rgb[0], rgb[1], rgb[2], alpha);
+  gl.uniform3f(progPart.uniforms.uCol2, c2[0], c2[1], c2[2]);
   gl.uniform1f(progPart.uniforms.uMode, mode);
+  gl.uniform1f(progPart.uniforms.uTime, simTime);
+  gl.uniform1f(progPart.uniforms.uDissolve, dissolve);
+  gl.uniform1f(progPart.uniforms.uSoftGround, softGround);
   gl.drawArrays(gl.TRIANGLES, 0, 6);
   gl.enable(gl.CULL_FACE);
+}
+
+function drawVfxMesh(mesh, model, c1, c2 = null, alpha = 1.0, dissolve = 0.25, edgeWidth = 0.18, fresPow = 2.4, vfxMode = 0, turb = 0.12, softGround = 1.0) {
+  const u = progVFX.uniforms, a = progVFX.attribs;
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vBuf);
+  gl.enableVertexAttribArray(a.aPos);
+  gl.vertexAttribPointer(a.aPos, 3, gl.FLOAT, false, 0, 0);
+  if (a.aNor >= 0) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.nBuf);
+    gl.enableVertexAttribArray(a.aNor);
+    gl.vertexAttribPointer(a.aNor, 3, gl.FLOAT, false, 0, 0);
+  }
+  extractNormalMat(model);
+  gl.uniformMatrix4fv(u.uModel, false, model);
+  gl.uniformMatrix3fv(u.uNormalMat, false, normMat);
+  gl.uniform3fv(u.uCol1, c1);
+  gl.uniform3fv(u.uCol2, c2 || c1);
+  gl.uniform1f(u.uAlpha, alpha);
+  gl.uniform1f(u.uDissolve, dissolve);
+  gl.uniform1f(u.uEdgeWidth, edgeWidth);
+  gl.uniform1f(u.uFresPow, fresPow);
+  gl.uniform1f(u.uVfxMode, vfxMode);
+  gl.uniform1f(u.uTurb, turb);
+  gl.uniform1f(u.uSoftGround, softGround);
+  gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
 }
 
 // Analytical 3D 2-Bone Inverse Kinematics Solver (Law of Cosines)
@@ -8457,6 +9265,7 @@ function drawEnemy(e) {
   }
 }
 
+const heatZoneArr = new Float32Array(12);
 function render() {
   const baseDpr = Math.min(window.devicePixelRatio || 1, qualityLevel === 'low' ? 1.0 : qualityLevel === 'med' ? 1.35 : 2.0);
   const w = Math.max(2, Math.floor(canvas.clientWidth * baseDpr));
@@ -8490,30 +9299,49 @@ function render() {
   m4.lookAt(viewMat, eyeX, eyeY, eyeZ, tgtX, tgtY, tgtZ, 0, 1, 0);
   m4.mul(vpMat, projMat, viewMat);
 
-  // Build 4 live Dynamic Magic Point Lights from closest active spells, beams, casting, lava & force fields!
+  // Build 6 live Dynamic Magic Point Lights from active spells, explosions, flashes, burning trees, lava & campfires!
   const lightCands = [];
-  for (const ff of forceFields) lightCands.push({ x: ff.x, y: ff.y + 1.5, z: ff.z, str: 2.5, rgb: ff.rgb });
-  for (const ep of envPools) { if (ep.type==='lava'||ep.type==='fire'||ep.type==='electrified') lightCands.push({ x: ep.x, y: ep.y + 1.0, z: ep.z, str: 1.75, rgb: ep.rgb }); }
-  for (const p of projectiles) lightCands.push({ x: p.x, y: p.y, z: p.z, str: (p.isOrb ? 2.1 : 1.35) * clamp((p.sizeMul || 1.0) * 0.6 + 0.5, 0.7, 1.5), rgb: p.rgb || p.el.rgb });
-  for (const m of meteors) lightCands.push({ x: m.x, y: m.y, z: m.z, str: 2.75, rgb: m.rgb || m.el.rgb });
+  for (const mf of muzzleFlashes) {
+    const f = clamp(mf.life / mf.maxLife, 0, 1);
+    lightCands.push({ x: mf.x, y: mf.y, z: mf.z, str: 3.1 * f, rgb: mf.rgb, pri: 16 });
+  }
+  for (const fc of fireClouds) {
+    const f = clamp(fc.life / fc.maxLife, 0, 1);
+    lightCands.push({ x: fc.x, y: fc.y + 0.5, z: fc.z, str: 3.0 * f, rgb: fc.c1, pri: 14 });
+  }
+  for (const p of projectiles) {
+    lightCands.push({ x: p.x, y: p.y, z: p.z, str: (p.isOrb ? 2.4 : 1.55) * clamp((p.sizeMul || 1.0) * 0.6 + 0.5, 0.7, 1.5), rgb: p.rgb || p.el.rgb, pri: 12 });
+  }
+  for (const m of meteors) lightCands.push({ x: m.x, y: m.y, z: m.z, str: 3.1, rgb: m.rgb || m.el.rgb, pri: 13 });
   for (const b of beams) {
     const ba = clamp(b.life / b.maxLife, 0, 1);
-    lightCands.push({ x: lerp(b.x1, b.x2, 0.28), y: lerp(b.y1, b.y2, 0.28), z: lerp(b.z1, b.z2, 0.28), str: 2.4 * ba, rgb: b.rgb2 || b.rgb });
+    lightCands.push({ x: lerp(b.x1, b.x2, 0.25), y: lerp(b.y1, b.y2, 0.25), z: lerp(b.z1, b.z2, 0.25), str: 2.6 * ba, rgb: b.rgb2 || b.rgb, pri: 12 });
   }
-  lightCands.push({ x: 0, y: getTerrainHeight(0, 0) + 2.4, z: 0, str: 1.15, rgb: [1.0, 0.85, 0.38] });
-  if (charging || player.castAnim > 0 || (charStudioOpen && studioPose !== 'idle')) {
+  for (const ff of forceFields) lightCands.push({ x: ff.x, y: ff.y + 1.5, z: ff.z, str: 2.75, rgb: ff.rgb, pri: 10 });
+  for (const ep of envPools) {
+    if (ep.type === 'lava' || ep.type === 'fire' || ep.type === 'electrified') lightCands.push({ x: ep.x, y: ep.y + 1.0, z: ep.z, str: 1.9, rgb: ep.rgb, pri: 7 });
+  }
+  for (const tr of TREES) {
+    if (!tr.dead && tr.burnTimer > 0) lightCands.push({ x: tr.x, y: tr.y + 2.2 * tr.scale, z: tr.z, str: 1.85, rgb: [1.0, 0.52, 0.12], pri: 6 });
+  }
+  if (charging || pendingCasts.length || player.castAnim > 0 || (charStudioOpen && studioPose !== 'idle')) {
     const stL = computeSpellStats(spellSlots[charging ? chargeSlot : player.activeSlot]);
-    const cAmt = charging ? (1.15 + chargeLevel * 1.65) : player.castAnim > 0 ? (1.8 * clamp(player.castAnim / (player.castDur || 0.7), 0, 1)) : 1.35;
-    lightCands.push({ x: player.x + Math.sin(player.yaw) * 0.9, y: player.y + 1.85, z: player.z + Math.cos(player.yaw) * 0.9, str: cAmt, rgb: player.castAnim > 0 && player.castRgb1 ? player.castRgb1 : stL.rgb });
+    const cAmt = pendingCasts.length ? 2.4 : charging ? (1.25 + chargeLevel * 1.85) : player.castAnim > 0 ? (2.0 * clamp(player.castAnim / (player.castDur || 0.7), 0, 1)) : 1.35;
+    const cRgb = pendingCasts.length ? pendingCasts[0].st.rgb : (player.castAnim > 0 && player.castRgb1) ? player.castRgb1 : stL.rgb;
+    lightCands.push({ x: player.x + Math.sin(player.yaw) * 0.9, y: player.y + 1.85, z: player.z + Math.cos(player.yaw) * 0.9, str: cAmt, rgb: cRgb, pri: 15 });
   }
-  lightCands.sort((a, b) => Math.hypot(a.x-player.x, a.z-player.z) - Math.hypot(b.x-player.x, b.z-player.z));
-  for (let i = 0; i < 4; i++) {
+  for (const cf of CAMPFIRES) {
+    lightCands.push({ x: cf.x, y: cf.y + 0.6, z: cf.z, str: 1.15 + Math.sin(simTime * 11 + cf.x) * 0.18, rgb: [1.0, 0.56, 0.16], pri: -4 });
+  }
+  lightCands.push({ x: 0, y: getTerrainHeight(0, 0) + 2.4, z: 0, str: 1.15, rgb: [1.0, 0.85, 0.38], pri: -8 });
+  lightCands.sort((a, b) => (Math.hypot(a.x - player.x, a.z - player.z) - (a.pri || 0)) - (Math.hypot(b.x - player.x, b.z - player.z) - (b.pri || 0)));
+  for (let i = 0; i < 6; i++) {
     const l = lightCands[i];
     if (l) {
-      dynPosArr[i*4]=l.x; dynPosArr[i*4+1]=l.y; dynPosArr[i*4+2]=l.z; dynPosArr[i*4+3]=l.str;
-      dynColArr[i*3]=l.rgb[0]; dynColArr[i*3+1]=l.rgb[1]; dynColArr[i*3+2]=l.rgb[2];
+      dynPosArr[i * 4] = l.x; dynPosArr[i * 4 + 1] = l.y; dynPosArr[i * 4 + 2] = l.z; dynPosArr[i * 4 + 3] = l.str;
+      dynColArr[i * 3] = l.rgb[0]; dynColArr[i * 3 + 1] = l.rgb[1]; dynColArr[i * 3 + 2] = l.rgb[2];
     } else {
-      dynPosArr[i*4+3]=0;
+      dynPosArr[i * 4 + 3] = 0;
     }
   }
 
@@ -8522,10 +9350,11 @@ function render() {
   gl.clearColor(tm.fog[0], tm.fog[1], tm.fog[2], 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-  // Re-bind terrain splat, water depth & Perlin noise maps (post-FX uses TEXTURE4/5)
+  // Re-bind terrain splat, water depth, Perlin noise & terrain height maps
   gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, TEX.splat);
   gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, TEX.depth);
   gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, TEX.noise);
+  gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, TEX.height);
   gl.activeTexture(gl.TEXTURE0);
 
   // 1. Sky Dome (Rayleigh + Mie Atmospheric Scattering + Ray-Marched Volumetric Clouds)
@@ -8550,7 +9379,7 @@ function render() {
   gl.depthMask(true);
   gl.enable(gl.CULL_FACE);
 
-  // 2. World Opaque Meshes (with 4 live dynamic colored point lights!)
+  // 2. World Opaque Meshes (with 6 live dynamic colored point lights!)
   gl.useProgram(progWorld.p);
   const u = progWorld.uniforms;
   gl.uniformMatrix4fv(u.uVP, false, vpMat);
@@ -8812,17 +9641,17 @@ function render() {
     drawMesh(MESH.crystal, modelMat, sp.rgb, 0.78, 0, 0.92, 0, 0, 0.25, 0.02);
   }
 
-  // Spell Projectiles & Meteors (distinct elemental silhouettes + dual colors + Fresnel plasma!)
+  // Spell Projectiles & Meteors (non-ember crystal/elemental silhouettes; Fire rendered volumetrically in Pass 4b!)
   for (const p of projectiles) {
     const rgb = p.rgb || p.el.rgb;
     const rgb2 = p.rgb2 || [1.0, 0.96, 0.78];
     const elId = p.el ? p.el.id : 'ember';
-    const flick = elId === 'ember' ? (0.92 + Math.sin(simTime * 34 + (p.age || 0) * 18) * 0.18)
-      : elId === 'water' ? (0.95 + Math.sin(simTime * 18) * 0.10) : 1.0;
+    if (elId === 'ember') continue;
+    const flick = elId === 'water' ? (0.95 + Math.sin(simTime * 18) * 0.10) : 1.0;
     const jx = elId === 'tempest' ? (Math.sin(simTime * 75) * 0.09) : 0;
     const jy = elId === 'tempest' ? (Math.cos(simTime * 68) * 0.09) : 0;
-    m4.trs(modelMat, p.x + jx, p.y + jy, p.z, simTime * 6, simTime * 4, 0, p.scale * flick, p.scale * (elId === 'ember' ? flick * 1.15 : flick), p.scale * flick);
-    drawMesh(p.isOrb ? MESH.sphere : MESH.crystal, modelMat, rgb, 1.0, 0, 1, 0, (p.isOrb || elId === 'ember') ? 5 : 0, 0, 0.022);
+    m4.trs(modelMat, p.x + jx, p.y + jy, p.z, simTime * 6, simTime * 4, 0, p.scale * flick, p.scale * flick, p.scale * flick);
+    drawMesh(p.isOrb ? MESH.sphere : MESH.crystal, modelMat, rgb, 1.0, 0, 1, 0, p.isOrb ? 5 : 0, 0, 0.022);
     if (elId === 'frost') {
       for (let ci = 0; ci < 3; ci++) {
         const ca = simTime * 6.5 + ci * 2.094;
@@ -8842,6 +9671,7 @@ function render() {
     }
   }
   for (const m of meteors) {
+    if (m.el && m.el.id === 'ember') continue;
     const rgb = m.rgb || m.el.rgb;
     const rgb2 = m.rgb2 || [1.0, 0.90, 0.42];
     m4.trs(modelMat, m.x, m.y, m.z, simTime * 4, simTime * 3, 0, m.scale, m.scale, m.scale);
@@ -8877,7 +9707,7 @@ function render() {
   gl.vertexAttribPointer(progWater.attribs.aPos, 3, gl.FLOAT, false, 0, 0);
   gl.drawArrays(gl.TRIANGLES, 0, waterMesh.count);
 
-  // 4. Beams, Procedural Jagged Lightning Bolts, Energy Trails & 3D Expanding Shockwave Domes!
+  // 4. Beams, Procedural Jagged Lightning Bolts, Energy Trails & 3D Volumetric GLSL VFX!
   gl.useProgram(progWorld.p);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
   gl.depthMask(false);
@@ -8913,50 +9743,116 @@ function render() {
     if (!p.trail || p.trail.length < 2) continue;
     const c1 = p.rgb || p.el.rgb;
     const c2 = p.rgb2 || c1;
+    const tWidth = p.el && p.el.id === 'ember' ? p.scale * 0.34 : p.scale * 0.44;
     for (let i = 1; i < p.trail.length; i++) {
       const tFrac = i / p.trail.length;
       const p0 = p.trail[i-1], p1 = p.trail[i];
-      drawSeg(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p.scale * 0.44 * tFrac, tFrac > 0.55 ? c2 : c1, tFrac * 0.72);
+      drawSeg(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, tWidth * tFrac, tFrac > 0.55 ? c2 : c1, tFrac * (p.el && p.el.id === 'ember' ? 0.54 : 0.72));
     }
   }
-  // 3D Volumetric Fresnel VFX Pass (Tornado/Blizzard Funnels, Plasma Domes, Sunbeam God-Rays, Blossom Petals!)
+  // 4b. Volumetric Procedural Noise Dissolve, Fireballs, Compression Orbs & Fresnel Shields (progVFX)!
   gl.disable(gl.CULL_FACE);
+  gl.useProgram(progVFX.p);
+  gl.disableVertexAttribArray(2);
+  gl.uniformMatrix4fv(progVFX.uniforms.uVP, false, vpMat);
+  gl.uniform3f(progVFX.uniforms.uCamPos, cam.x, cam.y, cam.z);
+  gl.uniform1f(progVFX.uniforms.uTime, simTime);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+
+  // Charge & short compression pause orb in caster's hand
+  if (charging && started && !grimoireOpen) {
+    const cSt = computeSpellStats(spellSlots[chargeSlot]);
+    const ox = player.x + Math.sin(player.yaw) * 0.95, oy = player.y + 1.55, oz = player.z + Math.cos(player.yaw) * 0.95;
+    const cs = (0.15 + chargeLevel * 0.20);
+    m4.trs(modelMat, ox, oy, oz, simTime * 4, simTime * 6, 0, cs, cs, cs);
+    drawVfxMesh(MESH.sphere, modelMat, cSt.rgb, cSt.rgb2, 0.44 + chargeLevel * 0.34, 0.26, 0.20, 2.3, 0, 0.16, 1.0);
+  }
+  for (const pc of pendingCasts) {
+    const u = clamp(1.0 - pc.delay / (pc.totalDelay || 0.1), 0, 1);
+    const ox = player.x + Math.sin(player.yaw) * 0.95, oy = player.y + 1.55, oz = player.z + Math.cos(player.yaw) * 0.95;
+    const cs = lerp(0.36, 0.14, easeInCubic(u));
+    m4.trs(modelMat, ox, oy, oz, simTime * 8, simTime * 11, 0, cs, cs, cs);
+    drawVfxMesh(MESH.sphere, modelMat, pc.st.rgb, pc.st.rgb2, 0.68, 0.20, 0.20, 2.0, 0, 0.14, 1.0);
+  }
+
+  // Volumetric Fire Projectiles & Meteors (white-hot turbulent core + dissolving dual-color flame shell!)
+  for (const p of projectiles) {
+    if (!p.el || p.el.id !== 'ember') continue;
+    const c1 = p.rgb || p.el.rgb;
+    const c2 = p.rgb2 || [1.0, 0.90, 0.35];
+    const rp = p.rotPhase || 0;
+    const flick = 0.92 + Math.sin(simTime * 34 + (p.vfxSeed || 0)) * 0.12;
+    const sCore = p.scale * (p.isOrb ? 0.56 : 0.48) * flick;
+    m4.trs(modelMat, p.x, p.y, p.z, rp * 0.7, rp, rp * 0.4, sCore, sCore * 1.08, sCore);
+    drawVfxMesh(MESH.sphere, modelMat, c2, [1.0, 0.96, 0.80], 0.72, 0.18, 0.20, 2.0, 0, 0.16, 1.0);
+    const sShell = p.scale * (p.isOrb ? 0.94 : 0.82) * flick;
+    m4.trs(modelMat, p.x, p.y, p.z, -rp * 0.5, rp * 1.3, 0.3, sShell, sShell * 1.15, sShell);
+    drawVfxMesh(MESH.sphere, modelMat, c1, c2, 0.58, 0.34, 0.26, 2.2, 0, 0.24, 1.0);
+    if (p.isOrb) {
+      const sAura = p.scale * 1.18;
+      m4.trs(modelMat, p.x, p.y, p.z, simTime * 2.5, -simTime * 3.2, 0, sAura, sAura, sAura);
+      drawVfxMesh(MESH.sphere, modelMat, c1, c2, 0.24, 0.28, 0.18, 2.8, 1, 0.08, 1.0);
+    }
+  }
+  for (const m of meteors) {
+    if (!m.el || m.el.id !== 'ember') continue;
+    const c1 = m.rgb || m.el.rgb;
+    const c2 = m.rgb2 || [1.0, 0.90, 0.42];
+    const rp = m.rotPhase || simTime * 3;
+    m4.trs(modelMat, m.x, m.y, m.z, rp, rp * 0.7, 0, m.scale * 0.58, m.scale * 0.58, m.scale * 0.58);
+    drawVfxMesh(MESH.sphere, modelMat, c2, [1.0, 0.96, 0.82], 0.74, 0.16, 0.18, 1.9, 0, 0.20, 1.0);
+    m4.trs(modelMat, m.x, m.y, m.z, -rp * 0.6, rp * 1.2, 0.3, m.scale * 1.05, m.scale * 1.12, m.scale * 1.05);
+    drawVfxMesh(MESH.sphere, modelMat, c1, c2, 0.62, 0.34, 0.26, 2.2, 0, 0.30, 1.0);
+  }
+  for (const b of beams) {
+    if (b.elId !== 'ember') continue;
+    const a = b.life / b.maxLife;
+    const dx = b.x2 - b.x1, dy = b.y2 - b.y1, dz = b.z2 - b.z1;
+    const len = Math.hypot(dx, dy, dz) || 0.01;
+    m4.trs(modelMat, b.x1, b.y1, b.z1, Math.atan2(Math.hypot(dx, dz), dy), Math.atan2(dx, dz), 0, b.width * a * 1.9, len, b.width * a * 1.9);
+    drawVfxMesh(MESH.beamCyl, modelMat, b.rgb, b.rgb2 || b.rgb, a * 0.62, 0.28, 0.20, 2.0, 3, 0.18, 1.0);
+  }
+
+  // Impact Volumetric FireClouds (white-hot expansion -> dissolving noisy flame edges)
+  for (const fc of fireClouds) {
+    const u = clamp(1.0 - fc.life / (fc.maxLife || 0.9), 0, 1);
+    const sc = fc.r || 1.3;
+    m4.trs(modelMat, fc.x, fc.y, fc.z, fc.seed + simTime * 1.4, simTime * 2.1, fc.seed * 0.5, sc, sc * 0.94, sc);
+    drawVfxMesh(MESH.sphere, modelMat, fc.c1, fc.c2, (1.0 - u * u) * 0.56, lerp(0.18, 0.95, Math.pow(u, 0.82)), 0.26, 2.1, 0, 0.28, 1.0);
+    if (u < 0.68) {
+      const cu = u / 0.68;
+      m4.trs(modelMat, fc.x, fc.y, fc.z, -simTime * 1.8, fc.seed + simTime * 2.5, 0, sc * 0.56, sc * 0.56, sc * 0.56);
+      drawVfxMesh(MESH.sphere, modelMat, fc.c2, fc.whiteHot || [1.0, 0.97, 0.84], (1.0 - cu) * 0.62, lerp(0.12, 0.92, cu), 0.18, 1.9, 0, 0.20, 1.0);
+    }
+  }
+
   // Animated Scrolling Fresnel Vortex Funnels & Energy Shells!
   for (const ff of forceFields) {
     if (ff.type === 'fire_tornado' || ff.type === 'blizzard') {
-      const altCol = ff.type === 'fire_tornado' ? [1.0, 0.72, 0.18] : [0.46, 0.86, 1.0];
-      const deepCol = ff.type === 'fire_tornado' ? [0.96, 0.30, 0.06] : [0.22, 0.62, 0.98];
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      m4.trs(modelMat, ff.x, ff.y - 0.1, ff.z, Math.sin(simTime*3)*0.04, simTime * 4.6, Math.cos(simTime*2.7)*0.04, 0.92, 1.08, 0.92);
-      drawMesh(MESH.vortexFunnel, modelMat, deepCol, 0.55, 0, 0.48, 0, 5, 0, 0);
+      const altCol = ff.type === 'fire_tornado' ? [1.0, 0.76, 0.22] : [0.46, 0.86, 1.0];
+      const deepCol = ff.type === 'fire_tornado' ? (ff.rgb || [0.96, 0.30, 0.06]) : [0.22, 0.62, 0.98];
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-      m4.trs(modelMat, ff.x, ff.y, ff.z, -Math.sin(simTime*4)*0.05, -simTime * 6.2, Math.cos(simTime*3.5)*0.04, 0.54, 1.18, 0.54);
-      drawMesh(MESH.vortexFunnel, modelMat, altCol, 0.45, 0, 0.36, 0, 5, 0, 0);
-      for (let ri = 0; ri < 3; ri++) {
-        const rr = 1.6 + ri * 1.45;
-        const ry = ff.y + 1.4 + ri * 2.3 + Math.sin(simTime * 7 + ri) * 0.25;
-        m4.trs(modelMat, ff.x, ry, ff.z, Math.sin(simTime*5+ri)*0.18, simTime*(ri%2===0?6:-5)+ri, 0.12, rr, 0.52, rr);
-        drawMesh(MESH.halo, modelMat, altCol, 0.72, 0, 0.46, 0, 5, 0, 0);
-      }
+      m4.trs(modelMat, ff.x, ff.y - 0.1, ff.z, Math.sin(simTime * 3) * 0.04, simTime * 4.6, Math.cos(simTime * 2.7) * 0.04, 0.92, 1.08, 0.92);
+      drawVfxMesh(MESH.vortexFunnel, modelMat, deepCol, altCol, 0.74, 0.28, 0.22, 2.0, 2, 0.18, 1.0);
+      m4.trs(modelMat, ff.x, ff.y, ff.z, -Math.sin(simTime * 4) * 0.05, -simTime * 6.2, Math.cos(simTime * 3.5) * 0.04, 0.54, 1.18, 0.54);
+      drawVfxMesh(MESH.vortexFunnel, modelMat, [1.0, 0.95, 0.78], altCol, 0.68, 0.20, 0.16, 1.8, 2, 0.14, 1.0);
     } else if (ff.type === 'black_hole' || ff.type === 'eclipse') {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       const sc = ff.type === 'black_hole' ? 2.65 : 3.15;
       m4.trs(modelMat, ff.x, ff.y, ff.z, simTime * 1.8, -simTime * 2.4, 0, sc, sc, sc);
-      drawMesh(MESH.sphere, modelMat, ff.rgb, 0.65, 0, 0.34, 0, 5, 0, 0);
+      drawVfxMesh(MESH.sphere, modelMat, ff.rgb, [1.0, 0.88, 0.6], 0.52, 0.22, 0.18, 2.6, 1, 0.10, 1.0);
     }
   }
   // 3D Expanding Fresnel Energy Domes!
   for (const dm of domeWaves) {
     const a = clamp(dm.life / dm.maxLife, 0, 1);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    m4.trs(modelMat, dm.x, dm.y - 0.15, dm.z, 0, simTime * 2.5, 0, dm.r, dm.r * 0.80, dm.r);
-    drawMesh(MESH.dome, modelMat, dm.rgb, 0.65, 0, a * 0.42, 0, 5, 0, 0);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    m4.trs(modelMat, dm.x, dm.y - 0.15, dm.z, 0, simTime * 2.5, 0, dm.r, dm.r * 0.80, dm.r);
+    drawVfxMesh(MESH.dome, modelMat, dm.rgb, [1.0, 0.94, 0.76], a * 0.62, lerp(0.10, 0.78, 1 - a), 0.18, 2.5, 1, 0.06, 1.0);
     m4.trs(modelMat, dm.x, dm.y - 0.1, dm.z, 0, -simTime * 3.5, 0, dm.r * 0.72, dm.r * 0.60, dm.r * 0.72);
-    drawMesh(MESH.dome, modelMat, [1.0, 0.94, 0.76], 0.55, 0, a * 0.24, 0, 5, 0, 0);
-    m4.trs(modelMat, dm.x, dm.y + 0.25, dm.z, Math.PI * 0.5, simTime * 4.0, 0, dm.r * 0.94, dm.r * 0.94, 0.26);
-    drawMesh(MESH.halo, modelMat, dm.rgb, 0.75, 0, a * 0.52, 0, 0, 0, 0);
+    drawVfxMesh(MESH.dome, modelMat, [1.0, 0.94, 0.76], dm.rgb, a * 0.34, 0.20, 0.14, 2.8, 1, 0.04, 1.0);
   }
+  gl.useProgram(progWorld.p);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
   // Tilted Volumetric Golden Sunbeam God-Ray Shafts!
   const sunAmt = Math.max(0, 1.0 - tm.star * 1.15);
@@ -8994,7 +9890,13 @@ function render() {
   // Persistent ground crater scorch/frost marks!
   for (const gd of groundDecals) {
     const fade = clamp(gd.life / 4.5, 0, 1);
-    drawGroundQuad(gd.x, gd.y, gd.z, gd.r, gd.rgb, 0.82 * fade, 0, gd.rot);
+    if (gd.elId === 'ember' || gd.elId === 'fire' || gd.glow > 0) {
+      const emberFade = gd.glow > 0 ? clamp((gd.life - (gd.maxLife - 14)) / 14, 0, 1) * gd.glow : 0;
+      const col2 = emberFade > 0.02 ? (gd.glowRgb || [1.0, 0.45, 0.10]) : [0.22, 0.08, 0.03];
+      drawGroundQuad(gd.x, gd.y, gd.z, gd.r, gd.rgb, 0.90 * fade, 4, gd.rot, col2, clamp(1.0 - fade * 0.92, 0.05, 0.92));
+    } else {
+      drawGroundQuad(gd.x, gd.y, gd.z, gd.r, gd.rgb, 0.82 * fade, 0, gd.rot);
+    }
   }
   // Soft directional sun-offset shadows + crisp contact AO cores!
   const shOffX = -tm.lightDir[0] / Math.max(0.35, tm.lightDir[1]);
@@ -9035,7 +9937,7 @@ function render() {
     if (gd.glow <= 0) continue;
     const emberFade = clamp((gd.life - (gd.maxLife - 12)) / 12, 0, 1);
     if (emberFade > 0.02) {
-      drawGroundQuad(gd.x, gd.y + 0.02, gd.z, gd.r * 0.88, gd.glowRgb, 0.42 * emberFade * gd.glow, 1, gd.rot + simTime * 0.1);
+      drawGroundQuad(gd.x, gd.y + 0.02, gd.z, gd.r * 0.88, gd.glowRgb, 0.30 * emberFade * gd.glow, 1, gd.rot + simTime * 0.1);
     }
   }
   // Transient spell impact & travel ground light discs!
@@ -9085,8 +9987,8 @@ function render() {
     drawGroundQuad(lockedEnemy.x, getTerrainHeight(lockedEnemy.x, lockedEnemy.z) + 0.18, lockedEnemy.z, lockedEnemy.rad + 1.3, [1.0, 0.85, 0.35], 0.92, 3, simTime * 1.8);
   }
   for (const s of shockwaves) {
-    drawGroundQuad(s.x, s.y, s.z, s.r, s.rgb, s.life / s.maxLife, 3, simTime * 2.0);
-    drawGroundQuad(s.x, s.y + 0.04, s.z, s.r * 0.86, [1.0, 0.96, 0.82], (s.life / s.maxLife) * 0.65, 1, -simTime * 3.0);
+    const u = 1.0 - Math.max(0, s.life) / (s.maxLife || 0.5);
+    drawGroundQuad(s.x, s.y, s.z, s.r, s.rgb, clamp(1.0 - u * u, 0, 1), 5, simTime * 2.4, [1.0, 0.95, 0.78], clamp(u * 0.72, 0.0, 0.92));
   }
 
   const right = [viewMat[0], viewMat[4], viewMat[8]];
@@ -9095,36 +9997,55 @@ function render() {
   for (const mf of muzzleFlashes) {
     const a = clamp(mf.life / mf.maxLife, 0, 1);
     const sz = mf.size * (0.55 + (1 - a) * 1.25);
-    drawBillboard(mf.x, mf.y, mf.z, sz, mf.rgb, a * 0.92, 0, right, up);
-    drawBillboard(mf.x, mf.y, mf.z, sz * 0.56, mf.rgb2, a, 0, right, up);
+    drawBillboard(mf.x, mf.y, mf.z, sz, mf.rgb, a * 0.92, 0, right, up, mf.rgb2, 0, 1.0);
+    drawBillboard(mf.x, mf.y, mf.z, sz * 0.56, mf.rgb2, a, 0, right, up, mf.rgb, 0, 1.0);
   }
   for (const p of particles) {
     const a = clamp(p.life / p.maxLife, 0, 1);
-    drawBillboard(p.x, p.y, p.z, p.size * (0.5 + a * 0.5), [p.r, p.g, p.b], a * 0.92, 0, right, up);
+    drawBillboard(p.x, p.y, p.z, p.size * (0.5 + a * 0.5), [p.r, p.g, p.b], a * 0.92, 0, right, up, null, 0, 1.0);
   }
   for (const p of projectiles) {
-    drawBillboard(p.x, p.y, p.z, p.scale * 2.1, p.rgb || p.el.rgb, 0.68, 0, right, up);
-    if (p.rgb2) drawBillboard(p.x, p.y, p.z, p.scale * 1.15, p.rgb2, 0.72, 0, right, up);
+    const isEmber = p.el && p.el.id === 'ember';
+    drawBillboard(p.x, p.y, p.z, p.scale * (isEmber ? 1.55 : 2.1), p.rgb || p.el.rgb, isEmber ? 0.34 : 0.68, 0, right, up, p.rgb2, 0, 1.0);
+    if (p.rgb2 && !isEmber) drawBillboard(p.x, p.y, p.z, p.scale * 1.15, p.rgb2, 0.72, 0, right, up, p.rgb, 0, 1.0);
   }
   for (const s of SHARDS) {
     if (s.collected) continue;
-    drawBillboard(s.x, s.y + Math.sin(simTime * 2.6 + s.phase) * 0.3, s.z, 1.35, [0.45, 0.92, 1.0], 0.55, 0, right, up);
+    drawBillboard(s.x, s.y + Math.sin(simTime * 2.6 + s.phase) * 0.3, s.z, 1.35, [0.45, 0.92, 1.0], 0.55, 0, right, up, null, 0, 1.0);
   }
 
-  // 5b. GPU Point-Sprite Particle System (pooled glowing particles capped by qualityLevel!)
+  // 5b. Zero-GC Pooled GPU Particle System (Layer Dark Soot Smoke BEFORE Additive Fire & Glow!)
   gl.useProgram(progGPUPart.p);
   gl.uniformMatrix4fv(progGPUPart.uniforms.uVP, false, vpMat);
   gl.uniform1f(progGPUPart.uniforms.uScale, h * 0.42);
-  gl.disableVertexAttribArray(0); gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(2);
+  gl.uniform1f(progGPUPart.uniforms.uTime, simTime);
+  gl.uniform1f(progGPUPart.uniforms.uMaxPtSize, qualityLevel === 'low' ? 68.0 : qualityLevel === 'med' ? 96.0 : 128.0);
+  gl.disableVertexAttribArray(0); gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3);
   const gp = progGPUPart.attribs;
-  gl.bindBuffer(gl.ARRAY_BUFFER, gpuPosBuf); gl.bufferData(gl.ARRAY_BUFFER, gpuPos, gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(gp.aPos); gl.vertexAttribPointer(gp.aPos, 3, gl.FLOAT, false, 0, 0);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gpuColBuf); gl.bufferData(gl.ARRAY_BUFFER, gpuCol, gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(gp.aCol); gl.vertexAttribPointer(gp.aCol, 4, gl.FLOAT, false, 0, 0);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gpuSizeBuf); gl.bufferData(gl.ARRAY_BUFFER, gpuSize, gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(gp.aSize); gl.vertexAttribPointer(gp.aSize, 1, gl.FLOAT, false, 0, 0);
-  gl.drawArrays(gl.POINTS, 0, getGpuActiveCap());
+  const drawParticlePool = (pool) => {
+    const cap = getPoolCap(pool);
+    if (cap <= 0) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, pool.posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, pool.pos.subarray(0, cap * 3), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(gp.aPos); gl.vertexAttribPointer(gp.aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, pool.paramBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, pool.param.subarray(0, cap * 4), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(gp.aParam); gl.vertexAttribPointer(gp.aParam, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, pool.colBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, pool.col.subarray(0, cap * 4), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(gp.aCol); gl.vertexAttribPointer(gp.aCol, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, pool.sizeBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, pool.size.subarray(0, cap), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(gp.aSize); gl.vertexAttribPointer(gp.aSize, 1, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.POINTS, 0, cap);
+  };
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  drawParticlePool(smokePool);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  drawParticlePool(glowPool);
   gl.disableVertexAttribArray(gp.aSize);
+  gl.disableVertexAttribArray(gp.aParam);
+  gl.disableVertexAttribArray(gp.aCol);
 
   gl.depthMask(true);
   gl.disable(gl.BLEND);
@@ -9163,11 +10084,31 @@ function render() {
     gl.vertexAttribPointer(progPost.attribs.aPos, 2, gl.FLOAT, false, 0, 0);
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, sceneFBO.tex);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, bloomFBO2.tex);
+    gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, TEX.noise);
     gl.uniform1i(progPost.uniforms.uScene, 4);
     gl.uniform1i(progPost.uniforms.uBloom, 5);
-    gl.uniform1f(progPost.uniforms.uBloomAmt, qualityLevel === 'high' ? 0.54 : 0.36);
+    gl.uniform1i(progPost.uniforms.uTexNoise, 6);
+    gl.uniform1f(progPost.uniforms.uBloomAmt, qualityLevel === 'high' ? 0.38 : 0.26);
     gl.uniform1f(progPost.uniforms.uChroma, chromaPulse);
     gl.uniform1f(progPost.uniforms.uImpact, impactFlash);
+    gl.uniform1f(progPost.uniforms.uTime, simTime);
+    gl.uniform1f(progPost.uniforms.uHeatAmt, qualityLevel === 'low' ? 0.0 : qualityLevel === 'med' ? 0.72 : 1.0);
+
+    heatZoneArr.fill(0);
+    let hzCount = 0;
+    for (let hi = heatZones.length - 1; hi >= 0 && hzCount < 3; hi--) {
+      const hz = heatZones[hi];
+      const hp = m4.project(hz.x, hz.y, hz.z, vpMat, 1, 1);
+      if (!hp || hp.w <= 0) continue;
+      const lf = clamp(hz.life / (hz.maxLife || 0.5), 0, 1);
+      const scrR = hz.r > 0.6 ? clamp(hz.r * 1.15 / Math.max(2.5, hp.w), 0.06, 0.26) : clamp(hz.r, 0.05, 0.26);
+      heatZoneArr[hzCount * 4] = hp.x;
+      heatZoneArr[hzCount * 4 + 1] = 1.0 - hp.y;
+      heatZoneArr[hzCount * 4 + 2] = scrR;
+      heatZoneArr[hzCount * 4 + 3] = clamp(hz.str * lf, 0, 1);
+      hzCount++;
+    }
+    gl.uniform4fv(progPost.uniforms.uHeatZones, heatZoneArr);
 
     const dp = distortState.z > 0.001 ? m4.project(distortState.wx, distortState.wy, distortState.wz, vpMat, 1, 1) : null;
     if (dp) gl.uniform3f(progPost.uniforms.uDistort, dp.x, 1.0 - dp.y, distortState.z);
