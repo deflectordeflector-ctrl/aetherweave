@@ -829,11 +829,33 @@
     flex-direction: column;
     gap: 6px;
   }
+  .studio-foot-row {
+    display: flex;
+    align-items: stretch;
+    gap: 7px;
+  }
+  .studio-fs-pill {
+    border: 1.5px solid #244761;
+    background: rgba(255, 255, 255, 0.90);
+    color: #193145;
+    border-radius: 999px;
+    padding: 0 13px;
+    font-size: 12px;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background 0.14s ease, transform 0.1s ease;
+  }
+  .studio-fs-pill:active { transform: scale(0.96); }
   .play-btn {
+    flex: 1;
     width: 100%;
     border: none;
     border-radius: 999px;
-    padding: 12px 24px;
+    padding: 12px 18px;
     font-size: 15px;
     font-weight: 800;
     letter-spacing: 0.04em;
@@ -2544,7 +2566,7 @@
       <button class="hud-btn icon-only" id="btn-skills" title="Arcane Skill Tree (K)">🌟<span class="aw-sk-badge" id="aw-sk-badge">2</span></button>
       <button class="hud-btn icon-only" id="btn-sandbox" title="GPU Particles &amp; Sandbox (B)">⚡</button>
       <button class="hud-btn icon-only" id="btn-touch-toggle" title="Toggle Touch Controls">📱</button>
-      <button class="hud-btn icon-only" id="btn-fullscreen" title="Fullscreen Play Mode">⛶</button>
+      <button class="hud-btn icon-only" id="btn-fullscreen" title="Fullscreen Play Mode"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <button class="hud-btn icon-only" id="btn-audio" title="Toggle Sound">🔊</button>
     </div>
     <div id="radar-wrap">
@@ -2592,7 +2614,7 @@
         <button class="studio-mini-btn" id="btn-studio-rand" title="Randomize Look">🎲</button>
         <button class="studio-mini-btn" id="btn-studio-reset" title="Reset Camera Front">↻</button>
         <button class="studio-mini-btn" id="btn-studio-sky" title="Change Sky Lighting">☀</button>
-        <button class="studio-mini-btn" id="btn-studio-fs" title="Fullscreen Play Mode">⛶</button>
+        <button class="studio-mini-btn" id="btn-studio-fs" title="Fullscreen Play Mode"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       </div>
     </div>
     <div class="studio-body">
@@ -2634,8 +2656,11 @@
       </div>
     </div>
     <div class="studio-foot">
-      <button class="play-btn" id="btn-play">Enter the World →</button>
-      <div class="title-meta">Saved automatically &middot; PC &amp; Phone &middot; Press C anytime to edit</div>
+      <div class="studio-foot-row">
+        <button class="play-btn" id="btn-play">Enter the World →</button>
+        <button class="studio-fs-pill" id="btn-play-fs" title="Launch directly in Fullscreen">⛶ Full</button>
+      </div>
+      <div class="title-meta">Saved automatically &middot; PC &amp; Phone &middot; C Hero &middot; ⛶ Fullscreen</div>
     </div>
   </div>
 </div>
@@ -13208,13 +13233,15 @@ document.getElementById('btn-touch-toggle').addEventListener('click', () => {
 function isFullscreenActive() {
   return !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement);
 }
+const FS_ICON_EXPAND = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+const FS_ICON_EXIT = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
 function updateFullscreenUI() {
   const active = isFullscreenActive();
   ['btn-fullscreen', 'btn-studio-fs'].forEach(id => {
     const b = document.getElementById(id);
     if (!b) return;
     b.classList.toggle('fs-on', active);
-    b.textContent = active ? '✕' : '⛶';
+    b.innerHTML = active ? FS_ICON_EXIT : FS_ICON_EXPAND;
     b.title = active ? 'Exit Fullscreen' : 'Fullscreen Play Mode';
   });
 }
@@ -13252,6 +13279,10 @@ document.addEventListener('fullscreenchange', updateFullscreenUI);
 document.addEventListener('webkitfullscreenchange', updateFullscreenUI);
 document.getElementById('btn-fullscreen').addEventListener('click', toggleFullscreen);
 document.getElementById('btn-studio-fs').addEventListener('click', toggleFullscreen);
+document.getElementById('btn-play-fs').addEventListener('click', () => {
+  enterFullscreen(isTouchDevice);
+  closeCharStudio();
+});
 
 // ============================================================
 // CHARACTER DESIGN STUDIO CONTROLLER (First Screen & Press C)
