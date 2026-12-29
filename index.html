@@ -2386,6 +2386,123 @@
     #interact-prompt { bottom: calc(230px + var(--safe-bottom)) !important; }
     .tr-actions { flex-wrap: wrap; max-width: 148px; justify-content: flex-end; }
   }
+
+  /* ===== AETHERWEAVE CINEMA — SPECIAL CAST CUTSCENES & SPOTLIGHT UI ===== */
+  #aw-cutscene-card {
+    position: fixed;
+    left: 24px;
+    bottom: 66px;
+    z-index: 33;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 18px 10px 12px;
+    border-radius: 14px;
+    background: rgba(12, 18, 28, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-left: 4px solid var(--cine-col, #fbbf24);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: #f8fafc;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateX(-28px) scale(0.95);
+    transition: opacity 0.28s ease, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  #aw-cutscene-card.active {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  .aw-cc-crest {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    font-size: 20px;
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    flex-shrink: 0;
+  }
+  .aw-cc-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  #aw-cc-sub {
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--cine-col, #fde68a);
+  }
+  #aw-cc-title {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 19px;
+    font-weight: 900;
+    letter-spacing: 0.03em;
+    line-height: 1.05;
+    color: #ffffff;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  }
+  #aw-cutscene-skip {
+    position: fixed;
+    right: 20px;
+    bottom: 66px;
+    z-index: 34;
+    padding: 6px 13px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(12, 18, 28, 0.80);
+    color: #e2e8f0;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+  }
+  #aw-cutscene-skip.active {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  #aw-cutscene-flash {
+    position: fixed;
+    inset: 0;
+    z-index: 31;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(circle at 50% 45%, rgba(255, 250, 232, 0.92), var(--cine-col, rgba(251, 191, 36, 0.35)) 52%, transparent 82%);
+    transition: opacity 0.14s ease-out;
+  }
+  #aw-cutscene-flash.active { opacity: 0.65; }
+  body.aw-special-cine #hud,
+  body.aw-special-cine #aw-combat-dock,
+  body.aw-special-cine #aw-combo-badge,
+  body.aw-special-cine #aw-telemetry-pill {
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+    transition: none !important;
+  }
+  body.hud-hidden #aw-cutscene-card,
+  body.hud-hidden #aw-cutscene-skip,
+  body.hud-hidden #aw-cutscene-flash { display: none !important; }
+  @media (max-height: 540px), (max-width: 720px) {
+    #aw-cutscene-card { left: 12px; bottom: 52px; padding: 6px 12px 6px 8px; gap: 8px; }
+    .aw-cc-crest { width: 30px; height: 30px; font-size: 16px; }
+    #aw-cc-title { font-size: 14.5px; }
+    #aw-cutscene-skip { right: 12px; bottom: 52px; padding: 4px 10px; font-size: 9.5px; }
+    #aw-combat-dock { max-width: calc(100vw - 220px) !important; }
+    #aw-special-label { font-size: 9.5px; }
+  }
+  @media (max-width: 559px) and (min-height: 541px) {
+    #aw-combat-dock { max-width: calc(100vw - 12px) !important; flex-wrap: wrap !important; justify-content: center; border-radius: 14px !important; }
+  }
 </style>
 </head>
 <body class="hud-hidden">
@@ -2482,6 +2599,16 @@
 <div class="aw-cine-bar" id="aw-cine-top"></div>
 <div class="aw-cine-bar" id="aw-cine-bot"></div>
 <div id="aw-cine-caption"></div>
+<div id="aw-cutscene-flash"></div>
+<div id="aw-cutscene-card" aria-live="polite">
+  <div class="aw-cc-crest" id="aw-cc-crest">✦</div>
+  <div class="aw-cc-meta">
+    <div id="aw-cc-sub">Vanguard · Special Cast</div>
+    <div id="aw-cc-title">Cataclysm Zenith</div>
+  </div>
+</div>
+<button id="aw-cutscene-skip" type="button">Skip Cutscene ▸</button>
+
 
 <div id="aw-skill-modal" role="dialog" aria-modal="true" aria-label="Arcane Skill Tree">
   <div class="aw-sk-card">
@@ -2522,8 +2649,14 @@
       <span class="aw-cd-key">V</span>
     </button>
     <button class="aw-cd-btn" id="aw-btn-arena" title="Start / Next Boss Arena Fight (N)">
-      <span id="aw-arena-label">⚔ Boss Fight</span>
+      <span id="aw-arena-label">⚔ Boss</span>
       <span class="aw-cd-key">N</span>
+    </button>
+  </div>
+  <div class="aw-cd-row">
+    <button class="aw-cd-btn" id="aw-btn-special" title="Signature Special Cast Cutscene (Z)">
+      <span id="aw-special-label">🎬 Special Cast Cutscene</span>
+      <span class="aw-cd-key">Z</span>
     </button>
   </div>
   <div class="aw-cd-combo">
@@ -4059,6 +4192,7 @@ const WORLD_FS = `${FPREC}
   uniform float uShadowRes;
   uniform float uWetness;
   uniform float uMonsoon;
+  uniform float uCineDim;
   uniform vec4 uDynPos[6];
   uniform vec3 uDynCol[6];
 
@@ -4096,21 +4230,23 @@ const WORLD_FS = `${FPREC}
     }
     float ndl = max(dot(n, lightDir), 0.0);
     float bias = max(0.0024, 0.0072 * (1.0 - ndl));
-    float texel = 1.75 / max(256.0, uShadowRes);
+    float texel = 1.95 / max(256.0, uShadowRes);
     float ang = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.28318;
     float cs = cos(ang), sn = sin(ang);
     mat2 rot = mat2(cs, -sn, sn, cs);
     float vis = 0.0;
-    // 8-tap rotated Poisson / Vogel PCF kernel for silky penumbra soft shadows
-    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.62, -0.35)) * texel));
-    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.25, -0.78)) * texel));
-    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.80, -0.15)) * texel));
-    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.22,  0.12)) * texel));
-    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.74,  0.48)) * texel));
-    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.14,  0.86)) * texel));
-    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.56,  0.52)) * texel));
-    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.12, -0.92)) * texel));
-    float pcf = vis * 0.125;
+    // 10-tap rotated Vogel-disk PCF kernel for crisp soft penumbra shadows
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.18,  0.08)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.34,  0.26)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.12, -0.52)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.58,  0.16)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.62, -0.28)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.34,  0.68)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.18, -0.82)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.78,  0.42)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.84, -0.34)) * texel));
+    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.38,  0.86)) * texel));
+    float pcf = vis * 0.1;
     float edgeFade = smoothstep(0.0, 0.10, min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y)));
     return mix(1.0, pcf, uShadowAmt * edgeFade);
   }
@@ -4256,7 +4392,9 @@ const WORLD_FS = `${FPREC}
     float diff = mix(wrapDiff, celBand, (uTexMode > 2.5) ? 0.56 : 0.36) * shadow;
 
     float hemi = n.y * 0.5 + 0.5;
-    vec3 amb = mix(uGroundColor, uSkyColor, hemi) * ao;
+    // Rich warm-sun vs cool-indigo shadow hemisphere fill for dramatic depth!
+    vec3 coolShadowTint = mix(uGroundColor * vec3(0.76, 0.80, 0.94), uSkyColor * vec3(0.74, 0.88, 1.24), hemi);
+    vec3 amb = mix(mix(uGroundColor, uSkyColor, hemi), coolShadowTint, clamp((1.0 - shadow) * 0.72 + uMonsoon * 0.25, 0.0, 0.85)) * ao;
 
     // Physically based GGX Microfacet Specular (low-roughness water/puddles shine, matte rock/tyre/bark stay velvety!)
     float ndv = max(dot(n, viewDir), 0.001);
@@ -4272,7 +4410,8 @@ const WORLD_FS = `${FPREC}
     float specWeight = mix(0.015, 0.62, pow(1.0 - rClamp, 2.2));
     float spec = min(ndf * specWeight, 2.4) * ndl * shadow;
 
-    vec3 lit = base * (amb * 0.54 + uSunColor * (0.10 + diff * 0.80)) + uSunColor * spec;
+    float cineKeep = 1.0 - clamp(uCineDim * 0.58, 0.0, 0.62);
+    vec3 lit = (base * (amb * 0.54 + uSunColor * (0.10 + diff * 0.86)) + uSunColor * spec * 1.12) * cineKeep;
 
     // HDRI Sky & Wet Puddle Environment Reflection (real mirror glint where roughness is low!)
     if (wetness > 0.02 || rClamp < 0.25) {
@@ -4288,25 +4427,25 @@ const WORLD_FS = `${FPREC}
       lit += base * uSunColor * (backSun * 0.36 * (0.4 + 0.6 * shadow));
     }
 
-    // 6 Live Dynamic Magic & Sanctuary Point Lights (wet surfaces catch intense specular glints!)
+    // 6 Live Dynamic Magic & Sanctuary Point Lights (stronger dramatic bounce, wet specular & rim wrap!)
     for (int li = 0; li < 6; li++) {
       vec3 ld = uDynPos[li].xyz - vWorldPos;
       float ld2 = dot(ld, ld);
-      float att = uDynPos[li].w / (1.0 + ld2 * 0.068);
+      float att = uDynPos[li].w / (1.0 + ld2 * 0.056);
       if (att > 0.008) {
         vec3 lDir = ld * inversesqrt(max(ld2, 0.001));
         float rawLd = dot(n, lDir);
-        float lndl = smoothstep(-0.35, 0.85, rawLd) * 0.82 + 0.18;
+        float lndl = smoothstep(-0.40, 0.82, rawLd) * 0.85 + 0.15;
         vec3 lh = normalize(lDir + viewDir);
         float lnh = max(dot(n, lh), 0.0);
-        float lGloss = pow(lnh, mix(6.0, 96.0, 1.0 - rClamp)) * mix(0.04, 1.15, 1.0 - rClamp);
-        float treeCatch = (uTexMode > 3.5) ? (0.42 * pow(max(dot(-viewDir, lDir), 0.0), 2.0) + 0.24) : 0.0;
-        float heroCatch = (uTexMode > 2.5 && uTexMode < 3.5) ? (rim * 0.45) : (rim * 0.22);
-        lit += base * uDynCol[li] * (att * (lndl * 1.48 + treeCatch)) + uDynCol[li] * (att * (lGloss + heroCatch));
+        float lGloss = pow(lnh, mix(6.0, 108.0, 1.0 - rClamp)) * mix(0.06, 1.38, 1.0 - rClamp);
+        float treeCatch = (uTexMode > 3.5) ? (0.52 * pow(max(dot(-viewDir, lDir), 0.0), 2.0) + 0.28) : 0.0;
+        float heroCatch = (uTexMode > 2.5 && uTexMode < 3.5) ? (rim * (0.72 + uCineDim * 0.55)) : (rim * 0.28);
+        lit += base * uDynCol[li] * (att * (lndl * 1.65 + treeCatch)) + uDynCol[li] * (att * (lGloss + heroCatch));
       }
     }
-    // Crisp sunlit rim highlight modulated by AO & shadow
-    lit += mix(uSkyColor, uSunColor, 0.52) * smoothstep(0.32, 0.68, rim) * 0.24 * (0.55 + 0.45 * shadow);
+    // Crisp sunlit rim highlight modulated by AO & shadow (extra crisp hero backlight!)
+    lit += mix(uSkyColor, uSunColor, 0.58) * smoothstep(0.28, 0.66, rim) * (0.28 * (0.48 + 0.52 * shadow)) * cineKeep;
 
     // Subtle dark-ink contour crease on silhouettes (anime cel polish)
     if (uInkRim > 0.01 && uEmissive < 0.5) {
@@ -8282,6 +8421,25 @@ function launchSpellPayload(ctx) {
   if (typeof AW_ULTRA !== 'undefined') AW_ULTRA.onSpellCast(st, ox, oy, oz, aim);
 
   const fusionId = st.fusion ? st.fusion.id : null;
+  if (!isEcho && typeof AW_CINEMA !== 'undefined' && !AW_CINEMA.isActive()) {
+    if (fusionId) {
+      AW_CINEMA.playSpecialCutscene({
+        title: st.name || st.fusion.name,
+        subtitle: `${st.fusion.name} · Elemental Fusion`,
+        crest: st.el.icon || '✧',
+        col: st.rgb, col2: st.rgb2, elId: st.el.id,
+        duration: 1.35, kind: 'fusion'
+      });
+    } else if (chargeBoost >= 0.85) {
+      AW_CINEMA.playSpecialCutscene({
+        title: st.name || `${st.el.name} Overcharge`,
+        subtitle: `Overcharged Cast · ${Math.round((1 + chargeBoost) * 100)}% Power`,
+        crest: st.el.icon || '⚡',
+        col: st.rgb, col2: st.rgb2, elId: st.el.id,
+        duration: 1.25, kind: 'fusion'
+      });
+    }
+  }
   const moveMode = st.movement.id === 'default'
     ? (st.mod.id === 'homing' ? 'homing' : st.form.id === 'spiral' ? 'spiral' : st.mod.id === 'bounce' ? 'bounce' : 'straight')
     : st.movement.id;
@@ -10627,11 +10785,16 @@ function drawPlayer(activeEl) {
   const castRaise = castPose.active ? 0.85 : 0;
   const landSq = player.landSquash || 0;
   const squashDrop = landSq * 0.14;
-  const bob = (player.grounded ? (spd > 0.35 ? Math.abs(Math.sin(player.walkTime)) * 0.125 : breathe) : Math.sin(simTime * 3) * 0.06) - castPose.crouch - squashDrop;
-  const lean = (player.dashTimer > 0 ? 0.38 : (spd * 0.019)) + castPose.lean + landSq * 0.14 + (_dp ? _dp.rollPitch : 0);
+  const _csId = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY.getStyle().id : 'vanguard';
+  const _csLift = (_csId === 'archon' && !charStudioOpen) ? (0.20 + Math.sin(simTime * 3.2) * 0.075) : 0;
+  const _csCrouch = (_csId === 'vanguard' && player.grounded) ? (spd > 0.35 ? 0.05 : 0.04) : 0;
+  const _csTwist = _csId === 'spellblade' ? (spd > 0.35 ? 0.16 : -0.22) : 0;
+  const _cinePose = (typeof AW_CINEMA !== 'undefined') ? AW_CINEMA.getHeroCastFloat() : 0;
+  const bob = (player.grounded ? (spd > 0.35 ? Math.abs(Math.sin(player.walkTime)) * 0.135 : breathe) : Math.sin(simTime * 3) * 0.06) - castPose.crouch - squashDrop + _csLift - _csCrouch + _cinePose;
+  const lean = (player.dashTimer > 0 ? 0.38 : (spd * (_csId === 'vanguard' ? 0.025 : 0.019))) + castPose.lean + landSq * 0.14 + (_dp ? _dp.rollPitch : 0);
   const isIdle = player.grounded && spd < 0.35;
-  const walkTwist = (player.grounded && spd > 0.35) ? Math.sin(player.walkTime) * Math.min(0.14, spd * 0.016) : 0;
-  const bodyTwist = walkTwist + (castPose.bodyTwist || 0);
+  const walkTwist = (player.grounded && spd > 0.35) ? Math.sin(player.walkTime) * Math.min(0.16, spd * 0.018) : 0;
+  const bodyTwist = walkTwist + _csTwist + (castPose.bodyTwist || 0);
   const bankRoll = player.bankRoll || 0;
   const torsoYaw = player.yaw + bodyTwist;
   const idleSwayR = isIdle ? Math.sin(simTime * 1.15) * 0.028 : 0;
@@ -11290,6 +11453,14 @@ function render() {
       tgtX += rx * 0.92; tgtZ += rz * 0.92;
     }
   }
+  if (typeof AW_CINEMA !== 'undefined') {
+    const _cc = AW_CINEMA.getCameraOverride(eyeX, eyeY, eyeZ, tgtX, tgtY, tgtZ, _fov);
+    if (_cc) {
+      eyeX = _cc.ex; eyeY = _cc.ey; eyeZ = _cc.ez;
+      tgtX = _cc.tx; tgtY = _cc.ty; tgtZ = _cc.tz;
+      m4.perspective(projMat, clamp(_cc.fov, 34, 80) * Math.PI / 180, w / Math.max(1, h), 0.4, 340);
+    }
+  }
   m4.lookAt(viewMat, eyeX, eyeY, eyeZ, tgtX, tgtY, tgtZ, 0, 1, 0);
   m4.mul(vpMat, projMat, viewMat);
   if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.extractFrustum(vpMat);
@@ -11464,6 +11635,7 @@ function render() {
   gl.uniform1f(u.uShadowRes, shadowRes || 512.0);
   gl.uniform1f(u.uWetness, tm.wetness ?? 0.08);
   gl.uniform1f(u.uMonsoon, tm.monsoon || 0.0);
+  if (u.uCineDim) gl.uniform1f(u.uCineDim, (typeof AW_CINEMA !== 'undefined') ? AW_CINEMA.getDimAmt() : 0.0);
   gl.uniform4fv(u.uDynPos, dynPosArr);
   gl.uniform3fv(u.uDynCol, dynColArr);
 
@@ -12165,6 +12337,20 @@ function render() {
     const mSize = 1.05 + (charging ? chargeLevel * 0.55 : (stPoseMagic && studioPose === 'cast' ? 0.45 : 0.25));
     drawOrientedQuad(sx, sy, sz, mSize, fy, c1, pAmt * 0.9, 3, simTime * 3.4);
     drawOrientedQuad(sx + Math.sin(fy)*0.12, sy, sz + Math.cos(fy)*0.12, mSize * 0.68, fy, c2, pAmt * 0.82, 3, -simTime * 5.2);
+    // Ascending concentric mana rings & vertical cast light shaft during active casts!
+    const _cineOn = (typeof AW_CINEMA !== 'undefined' && AW_CINEMA.isActive());
+    if (_cineOn || pAmt > 0.42) {
+      const hLift = (1.0 - pAmt) * 2.2 + 0.35;
+      drawGroundQuad(player.x, player.y + hLift, player.z, gRad * (0.62 + Math.sin(simTime * 8) * 0.08), c2, pAmt * (_cineOn ? 0.92 : 0.52), 3, -simTime * 5.8);
+      if (_cineOn) {
+        drawGroundQuad(player.x, player.y + 0.12, player.z, gRad * 2.05, c1, 0.88, 3, simTime * 3.8);
+        drawGroundQuad(player.x, player.y + 2.6 + Math.sin(simTime * 6) * 0.3, player.z, gRad * 0.52, c1, 0.78, 3, simTime * 6.5);
+      }
+    }
+  }
+  // Serene Archon hovering halo ring under boots while floating
+  if ((typeof AW_MASTERY !== 'undefined') && AW_MASTERY.getStyle().id === 'archon' && !charStudioOpen && player.castAnim <= 0 && !charging) {
+    drawGroundQuad(player.x, player.y + 0.09, player.z, 1.32, [1.0, 0.86, 0.36], 0.42, 3, simTime * 1.4);
   }
   if (lockedEnemy && !lockedEnemy.dead) {
     drawGroundQuad(lockedEnemy.x, getTerrainHeight(lockedEnemy.x, lockedEnemy.z) + 0.18, lockedEnemy.z, lockedEnemy.rad + 1.3, [1.0, 0.85, 0.35], 0.92, 3, simTime * 1.8);
@@ -20562,7 +20748,14 @@ const AW_MASTERY = (() => {
     const ty = Math.max(getTerrainHeight(tx, tz), WATER_LEVEL);
     const cs = getStyle();
 
-    if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.triggerCinematic('CATACLYSM ZENITH · ULTIMATE', 2.4, 7.0, 0.35);
+    if (typeof AW_CINEMA !== 'undefined') AW_CINEMA.playSpecialCutscene({
+      title: 'Cataclysm Zenith',
+      subtitle: `${cs.fullName} · Ultimate Surge`,
+      crest: cs.icon || '✦',
+      col: cs.col, col2: cs.col2, elId: cs.id === 'vanguard' ? 'ember' : cs.id === 'spellblade' ? 'tempest' : 'light',
+      duration: 2.05, kind: 'ultimate'
+    });
+    else if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.triggerCinematic('CATACLYSM ZENITH · ULTIMATE', 2.4, 7.0, 0.35);
     if (typeof AW_ULTRA !== 'undefined') {
       AW_ULTRA.emitRadiantSupernova(tx, ty + 2.2, tz, 1.55);
       AW_ULTRA.emitFireStorm(tx, ty + 0.8, tz, 1.45, cs.col, cs.col2);
@@ -20792,7 +20985,329 @@ const AW_MASTERY = (() => {
 AW_ULTRA.init();
 AW_ZENITH.init();
 AW_RADIANCE.init();
+
+// ============================================================
+// 18. AETHERWEAVE CINEMA — SPECIAL CAST CUTSCENES, SPOTLIGHT
+//     CAMERA DIRECTOR & ELEMENT-SPECIFIC CAST CHOREOGRAPHY
+// ============================================================
+const AW_CINEMA = (() => {
+  'use strict';
+
+  const st = {
+    active: false,
+    elapsed: 0,
+    duration: 2.0,
+    kind: 'special', // 'ultimate' | 'special' | 'fusion'
+    title: '',
+    subtitle: '',
+    crest: '✦',
+    col: [1.0, 0.72, 0.24],
+    col2: [0.46, 0.94, 1.0],
+    elId: 'ember',
+    baseYaw: 0,
+    dimAmt: 0,
+    heroFloat: 0,
+    fxFired: false,
+    flashTimer: 0,
+  };
+
+  function rgbHex(c) {
+    const r = Math.round(clamp(c[0], 0, 1) * 255);
+    const g = Math.round(clamp(c[1], 0, 1) * 255);
+    const b = Math.round(clamp(c[2], 0, 1) * 255);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function showUI(on) {
+    document.body.classList.toggle('aw-cine-active', on);
+    document.body.classList.toggle('aw-special-cine', on);
+    const card = document.getElementById('aw-cutscene-card');
+    const skip = document.getElementById('aw-cutscene-skip');
+    if (card) {
+      card.style.setProperty('--cine-col', rgbHex(st.col));
+      card.classList.toggle('active', on);
+    }
+    if (skip) skip.classList.toggle('active', on);
+    if (on) {
+      const cTitle = document.getElementById('aw-cc-title');
+      const cSub = document.getElementById('aw-cc-sub');
+      const cCrest = document.getElementById('aw-cc-crest');
+      if (cTitle) cTitle.textContent = st.title;
+      if (cSub) cSub.textContent = st.subtitle;
+      if (cCrest) cCrest.textContent = st.crest;
+    }
+  }
+
+  function pulseFlash() {
+    st.flashTimer = 0.22;
+    const fl = document.getElementById('aw-cutscene-flash');
+    if (fl) {
+      fl.style.setProperty('--cine-col', rgbHex(st.col));
+      fl.classList.add('active');
+    }
+  }
+
+  function emitStageBurst(phase) {
+    const px = player.x, py = player.y, pz = player.z;
+    const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
+    if (phase === 'gather') {
+      if (typeof AW_ULTRA !== 'undefined') {
+        AW_ULTRA.spawnTerrainRing(px, pz, 6.4, st.col, 0.72, 2, 1.0);
+        AW_ULTRA.emitSwarmBurst({
+          x: px, y: py + 1.5, z: pz, count: 90, spread: 2.2, spreadY: 1.6,
+          speedMin: 2.5, speedMax: 9.5, upBias: 4.5,
+          lifeMin: 0.45, lifeMax: 1.05, sizeMin: 10, sizeMax: 22,
+          grav: -2.0, drag: 1.5, turb: 2.6,
+          c1: st.col, c2: st.col2, ring: true, swirl: 2.0, shapes: [8, 4, 0]
+        });
+      }
+      if (typeof AW_ULTRA !== 'undefined' && AW_ULTRA.spawnRibbonTrail) {
+        for (let r = 0; r < 2; r++) {
+          const pts = [];
+          const angOff = r * Math.PI;
+          for (let i = 0; i < 12; i++) {
+            const u = i / 11;
+            const a = angOff + u * Math.PI * 2.4;
+            pts.push({
+              x: px + Math.cos(a) * (1.8 - u * 0.55),
+              y: py + 0.35 + u * 3.1,
+              z: pz + Math.sin(a) * (1.8 - u * 0.55),
+            });
+          }
+          AW_ULTRA.spawnRibbonTrail({ pts, col: r === 0 ? st.col : st.col2, width: 0.24, life: 0.72, ref: null });
+        }
+      }
+      if (typeof audio !== 'undefined' && audio.playChime) audio.playChime([392, 523, 784]);
+    } else if (phase === 'release') {
+      const tx = px + fx * 10.0, tz = pz + fz * 10.0;
+      const ty = Math.max(getTerrainHeight(tx, tz), WATER_LEVEL);
+      pulseFlash();
+      if (typeof AW_ULTRA !== 'undefined') {
+        AW_ULTRA.spawnTerrainRing(tx, tz, 13.5, st.col, 0.85, 0, 1.0);
+        AW_ULTRA.spawnTerrainRing(tx, tz, 9.2, st.col2, 0.65, 2, 1.0);
+        if (st.elId === 'tempest') {
+          if (typeof AW_MASTERY !== 'undefined') {
+            for (let i = 0; i < 4; i++) {
+              const a = (i / 4) * Math.PI * 2;
+              AW_MASTERY.strikeRealLightning(tx + Math.cos(a) * 3.2, ty + 30, tz + Math.sin(a) * 3.2, tx + Math.cos(a) * 2.2, ty + 0.2, tz + Math.sin(a) * 2.2, i % 2 === 0 ? st.col : [0.95, 0.99, 1.0], i === 0);
+            }
+          }
+        } else if (st.elId === 'frost') {
+          AW_ULTRA.emitIceShatter(tx, ty + 0.8, tz, 1.35, st.col, st.col2);
+        } else if (st.elId === 'darkness' || st.elId === 'void' || st.elId === 'gravity') {
+          AW_ULTRA.emitVoidImplosion(tx, ty + 1.5, tz, 1.4, st.col, st.col2);
+        } else if (st.elId === 'light') {
+          AW_ULTRA.emitRadiantSupernova(tx, ty + 1.6, tz, 1.25);
+        } else {
+          AW_ULTRA.emitFireStorm(tx, ty + 0.7, tz, 1.35, st.col, st.col2);
+        }
+      }
+      if (typeof applyRadialImpulse === 'function') applyRadialImpulse(tx, ty + 0.8, tz, 11.5, 26, 78, st.elId, 8);
+      screenShake = Math.max(screenShake, 0.26);
+      chromaPulse = Math.max(chromaPulse, 0.45);
+      if (typeof triggerHitStop === 'function') triggerHitStop(0.055, 0.42, 0.55, 0, 0);
+    }
+  }
+
+  function playSpecialCutscene(opts = {}) {
+    if (charStudioOpen || grimoireOpen) return false;
+    st.active = true;
+    st.elapsed = 0;
+    st.duration = opts.duration || 1.95;
+    st.kind = opts.kind || 'special';
+    st.title = opts.title || 'Astral Convergence';
+    st.subtitle = opts.subtitle || 'Signature Special Cast';
+    st.crest = opts.crest || '✦';
+    st.col = opts.col || [1.0, 0.74, 0.24];
+    st.col2 = opts.col2 || [0.46, 0.94, 1.0];
+    st.elId = opts.elId || 'ember';
+    st.baseYaw = player.yaw;
+    st.fxFired = false;
+    st.dimAmt = 0.08;
+    // Trigger lush hero cast pose matching element form!
+    player.castAnim = Math.max(player.castAnim, st.duration * 0.88);
+    player.castDur = st.duration * 0.88;
+    player.castTotal = st.duration * 0.88;
+    player.castElapsed = 0;
+    player.castType = st.elId === 'tempest' ? 'beam' : st.elId === 'frost' ? 'nova' : 'meteor';
+    player.castRgb1 = st.col;
+    player.castRgb2 = st.col2;
+    showUI(true);
+    emitStageBurst('gather');
+    return true;
+  }
+
+  function triggerEquippedSpecial() {
+    const rec = (typeof spellSlots !== 'undefined' && spellSlots[player.activeSlot]) ? spellSlots[player.activeSlot] : null;
+    const sp = (rec && typeof computeSpellStats === 'function') ? computeSpellStats(rec) : null;
+    const cs = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY.getStyle() : { fullName: 'Vanguard', icon: '🔥', col: [1, 0.5, 0.1], col2: [1, 0.9, 0.4] };
+    return playSpecialCutscene({
+      title: (sp && sp.name) || 'Astral Convergence',
+      subtitle: `${cs.fullName} · Special Cast`,
+      crest: (sp && sp.el && sp.el.icon) || cs.icon || '✦',
+      col: (sp && sp.rgb) || cs.col,
+      col2: (sp && sp.rgb2) || cs.col2,
+      elId: (sp && sp.el && sp.el.id) || 'ember',
+      duration: 1.95,
+      kind: 'special',
+    });
+  }
+
+  function skip() {
+    if (!st.active) return;
+    st.active = false;
+    st.dimAmt = 0;
+    st.heroFloat = 0;
+    showUI(false);
+    const fl = document.getElementById('aw-cutscene-flash');
+    if (fl) fl.classList.remove('active');
+  }
+
+  function update(dt) {
+    const sDt = Math.min(0.05, Math.max(0.0001, dt || 0.016));
+    if (st.flashTimer > 0) {
+      st.flashTimer -= sDt;
+      if (st.flashTimer <= 0) {
+        const fl = document.getElementById('aw-cutscene-flash');
+        if (fl) fl.classList.remove('active');
+      }
+    }
+    if (!st.active) {
+      st.dimAmt += (0 - st.dimAmt) * Math.min(1, sDt * 6.5);
+      st.heroFloat += (0 - st.heroFloat) * Math.min(1, sDt * 7.5);
+      return;
+    }
+    st.elapsed += sDt;
+    const u = clamp(st.elapsed / Math.max(0.1, st.duration), 0, 1);
+
+    // Smooth spotlight dimming peaks during charge-up & eases out on release
+    const targetDim = u < 0.68 ? smoothStep01(u / 0.20) * 0.64 : (1.0 - smoothStep01((u - 0.68) / 0.32)) * 0.64;
+    st.dimAmt = targetDim;
+
+    // Weightless levitation rise during Act 1 & 2, crisp drop on release!
+    st.heroFloat = u < 0.62 ? Math.sin((u / 0.62) * Math.PI * 0.5) * 0.58 : (1.0 - smoothStep01((u - 0.62) / 0.22)) * 0.58;
+
+    // Fire Act 3 detonation right at release mark!
+    if (!st.fxFired && u >= 0.64) {
+      st.fxFired = true;
+      emitStageBurst('release');
+    }
+
+    if (st.elapsed >= st.duration) {
+      skip();
+    }
+  }
+
+  function getCameraOverride(baseEX, baseEY, baseEZ, baseTX, baseTY, baseTZ, baseFov) {
+    if (!st.active) return null;
+    const u = clamp(st.elapsed / Math.max(0.1, st.duration), 0, 1);
+    const px = player.x, py = player.y, pz = player.z;
+    const y0 = st.baseYaw;
+
+    // 3-Act Camera Choreography:
+    // Act 1 (0..0.34): Low-angle dramatic front push-in toward hero's glowing eyes & raised staff
+    // Act 2 (0.34..0.64): Side sweeping arc catching mid-air rune cast & billowing cape
+    // Act 3 (0.64..1.0): Wide pull-back reveal of spell detonation with FOV punch + smooth return!
+    let ang, dist, hOff, tOffY, fov;
+    if (u < 0.34) {
+      const k = smoothStep01(u / 0.34);
+      ang = y0 + lerp(0.55, 0.14, k);
+      dist = lerp(5.4, 3.85, k);
+      hOff = lerp(1.05, 1.48, k);
+      tOffY = lerp(1.38, 1.62, k);
+      fov = lerp(48, 40, k);
+    } else if (u < 0.64) {
+      const k = smoothStep01((u - 0.34) / 0.30);
+      ang = y0 + lerp(0.14, -0.82, k);
+      dist = lerp(3.85, 5.65, k);
+      hOff = lerp(1.48, 2.75, k);
+      tOffY = lerp(1.62, 1.72, k);
+      fov = lerp(40, 49, k);
+    } else {
+      const k = smoothStep01((u - 0.64) / 0.36);
+      const ex = px + Math.sin(y0 - 0.82) * 5.65;
+      const ey = py + 2.75;
+      const ez = pz + Math.cos(y0 - 0.82) * 5.65;
+      const wideAng = y0 + Math.PI + 0.22;
+      const wx = px + Math.sin(wideAng) * 14.8;
+      const wy = py + 6.2;
+      const wz = pz + Math.cos(wideAng) * 14.8;
+      const endX = lerp(wx, baseEX, k * k);
+      const endY = lerp(wy, baseEY, k * k);
+      const endZ = lerp(wz, baseEZ, k * k);
+      return {
+        ex: lerp(ex, endX, Math.min(1, k * 2.1)),
+        ey: lerp(ey, endY, Math.min(1, k * 2.1)),
+        ez: lerp(ez, endZ, Math.min(1, k * 2.1)),
+        tx: lerp(px + Math.sin(y0) * 3.8, baseTX, k),
+        ty: lerp(py + 1.75, baseTY, k),
+        tz: lerp(pz + Math.cos(y0) * 3.8, baseTZ, k),
+        fov: lerp(64, baseFov, k),
+      };
+    }
+    return {
+      ex: px + Math.sin(ang) * dist,
+      ey: py + hOff + st.heroFloat * 0.5,
+      ez: pz + Math.cos(ang) * dist,
+      tx: px,
+      ty: py + tOffY + st.heroFloat * 0.7,
+      tz: pz,
+      fov,
+    };
+  }
+
+  function getTimeScale() {
+    if (!st.active) return 1.0;
+    const u = clamp(st.elapsed / Math.max(0.1, st.duration), 0, 1);
+    return (u > 0.28 && u < 0.64) ? 0.34 : 1.0;
+  }
+
+  let initialized = false;
+  function init() {
+    if (initialized) return;
+    initialized = true;
+    const spBtn = document.getElementById('aw-btn-special');
+    if (spBtn) spBtn.addEventListener('click', triggerEquippedSpecial);
+    const spLbl = document.getElementById('aw-special-label');
+    if (spLbl && typeof isTouchDevice !== 'undefined' && isTouchDevice) spLbl.textContent = '🎬 Special';
+    const skipBtn = document.getElementById('aw-cutscene-skip');
+    if (skipBtn) skipBtn.addEventListener('click', skip);
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (typeof charStudioOpen !== 'undefined' && charStudioOpen) return;
+      if (typeof grimoireOpen !== 'undefined' && grimoireOpen) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z') triggerEquippedSpecial();
+      else if (st.active && (k === 'escape' || k === ' ')) { e.preventDefault(); skip(); }
+    });
+  }
+
+  return {
+    init,
+    update,
+    playSpecialCutscene,
+    triggerEquippedSpecial,
+    skip,
+    isActive: () => st.active,
+    getDimAmt: () => st.dimAmt,
+    getHeroCastFloat: () => st.heroFloat,
+    getTimeScale,
+    getCameraOverride,
+    getDebugStats: () => ({
+      active: st.active,
+      kind: st.kind,
+      elapsed: +st.elapsed.toFixed(2),
+      duration: st.duration,
+      dimAmt: +st.dimAmt.toFixed(2),
+      title: st.title,
+    }),
+  };
+})();
+
 AW_MASTERY.init();
+AW_CINEMA.init();
 renderCharStudio();
 updateSpellBar();
 updateHud();
@@ -20825,9 +21340,11 @@ function frame(ts) {
 
   const _zScale = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getTimeScale() : 1.0;
   const _mScale = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY.getTimeScale() : 1.0;
-  const _tScale = Math.min(_zScale, _mScale);
+  const _cScale = (typeof AW_CINEMA !== 'undefined') ? AW_CINEMA.getTimeScale() : 1.0;
+  const _tScale = Math.min(_zScale, _mScale, _cScale);
   AW_ZENITH.update(rawDt);
   if (typeof AW_MASTERY !== 'undefined') AW_MASTERY.update(rawDt);
+  if (typeof AW_CINEMA !== 'undefined') AW_CINEMA.update(rawDt);
   if (typeof AW_RADIANCE !== 'undefined') AW_RADIANCE.update(rawDt * _tScale);
   update(rawDt * _tScale);
   render();
