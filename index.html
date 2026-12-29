@@ -7405,8 +7405,9 @@ function updateClothChain(chain, ax, ay, az, dt, windX, windZ) {
 }
 
 // Adaptive Graphics Quality Controller
+const _awTouchBoot = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 let qualityMode = 'auto'; // 'auto', 'high', 'med', 'low'
-let qualityLevel = 'high';
+let qualityLevel = _awTouchBoot ? 'med' : 'high';
 let fpsSmooth = 60, fpsCheckTimer = 0;
 const autoQualityState = { downTimer: 0, upTimer: 0, upCooldown: 0 };
 
@@ -7414,21 +7415,21 @@ function stepAutoQuality(curLevel, fps, dt, st) {
   if (st.upCooldown > 0) st.upCooldown = Math.max(0, st.upCooldown - dt);
   if (curLevel === 'high') {
     st.upTimer = 0;
-    if (fps < 36) {
+    if (fps < 42) {
       st.downTimer += dt;
-      if (st.downTimer >= 2.0) { st.downTimer = 0; st.upCooldown = 5.5; return 'med'; }
+      if (st.downTimer >= 1.4) { st.downTimer = 0; st.upCooldown = 6.0; return 'med'; }
     } else {
       st.downTimer = Math.max(0, st.downTimer - dt * 0.6);
     }
   } else if (curLevel === 'med') {
-    if (fps < 24) {
+    if (fps < 28) {
       st.upTimer = 0;
       st.downTimer += dt;
-      if (st.downTimer >= 2.0) { st.downTimer = 0; st.upCooldown = 6.5; return 'low'; }
-    } else if (fps >= 54 && st.upCooldown <= 0) {
+      if (st.downTimer >= 1.5) { st.downTimer = 0; st.upCooldown = 7.0; return 'low'; }
+    } else if (fps >= 55 && st.upCooldown <= 0) {
       st.downTimer = 0;
       st.upTimer += dt;
-      if (st.upTimer >= 4.0) { st.upTimer = 0; return 'high'; }
+      if (st.upTimer >= 4.5) { st.upTimer = 0; return 'high'; }
     } else {
       st.downTimer = Math.max(0, st.downTimer - dt * 0.6);
       st.upTimer = Math.max(0, st.upTimer - dt * 0.4);
@@ -7436,9 +7437,9 @@ function stepAutoQuality(curLevel, fps, dt, st) {
   } else {
     // Recover from LOW back up to MED when sustained FPS stays healthy
     st.downTimer = 0;
-    if (fps >= 48 && st.upCooldown <= 0) {
+    if (fps >= 50 && st.upCooldown <= 0) {
       st.upTimer += dt;
-      if (st.upTimer >= 3.0) { st.upTimer = 0; st.upCooldown = 3.5; return 'med'; }
+      if (st.upTimer >= 3.2) { st.upTimer = 0; st.upCooldown = 4.0; return 'med'; }
     } else {
       st.upTimer = Math.max(0, st.upTimer - dt * 0.5);
     }
@@ -11233,9 +11234,33 @@ function drawShadowMesh(mesh, model, wind = 0) {
   gl.uniform1f(u.uWind, wind);
   gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
 }
+// Zero-GC scratch state for top-6 dynamic lights & shadow map caching
+const _ltScore = new Float32Array(6);
+const _ltX = new Float32Array(6), _ltY = new Float32Array(6), _ltZ = new Float32Array(6), _ltStr = new Float32Array(6);
+const _ltR = new Float32Array(6), _ltG = new Float32Array(6), _ltB = new Float32Array(6);
+let _shFrame = 0, _shLastX = 9999, _shLastZ = 9999, _shLastMode = -1, _shLastRes = 0;
+function _pushDynLight(x, y, z, str, rgb, pri) {
+  if (str <= 0.02) return;
+  const dx = x - player.x, dz = z - player.z;
+  const score = Math.sqrt(dx * dx + dz * dz) - pri;
+  if (score >= _ltScore[5]) return;
+  let pos = 5;
+  while (pos > 0 && score < _ltScore[pos - 1]) {
+    _ltScore[pos] = _ltScore[pos - 1];
+    _ltX[pos] = _ltX[pos - 1]; _ltY[pos] = _ltY[pos - 1]; _ltZ[pos] = _ltZ[pos - 1]; _ltStr[pos] = _ltStr[pos - 1];
+    _ltR[pos] = _ltR[pos - 1]; _ltG[pos] = _ltG[pos - 1]; _ltB[pos] = _ltB[pos - 1];
+    pos--;
+  }
+  _ltScore[pos] = score;
+  _ltX[pos] = x; _ltY[pos] = y; _ltZ[pos] = z; _ltStr[pos] = str;
+  _ltR[pos] = rgb[0]; _ltG[pos] = rgb[1]; _ltB[pos] = rgb[2];
+}
 function render() {
   const _resScale = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getRenderScale() : 1.0;
-  const baseDpr = Math.min(window.devicePixelRatio || 1, qualityLevel === 'low' ? 1.0 : qualityLevel === 'med' ? 1.35 : 2.0) * _resScale;
+  const _dprCap = isTouchDevice
+    ? (qualityLevel === 'low' ? 0.85 : qualityLevel === 'med' ? 1.05 : 1.35)
+    : (qualityLevel === 'low' ? 1.0 : qualityLevel === 'med' ? 1.35 : 2.0);
+  const baseDpr = Math.min(window.devicePixelRatio || 1, _dprCap) * _resScale;
   const w = Math.max(2, Math.floor(canvas.clientWidth * baseDpr));
   const h = Math.max(2, Math.floor(canvas.clientHeight * baseDpr));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -11269,59 +11294,72 @@ function render() {
   m4.mul(vpMat, projMat, viewMat);
   if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.extractFrustum(vpMat);
 
-  // Build 6 live Dynamic Magic Point Lights from active spells, explosions, flashes, burning trees, lava & campfires!
-  const lightCands = [];
-  for (const mf of muzzleFlashes) {
-    const f = clamp(mf.life / mf.maxLife, 0, 1);
-    lightCands.push({ x: mf.x, y: mf.y, z: mf.z, str: 3.1 * f, rgb: mf.rgb, pri: 16 });
+  // Build 6 live Dynamic Magic Point Lights (Zero-GC top-6 insertion!)
+  for (let i = 0; i < 6; i++) { _ltScore[i] = 1e9; _ltStr[i] = 0; }
+  for (let i = 0; i < muzzleFlashes.length; i++) {
+    const mf = muzzleFlashes[i];
+    _pushDynLight(mf.x, mf.y, mf.z, 3.1 * clamp(mf.life / mf.maxLife, 0, 1), mf.rgb, 16);
   }
-  for (const fc of fireClouds) {
-    const f = clamp(fc.life / fc.maxLife, 0, 1);
-    lightCands.push({ x: fc.x, y: fc.y + 0.5, z: fc.z, str: 3.0 * f, rgb: fc.c1, pri: 14 });
+  for (let i = 0; i < fireClouds.length; i++) {
+    const fc = fireClouds[i];
+    _pushDynLight(fc.x, fc.y + 0.5, fc.z, 3.0 * clamp(fc.life / fc.maxLife, 0, 1), fc.c1, 14);
   }
-  for (const p of projectiles) {
-    lightCands.push({ x: p.x, y: p.y, z: p.z, str: (p.isOrb ? 2.4 : 1.55) * clamp((p.sizeMul || 1.0) * 0.6 + 0.5, 0.7, 1.5), rgb: p.rgb || p.el.rgb, pri: 12 });
+  for (let i = 0; i < projectiles.length; i++) {
+    const p = projectiles[i];
+    _pushDynLight(p.x, p.y, p.z, (p.isOrb ? 2.4 : 1.55) * clamp((p.sizeMul || 1.0) * 0.6 + 0.5, 0.7, 1.5), p.rgb || p.el.rgb, 12);
   }
-  for (const m of meteors) lightCands.push({ x: m.x, y: m.y, z: m.z, str: 3.1, rgb: m.rgb || m.el.rgb, pri: 13 });
-  for (const b of beams) {
-    const ba = clamp(b.life / b.maxLife, 0, 1);
-    lightCands.push({ x: lerp(b.x1, b.x2, 0.25), y: lerp(b.y1, b.y2, 0.25), z: lerp(b.z1, b.z2, 0.25), str: 2.6 * ba, rgb: b.rgb2 || b.rgb, pri: 12 });
+  for (let i = 0; i < meteors.length; i++) {
+    const m = meteors[i];
+    _pushDynLight(m.x, m.y, m.z, 3.1, m.rgb || m.el.rgb, 13);
   }
-  for (const ff of forceFields) lightCands.push({ x: ff.x, y: ff.y + 1.5, z: ff.z, str: 2.75, rgb: ff.rgb, pri: 10 });
-  for (const ep of envPools) {
-    if (ep.type === 'lava' || ep.type === 'fire' || ep.type === 'electrified') lightCands.push({ x: ep.x, y: ep.y + 1.0, z: ep.z, str: 1.9, rgb: ep.rgb, pri: 7 });
+  for (let i = 0; i < beams.length; i++) {
+    const b = beams[i];
+    _pushDynLight(lerp(b.x1, b.x2, 0.25), lerp(b.y1, b.y2, 0.25), lerp(b.z1, b.z2, 0.25), 2.6 * clamp(b.life / b.maxLife, 0, 1), b.rgb2 || b.rgb, 12);
   }
-  for (const tr of TREES) {
-    if (!tr.dead && tr.burnTimer > 0) lightCands.push({ x: tr.x, y: tr.y + 2.2 * tr.scale, z: tr.z, str: 1.85, rgb: [1.0, 0.52, 0.12], pri: 6 });
+  for (let i = 0; i < forceFields.length; i++) {
+    const ff = forceFields[i];
+    _pushDynLight(ff.x, ff.y + 1.5, ff.z, 2.75, ff.rgb, 10);
+  }
+  for (let i = 0; i < envPools.length; i++) {
+    const ep = envPools[i];
+    if (ep.type === 'lava' || ep.type === 'fire' || ep.type === 'electrified') _pushDynLight(ep.x, ep.y + 1.0, ep.z, 1.9, ep.rgb, 7);
+  }
+  for (let i = 0; i < TREES.length; i++) {
+    const tr = TREES[i];
+    if (!tr.dead && tr.burnTimer > 0) _pushDynLight(tr.x, tr.y + 2.2 * tr.scale, tr.z, 1.85, [1.0, 0.52, 0.12], 6);
   }
   if (charging || pendingCasts.length || player.castAnim > 0 || (charStudioOpen && studioPose !== 'idle')) {
     const stL = computeSpellStats(spellSlots[charging ? chargeSlot : player.activeSlot]);
     const cAmt = pendingCasts.length ? 2.4 : charging ? (1.25 + chargeLevel * 1.85) : player.castAnim > 0 ? (2.0 * clamp(player.castAnim / (player.castDur || 0.7), 0, 1)) : 1.35;
     const cRgb = pendingCasts.length ? pendingCasts[0].st.rgb : (player.castAnim > 0 && player.castRgb1) ? player.castRgb1 : stL.rgb;
-    lightCands.push({ x: player.x + Math.sin(player.yaw) * 0.9, y: player.y + 1.85, z: player.z + Math.cos(player.yaw) * 0.9, str: cAmt, rgb: cRgb, pri: 15 });
+    _pushDynLight(player.x + Math.sin(player.yaw) * 0.9, player.y + 1.85, player.z + Math.cos(player.yaw) * 0.9, cAmt, cRgb, 15);
   }
-  for (const cf of CAMPFIRES) {
-    lightCands.push({ x: cf.x, y: cf.y + 0.6, z: cf.z, str: 1.15 + Math.sin(simTime * 11 + cf.x) * 0.18, rgb: [1.0, 0.56, 0.16], pri: -4 });
+  for (let i = 0; i < CAMPFIRES.length; i++) {
+    const cf = CAMPFIRES[i];
+    _pushDynLight(cf.x, cf.y + 0.6, cf.z, 1.15 + Math.sin(simTime * 11 + cf.x) * 0.18, [1.0, 0.56, 0.16], -4);
   }
-  lightCands.push({ x: 0, y: getTerrainHeight(0, 0) + 2.4, z: 0, str: 1.15, rgb: [1.0, 0.85, 0.38], pri: -8 });
-  lightCands.sort((a, b) => (Math.hypot(a.x - player.x, a.z - player.z) - (a.pri || 0)) - (Math.hypot(b.x - player.x, b.z - player.z) - (b.pri || 0)));
+  _pushDynLight(0, 2.75, 0, 1.15, [1.0, 0.85, 0.38], -8);
   for (let i = 0; i < 6; i++) {
-    const l = lightCands[i];
-    if (l) {
-      dynPosArr[i * 4] = l.x; dynPosArr[i * 4 + 1] = l.y; dynPosArr[i * 4 + 2] = l.z; dynPosArr[i * 4 + 3] = l.str;
-      dynColArr[i * 3] = l.rgb[0]; dynColArr[i * 3 + 1] = l.rgb[1]; dynColArr[i * 3 + 2] = l.rgb[2];
-    } else {
-      dynPosArr[i * 4 + 3] = 0;
-    }
+    dynPosArr[i * 4] = _ltX[i]; dynPosArr[i * 4 + 1] = _ltY[i]; dynPosArr[i * 4 + 2] = _ltZ[i]; dynPosArr[i * 4 + 3] = _ltStr[i];
+    dynColArr[i * 3] = _ltR[i]; dynColArr[i * 3 + 1] = _ltG[i]; dynColArr[i * 3 + 2] = _ltB[i];
   }
 
-  // 0. Real-Time Directional Soft Shadow Pass (16-bit Packed RGBA FBO!)
-  const useShadow = (qualityLevel !== 'low') && !charStudioOpen && ensureShadowFBO(qualityLevel === 'high' ? 1024 : 512);
+  // 0. Real-Time Directional Soft Shadow Pass (cached every 2nd frame on mobile/Med when steady!)
+  const _wantShRes = qualityLevel === 'high' ? (isTouchDevice ? 768 : 1024) : 512;
+  const useShadow = (qualityLevel !== 'low') && !charStudioOpen && ensureShadowFBO(_wantShRes);
   const sfx = Math.round(player.x), sfy = 2.0, sfz = Math.round(player.z);
   m4.ortho(lightProjMat, -42, 42, -42, 42, 4.0, 128.0);
   m4.lookAt(lightViewMat, sfx + tm.lightDir[0] * 62, sfy + tm.lightDir[1] * 62, sfz + tm.lightDir[2] * 62, sfx, sfy, sfz, 0, 1, 0);
   m4.mul(lightVPMat, lightProjMat, lightViewMat);
-  if (useShadow) {
+  _shFrame++;
+  const _shNeedUpdate = useShadow && (
+    _shLastRes !== _wantShRes ||
+    _shLastMode !== timeModeIdx ||
+    Math.abs(sfx - _shLastX) >= 1 || Math.abs(sfz - _shLastZ) >= 1 ||
+    ((qualityLevel === 'high' && !isTouchDevice) ? true : (_shFrame % 2 === 0))
+  );
+  if (_shNeedUpdate) {
+    _shLastX = sfx; _shLastZ = sfz; _shLastMode = timeModeIdx; _shLastRes = _wantShRes;
     gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFBO.fbo);
     gl.viewport(0, 0, shadowRes, shadowRes);
     gl.enable(gl.DEPTH_TEST);
@@ -11339,7 +11377,8 @@ function render() {
     drawShadowMesh(foliageMesh, modelMat, 0);
     for (let ti = 0; ti < TREES.length; ti++) {
       const tr = TREES[ti];
-      if (tr.dead || Math.hypot(tr.x - sfx, tr.z - sfz) > 54) continue;
+      const tdx = tr.x - sfx, tdz = tr.z - sfz;
+      if (tr.dead || (tdx * tdx + tdz * tdz) > 2916) continue;
       const rsc = tr.scale * tr.regrowScale;
       const tiltAng = Math.min(Math.PI * 0.47, Math.hypot(tr.swayX + (tr.falling ? tr.fallDirX * tr.fallAngle : 0), tr.swayZ + (tr.falling ? tr.fallDirZ * tr.fallAngle : 0)));
       const tiltYaw = Math.atan2(tr.swayX + (tr.falling ? tr.fallDirX * tr.fallAngle : 0), tr.swayZ + (tr.falling ? tr.fallDirZ * tr.fallAngle : 0));
@@ -11437,7 +11476,8 @@ function render() {
   // Live Destructible Trees (swaying, burning, freezing, toppling, cut stumps & saplings!)
   for (let ti = 0; ti < TREES.length; ti++) {
     const tr = TREES[ti];
-    if (Math.hypot(tr.x - cam.x, tr.z - cam.z) > 105) continue;
+    const _tdx = tr.x - cam.x, _tdz = tr.z - cam.z;
+    if ((_tdx * _tdx + _tdz * _tdz) > 11025) continue;
     if (typeof AW_ZENITH !== 'undefined' && !AW_ZENITH.sphereInFrustum(tr.x, tr.y + 3.0 * tr.scale, tr.z, 4.6 * tr.scale)) continue;
     const sc = tr.scale;
     if (tr.dead) {
@@ -12040,25 +12080,30 @@ function render() {
     drawGroundQuad(sx, getTerrainHeight(sx, sz) + 0.068, sz, r * (1.28 + clamp(h * 0.08, 0, 0.5)), [0.05, 0.08, 0.14], alpha * 0.52, 2, shAng);
   };
   drawSoftShadow(player.x, player.z, 1.02, 1.8, 0.92);
-  for (const e of enemies) {
-    if (e.dead) continue;
+  const _useZCull = (typeof AW_ZENITH !== 'undefined');
+  for (let ei = 0; ei < enemies.length; ei++) {
+    const e = enemies[ei];
+    if (e.dead || (_useZCull && !AW_ZENITH.sphereInFrustum(e.x, e.y + 0.6, e.z, e.rad * 2.2))) continue;
     drawSoftShadow(e.x, e.z, e.rad * 1.25, e.scale * 1.6, 0.88);
   }
-  for (const b of rigidBodies) {
-    if (b.dead) continue;
+  for (let bi = 0; bi < rigidBodies.length; bi++) {
+    const b = rigidBodies[bi];
+    if (b.dead || (_useZCull && !AW_ZENITH.sphereInFrustum(b.x, b.y, b.z, b.rad * 2.2))) continue;
     drawSoftShadow(b.x, b.z, b.rad * 1.15, b.rad * 1.4, 0.72);
   }
   if (useShadow) {
     for (let ti = 0; ti < TREES.length; ti++) {
       const tr = TREES[ti];
-      if (tr.dead || tr.falling || Math.hypot(tr.x - cam.x, tr.z - cam.z) > 48) continue;
+      const _sx = tr.x - cam.x, _sz = tr.z - cam.z;
+      if (tr.dead || tr.falling || (_sx * _sx + _sz * _sz) > 2304 || (_useZCull && !AW_ZENITH.sphereInFrustum(tr.x, tr.y, tr.z, 3.5 * tr.scale))) continue;
       const gy = getTerrainHeight(tr.x, tr.z) + 0.075;
       drawGroundQuad(tr.x, gy, tr.z, 1.35 * tr.scale * tr.regrowScale, [0.04, 0.06, 0.11], 0.28, 2, 0);
     }
   } else if (qualityLevel !== 'low') {
     for (let ti = 0; ti < TREES.length; ti++) {
       const tr = TREES[ti];
-      if (tr.dead || tr.falling || Math.hypot(tr.x - cam.x, tr.z - cam.z) > 52) continue;
+      const _sx = tr.x - cam.x, _sz = tr.z - cam.z;
+      if (tr.dead || tr.falling || (_sx * _sx + _sz * _sz) > 2704 || (_useZCull && !AW_ZENITH.sphereInFrustum(tr.x, tr.y, tr.z, 4.0 * tr.scale))) continue;
       drawSoftShadow(tr.x, tr.z, 2.2 * tr.scale * tr.regrowScale, 3.8 * tr.scale, 0.56);
     }
   }
@@ -12163,17 +12208,24 @@ function render() {
   const drawParticlePool = (pool) => {
     const cap = getPoolCap(pool);
     if (cap <= 0) return;
+    if (!pool._glCapInit) {
+      pool._glCapInit = true;
+      gl.bindBuffer(gl.ARRAY_BUFFER, pool.posBuf); gl.bufferData(gl.ARRAY_BUFFER, pool.pos.byteLength, gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, pool.paramBuf); gl.bufferData(gl.ARRAY_BUFFER, pool.param.byteLength, gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, pool.colBuf); gl.bufferData(gl.ARRAY_BUFFER, pool.col.byteLength, gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, pool.sizeBuf); gl.bufferData(gl.ARRAY_BUFFER, pool.size.byteLength, gl.DYNAMIC_DRAW);
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, pool.posBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, pool.pos.subarray(0, cap * 3), gl.DYNAMIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, pool.pos.subarray(0, cap * 3));
     gl.enableVertexAttribArray(gp.aPos); gl.vertexAttribPointer(gp.aPos, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, pool.paramBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, pool.param.subarray(0, cap * 4), gl.DYNAMIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, pool.param.subarray(0, cap * 4));
     gl.enableVertexAttribArray(gp.aParam); gl.vertexAttribPointer(gp.aParam, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, pool.colBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, pool.col.subarray(0, cap * 4), gl.DYNAMIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, pool.col.subarray(0, cap * 4));
     gl.enableVertexAttribArray(gp.aCol); gl.vertexAttribPointer(gp.aCol, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, pool.sizeBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, pool.size.subarray(0, cap), gl.DYNAMIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, pool.size.subarray(0, cap));
     gl.enableVertexAttribArray(gp.aSize); gl.vertexAttribPointer(gp.aSize, 1, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.POINTS, 0, cap);
   };
@@ -12261,7 +12313,7 @@ function render() {
     if (sunP && sunP.w > 0) gl.uniform3f(progPost.uniforms.uSunUV, sunP.x, 1.0 - sunP.y, timeModeIdx === 2 ? 0.25 : (tm.monsoon ? 0.85 : 0.72));
     else gl.uniform3f(progPost.uniforms.uSunUV, 0.5, 0.5, 0);
     gl.uniform3fv(progPost.uniforms.uSunCol, tm.sun);
-    gl.uniform1f(progPost.uniforms.uVolSteps, qualityLevel === 'high' ? 12.0 : qualityLevel === 'med' ? 8.0 : 0.0);
+    gl.uniform1f(progPost.uniforms.uVolSteps, qualityLevel === 'high' ? (isTouchDevice ? 8.0 : 12.0) : qualityLevel === 'med' ? (isTouchDevice ? 4.0 : 6.0) : 0.0);
     gl.uniform1f(progPost.uniforms.uMonsoon, tm.monsoon || 0.0);
     const gt = tm.gradeTint || [1.04, 1.0, 1.0];
     gl.uniform3f(progPost.uniforms.uGradeTint, gt[0], gt[1], gt[2]);
@@ -12276,7 +12328,7 @@ function render() {
     if (progPost.uniforms.uGamma) gl.uniform3fv(progPost.uniforms.uGamma, _gr ? _gr.gamma : [1, 1, 1]);
     if (progPost.uniforms.uGain) gl.uniform3fv(progPost.uniforms.uGain, _gr ? _gr.gain : [1, 1, 1]);
     if (progPost.uniforms.uVibrance) gl.uniform1f(progPost.uniforms.uVibrance, _gr ? _gr.vibrance : 0.16);
-    if (progPost.uniforms.uGrain) gl.uniform1f(progPost.uniforms.uGrain, _gr ? _gr.grain : 0.010);
+    if (progPost.uniforms.uGrain) gl.uniform1f(progPost.uniforms.uGrain, (qualityLevel === 'high' && !isTouchDevice && _gr) ? _gr.grain : 0.0);
     if (progPost.uniforms.uFlare) gl.uniform1f(progPost.uniforms.uFlare, _gr ? _gr.flare : 0.22);
     gl.uniform1f(progPost.uniforms.uSaturation, _gr ? _gr.sat : (tm.saturation !== undefined ? tm.saturation : 1.12));
 
@@ -14119,12 +14171,22 @@ const AW_ULTRA = (() => {
   uploadFullSwarm();
 
   function getSwarmCap() {
+    if (isTouchDevice) {
+      if (qualityLevel === 'low') return 2048;
+      if (qualityLevel === 'med') return 4096;
+      return 8192;
+    }
     if (qualityLevel === 'low') return 3072;
     if (qualityLevel === 'med') return 8192;
     return SWARM_MAX;
   }
 
   function getWeatherCap() {
+    if (isTouchDevice) {
+      if (qualityLevel === 'low') return 512;
+      if (qualityLevel === 'med') return 1024;
+      return 2048;
+    }
     if (qualityLevel === 'low') return 768;
     if (qualityLevel === 'med') return 2048;
     return WEATHER_MAX;
@@ -18704,7 +18766,7 @@ const AW_ZENITH = (() => {
   const dynRes = {
     enabled: true,
     scale: 1.0,
-    minScale: 0.62,
+    minScale: (typeof isTouchDevice !== 'undefined' && isTouchDevice) ? 0.55 : 0.62,
     maxScale: 1.0,
     lowTimer: 0,
     highTimer: 0,
@@ -18714,25 +18776,25 @@ const AW_ZENITH = (() => {
 
   function stepDynamicRes(dt) {
     if (dt > 0.001 && dt < 0.4) {
-      dynRes.fpsEma += (Math.min(120, 1.0 / dt) - dynRes.fpsEma) * 0.08;
+      dynRes.fpsEma += (Math.min(120, 1.0 / dt) - dynRes.fpsEma) * 0.12;
     }
     if (!dynRes.enabled || (typeof qualityMode !== 'undefined' && qualityMode !== 'auto')) {
       dynRes.scale = 1.0;
       return;
     }
     if (dynRes.cooldown > 0) dynRes.cooldown -= dt;
-    if (dynRes.fpsEma < 40 && dynRes.scale > dynRes.minScale && dynRes.cooldown <= 0) {
+    if (dynRes.fpsEma < 46 && dynRes.scale > dynRes.minScale && dynRes.cooldown <= 0) {
       dynRes.lowTimer += dt;
       dynRes.highTimer = 0;
-      if (dynRes.lowTimer >= 1.2) {
-        dynRes.scale = Math.max(dynRes.minScale, Math.round((dynRes.scale - 0.08) * 100) / 100);
+      if (dynRes.lowTimer >= 0.85) {
+        dynRes.scale = Math.max(dynRes.minScale, Math.round((dynRes.scale - 0.09) * 100) / 100);
         dynRes.lowTimer = 0;
-        dynRes.cooldown = 1.0;
+        dynRes.cooldown = 0.85;
       }
-    } else if (dynRes.fpsEma >= 54 && dynRes.scale < dynRes.maxScale && dynRes.cooldown <= 0) {
+    } else if (dynRes.fpsEma >= 55 && dynRes.scale < dynRes.maxScale && dynRes.cooldown <= 0) {
       dynRes.highTimer += dt;
       dynRes.lowTimer = 0;
-      if (dynRes.highTimer >= 2.2) {
+      if (dynRes.highTimer >= 2.5) {
         dynRes.scale = Math.min(dynRes.maxScale, Math.round((dynRes.scale + 0.06) * 100) / 100);
         dynRes.highTimer = 0;
         dynRes.cooldown = 1.0;
@@ -19368,14 +19430,14 @@ const AW_RADIANCE = (() => {
       return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
     }
 
-    // March Primary / Reflection Ray against Terrain + Water + 6 SDF Proxies
+    // March Primary / Reflection Ray against Terrain + Water + 6 SDF Proxies (tuned step budget)
     vec2 traceScene(vec3 ro, vec3 rd, float maxT) {
-      float t = 0.7;
-      for (int i = 0; i < 18; i++) {
+      float t = 0.85;
+      for (int i = 0; i < 12; i++) {
         vec3 p = ro + rd * t;
         vec2 res = mapSceneSDF(p);
-        if (res.x < 0.08) return vec2(t, res.y);
-        t += clamp(res.x * 0.78, 0.28, 7.5);
+        if (res.x < 0.12) return vec2(t, res.y);
+        t += clamp(res.x * 0.86, 0.42, 9.2);
         if (t > maxT) break;
       }
       return vec2(-1.0, -1.0);
@@ -19384,12 +19446,12 @@ const AW_RADIANCE = (() => {
     // Soft Penumbra Shadow Ray toward jittered sun
     float traceSoftShadow(vec3 ro, vec3 rd) {
       float res = 1.0;
-      float t = 0.35;
-      for (int i = 0; i < 8; i++) {
+      float t = 0.45;
+      for (int i = 0; i < 5; i++) {
         float d = mapSceneSDF(ro + rd * t).x;
-        if (d < 0.02) return 0.12;
+        if (d < 0.04) return 0.14;
         res = min(res, 4.5 * d / t);
-        t += clamp(d * 0.85, 0.45, 5.5);
+        t += clamp(d * 0.92, 0.72, 6.8);
       }
       return clamp(res, 0.14, 1.0);
     }
@@ -19433,7 +19495,7 @@ const AW_RADIANCE = (() => {
         float occSum = 0.0;
         vec3 bounceSum = vec3(0.0);
 
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
           float fi = float(i);
           float r1 = fract(seed + fi * 0.6180339 + 0.17);
           float r2 = fract(seed * 1.6180339 + fi * 0.3819660 + 0.31);
@@ -19442,7 +19504,7 @@ const AW_RADIANCE = (() => {
           float sinT = sqrt(max(0.0, 1.0 - r2));
           vec3 bDir = normalize(T * (cos(phi) * sinT) + B * (sin(phi) * sinT) + N * cosT);
 
-          // Sample 3.6m & 7.2m away against full SDF + Terrain!
+          // Sample 3.2m & 7.0m away against full SDF + Terrain!
           vec2 sNear = mapSceneSDF(orig + bDir * 3.2);
           vec2 sFar  = mapSceneSDF(orig + bDir * 7.0);
           bool blocked = (sNear.x < 0.35 || sFar.x < 0.45);
@@ -19460,8 +19522,8 @@ const AW_RADIANCE = (() => {
             bounceSum += mix(uSkyHorizon, uSkyZenith, skyT) * 0.28;
           }
         }
-        skyAO = clamp((occSum * 0.25) * (0.55 + 0.45 * sunVis), 0.34, 1.0);
-        giCol = bounceSum * 0.25;
+        skyAO = clamp((occSum * 0.3333) * (0.55 + 0.45 * sunVis), 0.34, 1.0);
+        giCol = bounceSum * 0.3333;
 
         // Multi-Bounce Dynamic Spell / Campfire Sphere Radiance!
         for (int s = 0; s < 4; s++) {
@@ -19566,8 +19628,14 @@ const AW_RADIANCE = (() => {
   }
 
   function ensurePTFBOs(fullW, fullH) {
-    const hw = Math.max(64, fullW >> 1);
-    const hh = Math.max(48, fullH >> 1);
+    const useQ = (typeof isTouchDevice !== 'undefined' && isTouchDevice) || qualityLevel === 'med';
+    const maxW = useQ ? 320 : 448;
+    const maxH = useQ ? 180 : 252;
+    const rawW = Math.max(64, useQ ? (fullW >> 2) : (fullW >> 1));
+    const rawH = Math.max(48, useQ ? (fullH >> 2) : (fullH >> 1));
+    const sc = Math.min(1.0, maxW / rawW, maxH / rawH);
+    const hw = Math.max(64, Math.floor(rawW * sc));
+    const hh = Math.max(48, Math.floor(rawH * sc));
     if (ptFBOs[0] && ptW === hw && ptH === hh) return true;
     try {
       for (let i = 0; i < 2; i++) {
@@ -19589,6 +19657,13 @@ const AW_RADIANCE = (() => {
   function renderPathTrace(fullW, fullH, tm) {
     if (!ptEnabled || !progPathTrace || qualityLevel === 'low') return null;
     if (!ensurePTFBOs(fullW, fullH)) return null;
+    const isMobOrMed = (typeof isTouchDevice !== 'undefined' && isTouchDevice) || qualityLevel === 'med';
+    // Alternate-frame temporal reuse on Med/mobile cuts PT GPU work in half with zero flicker!
+    if (isMobOrMed && ptFrame > 1 && (ptFrame & 1) === 1 && Math.abs(cam.yaw - lastCamYaw) < 0.08 && Math.abs(cam.pitch - lastCamPitch) < 0.06) {
+      ptFrame = (ptFrame % 64) + 1;
+      return ptFBOs[ptReadIdx].tex;
+    }
+    lastCamYaw = cam.yaw; lastCamPitch = cam.pitch; lastCamX = cam.x; lastCamZ = cam.z;
 
     // Extract camera basis directly from viewMat (column-major transpose of upper 3x3)
     camRight[0] = viewMat[0]; camRight[1] = viewMat[4]; camRight[2] = viewMat[8];
