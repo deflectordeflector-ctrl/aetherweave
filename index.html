@@ -2016,7 +2016,10 @@
   }
   .aw-sk-badge.show { display: flex; }
   #btn-skills { position: relative; }
-  #aw-sandbox-panel.open { z-index: 32; }
+  #aw-sandbox-panel.open { z-index: 40 !important; opacity: 1 !important; animation: none !important; background: linear-gradient(160deg, rgba(14, 18, 30, 0.97), rgba(22, 18, 38, 0.96)) !important; padding: 7px 9px !important; width: min(306px, 90vw) !important; max-height: calc(100vh - 68px) !important; }
+  #aw-sandbox-panel .aw-sb-sec { margin-bottom: 5px !important; }
+  #aw-sandbox-panel .aw-sb-btn { padding: 3.5px 5px !important; font-size: 10px !important; }
+  #toast { top: 118px !important; }
   body.hud-hidden #aw-skill-modal,
   body.hud-hidden .aw-cine-bar,
   body.hud-hidden #aw-cine-caption { display: none !important; }
@@ -4638,6 +4641,14 @@ const POST_FS = `${FPREC}
   uniform vec3 uGradeTint;
   uniform float uContrast;
   uniform float uSaturation;
+  uniform sampler2D uTexPT;
+  uniform float uPTAmt;
+  uniform vec3 uLift;
+  uniform vec3 uGamma;
+  uniform vec3 uGain;
+  uniform float uVibrance;
+  uniform float uGrain;
+  uniform float uFlare;
   uniform vec4 uHeatZones[3]; // xy = screen uv, z = screen radius, w = intensity
   uniform vec3 uDistort;      // xy = screen uv, z = strength
   uniform float uDistortAge;
@@ -4716,22 +4727,47 @@ const POST_FS = `${FPREC}
       col += volTint * (halo + rayNorm * mistBreak * radialFade * 0.34 * uSunUV.z);
     }
 
-    // ACES Filmic Tone Mapping + Cinematic Mood Split-Tone Color Grade!
-    vec3 graded = col * uGradeTint;
-    vec3 aces = clamp((graded * (2.51 * graded + 0.03)) / (graded * (2.43 * graded + 0.59) + 0.14), 0.0, 1.0);
-    col = mix(graded, aces, 0.68);
-    // Split toning: cool slate-teal monsoon/evening shadows + warm golden highlights
-    float lum = dot(col, vec3(0.299, 0.587, 0.114));
-    vec3 shadTint = mix(vec3(0.95, 0.98, 1.04), vec3(0.84, 0.94, 1.12), uMonsoon);
-    vec3 hiTint = mix(vec3(1.02, 1.00, 0.97), vec3(1.08, 0.96, 0.86), uMonsoon * 0.85);
-    col *= mix(shadTint, hiTint, smoothstep(0.15, 0.82, lum));
-    // Gentle S-curve contrast + vibrancy color grade
-    vec3 sCurve = col * col * (3.0 - 2.0 * col);
-    col = mix(col, sCurve, 0.20 * uContrast);
-    float postLum = dot(col, vec3(0.299, 0.587, 0.114));
-    col = clamp(mix(vec3(postLum), col, uSaturation), 0.0, 1.0);
+    // Hybrid Half-Res Path-Traced Indirect Bounce GI & Fresnel Reflection Composite!
+    if (uPTAmt > 0.01) {
+      vec4 pt = texture2D(uTexPT, vUV);
+      float ptMask = clamp(pt.a * uPTAmt, 0.0, 0.65);
+      col += pt.rgb * ptMask * 0.58;
+    }
 
-    // Gentle cinematic vignette
+    // Subtle Anamorphic Horizontal Sun Streak / Lens Glare
+    if (uFlare > 0.01 && uSunUV.z > 0.05) {
+      vec2 fd = vUV - uSunUV.xy;
+      float streak = exp(-abs(fd.y) * 28.0) * exp(-abs(fd.x) * 3.8);
+      col += uSunCol * streak * uFlare * uSunUV.z * 0.24;
+    }
+
+    // ACES Filmic Tone Mapping + 3-Way Lift / Gamma / Gain Cinema Color Grading!
+    vec3 graded = max(vec3(0.0), col * uGradeTint);
+    vec3 aces = clamp((graded * (2.51 * graded + 0.03)) / (graded * (2.43 * graded + 0.59) + 0.14), 0.0, 1.0);
+    col = mix(graded, aces, 0.72);
+    // Lift / Gamma / Gain 3-way color balance
+    col = clamp(col * uGain + uLift * (1.0 - col), 0.0, 1.0);
+    col = pow(max(col, vec3(0.0001)), 1.0 / max(uGamma, vec3(0.5)));
+    // Split toning: cool slate-teal monsoon shadows + warm golden highlights
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    vec3 shadTint = mix(vec3(0.96, 0.98, 1.03), vec3(0.86, 0.94, 1.10), uMonsoon);
+    vec3 hiTint = mix(vec3(1.02, 1.00, 0.97), vec3(1.08, 0.96, 0.87), uMonsoon * 0.85);
+    col *= mix(shadTint, hiTint, smoothstep(0.15, 0.82, lum));
+    // Gentle S-curve contrast + vibrance + saturation
+    vec3 sCurve = col * col * (3.0 - 2.0 * col);
+    col = mix(col, sCurve, clamp(0.22 * uContrast, 0.0, 0.45));
+    float postLum = dot(col, vec3(0.299, 0.587, 0.114));
+    float maxC = max(col.r, max(col.g, col.b));
+    float minC = min(col.r, min(col.g, col.b));
+    float curSat = maxC - minC;
+    float vibBoost = uVibrance * (1.0 - curSat);
+    col = clamp(mix(vec3(postLum), col, uSaturation + vibBoost), 0.0, 1.0);
+
+    // Subtle Organic Film Grain + Cinematic Vignette
+    if (uGrain > 0.001) {
+      float gr = fract(sin(dot(vUV * 480.0 + uTime * 11.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+      col = clamp(col + gr * uGrain, 0.0, 1.0);
+    }
     float vig = 1.0 - smoothstep(0.56, 1.18, length((vUV - 0.5) * vec2(1.15, 1.0)));
     col *= (0.82 + 0.18 * vig);
 
@@ -4866,73 +4902,102 @@ function uploadByteTex(data, w, h, repeat = true) {
 
 const TEX = {};
 (() => {
-  // 1. Rich Painterly Grass Meadow Texture (256x256 seamless)
-  const gc = document.createElement('canvas'); gc.width = gc.height = 256;
+  // 1. Rich Painterly Grass Meadow Texture (512x512 seamless multi-layer!)
+  const gc = document.createElement('canvas'); gc.width = gc.height = 512;
   const gx = gc.getContext('2d');
-  gx.fillStyle = '#d8e4ce'; gx.fillRect(0, 0, 256, 256);
+  gx.fillStyle = '#d8e4ce'; gx.fillRect(0, 0, 512, 512);
   let s = 9182; const tr = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
-  for (let i = 0; i < 95; i++) {
-    const x = tr()*256, y = tr()*256, r = 10 + tr()*26;
-    const tone = tr() < 0.45 ? 'rgba(168, 198, 158, 0.28)' : tr() < 0.8 ? 'rgba(246, 252, 224, 0.24)' : 'rgba(138, 168, 128, 0.16)';
-    for (const ox of [-256,0,256]) for (const oy of [-256,0,256]) {
+  // Multi-scale moss & warm meadow dapple pools
+  for (let i = 0; i < 185; i++) {
+    const x = tr()*512, y = tr()*512, r = 18 + tr()*48;
+    const tone = tr() < 0.36 ? 'rgba(154, 192, 146, 0.25)' : tr() < 0.68 ? 'rgba(248, 254, 224, 0.22)' : tr() < 0.88 ? 'rgba(128, 162, 118, 0.16)' : 'rgba(186, 204, 142, 0.18)';
+    for (const ox of [-512,0,512]) for (const oy of [-512,0,512]) {
+      if (x+ox < -64 || x+ox > 576 || y+oy < -64 || y+oy > 576) continue;
       gx.fillStyle = tone; gx.beginPath(); gx.arc(x+ox, y+oy, r, 0, Math.PI*2); gx.fill();
     }
   }
-  // Layered grass blade strokes (shadow + lit tips)
-  for (let i = 0; i < 880; i++) {
-    const x = tr()*256, y = tr()*256, h = 5 + tr()*11, lean = (tr()-0.5)*7;
-    gx.strokeStyle = tr() < 0.45 ? 'rgba(104, 148, 96, 0.46)' : tr() < 0.82 ? 'rgba(156, 194, 134, 0.40)' : 'rgba(250, 254, 226, 0.45)';
-    gx.lineWidth = 1.2 + tr()*1.4;
+  // 2,300 layered curved grass blades (deep root shadow -> mid green -> golden sunlit tips!)
+  for (let i = 0; i < 2300; i++) {
+    const x = tr()*512, y = tr()*512, h = 9 + tr()*22, lean = (tr()-0.5)*14, curve = (tr()-0.5)*7;
+    gx.strokeStyle = tr() < 0.38 ? 'rgba(92, 138, 86, 0.44)' : tr() < 0.74 ? 'rgba(148, 192, 128, 0.42)' : tr() < 0.92 ? 'rgba(188, 218, 148, 0.40)' : 'rgba(252, 255, 224, 0.48)';
+    gx.lineWidth = 1.2 + tr()*1.9;
     gx.lineCap = 'round';
-    for (const ox of [-256,0,256]) for (const oy of [-256,0,256]) {
-      if (x+ox < -16 || x+ox > 272 || y+oy < -16 || y+oy > 272) continue;
-      gx.beginPath(); gx.moveTo(x+ox, y+oy); gx.lineTo(x+ox+lean, y+oy-h); gx.stroke();
+    for (const ox of [-512,0,512]) for (const oy of [-512,0,512]) {
+      if (x+ox < -28 || x+ox > 540 || y+oy < -28 || y+oy > 540) continue;
+      gx.beginPath();
+      gx.moveTo(x+ox, y+oy);
+      gx.quadraticCurveTo(x+ox+curve, y+oy-h*0.55, x+ox+lean, y+oy-h);
+      gx.stroke();
     }
   }
-  // Subtle clover & tiny wildflower flecks
-  for (let i = 0; i < 42; i++) {
-    const x = tr()*256, y = tr()*256;
-    gx.fillStyle = tr() < 0.55 ? 'rgba(255, 252, 235, 0.65)' : 'rgba(255, 226, 132, 0.62)';
-    gx.beginPath(); gx.arc(x, y, 1.4 + tr()*1.1, 0, Math.PI*2); gx.fill();
+  // Subtle clover triads & sunlit wildflower flecks
+  for (let i = 0; i < 95; i++) {
+    const x = tr()*512, y = tr()*512;
+    const isDaisy = tr() < 0.35;
+    gx.fillStyle = isDaisy ? 'rgba(255, 252, 236, 0.72)' : tr() < 0.72 ? 'rgba(255, 228, 126, 0.64)' : 'rgba(118, 164, 108, 0.46)';
+    gx.beginPath(); gx.arc(x, y, isDaisy ? 2.4 + tr()*1.6 : 1.8 + tr()*1.6, 0, Math.PI*2); gx.fill();
+    if (isDaisy) {
+      gx.fillStyle = 'rgba(248, 196, 62, 0.85)';
+      gx.beginPath(); gx.arc(x, y, 1.0, 0, Math.PI*2); gx.fill();
+    }
   }
   TEX.grass = uploadCanvasTex(gc, true);
 
-  // 2. Detailed Weathered Ashlar Stone / Cobblestone Texture (256x256 seamless)
-  const sc = document.createElement('canvas'); sc.width = sc.height = 256;
+  // 2. Sculpted Weathered Ashlar Stone & Granite Texture (512x512 seamless!)
+  const sc = document.createElement('canvas'); sc.width = sc.height = 512;
   const sx = sc.getContext('2d');
-  sx.fillStyle = '#9c968c'; sx.fillRect(0, 0, 256, 256);
-  const rows = 4;
+  sx.fillStyle = '#7e786e'; sx.fillRect(0, 0, 512, 512);
+  const rows = 6;
   for (let r = 0; r < rows; r++) {
-    const bh = 256 / rows, y = r * bh;
-    const cols = 4, bw = 256 / cols, off = (r % 2) * (bw * 0.5);
+    const bh = 512 / rows, y = r * bh;
+    const cols = 4, bw = 512 / cols, off = (r % 2) * (bw * 0.5);
     for (let c = -1; c <= cols; c++) {
       const x = c * bw + off;
-      const v = Math.floor(204 + (tr()-0.5)*36);
-      const warm = Math.floor((tr()-0.5)*10);
-      sx.fillStyle = `rgb(${v+warm},${v-2},${v-9-warm})`;
-      sx.fillRect(x + 3, y + 3, bw - 6, bh - 6);
-      // Soft top sunlit bevel + bottom shadow edge
-      sx.fillStyle = 'rgba(255,252,244,0.44)';
-      sx.fillRect(x + 3, y + 3, bw - 6, 4.5);
-      sx.fillStyle = 'rgba(66,60,52,0.22)';
-      sx.fillRect(x + 3, y + bh - 7, bw - 6, 4);
-      // Mortar seam
-      sx.strokeStyle = 'rgba(58,52,46,0.52)';
-      sx.lineWidth = 3.2;
-      sx.strokeRect(x + 2, y + 2, bw - 4, bh - 4);
-      // Subtle weathered hairline crack
-      if (tr() < 0.45) {
-        sx.strokeStyle = 'rgba(72,66,58,0.26)';
-        sx.lineWidth = 1.2;
-        const cx = x + 12 + tr()*(bw-24), cy = y + 10 + tr()*(bh-20);
-        sx.beginPath(); sx.moveTo(cx, cy); sx.lineTo(cx + (tr()-0.5)*18, cy + (tr()-0.5)*14); sx.stroke();
+      const v = Math.floor(200 + (tr()-0.5)*42);
+      const warm = Math.floor((tr()-0.5)*14);
+      // Recessed mortar AO halo
+      sx.fillStyle = 'rgba(42,38,34,0.48)';
+      sx.fillRect(x + 2, y + 2, bw - 4, bh - 4);
+      // Main chiselled stone face
+      sx.fillStyle = `rgb(${v+warm},${v-3},${v-10-warm})`;
+      sx.fillRect(x + 6, y + 6, bw - 12, bh - 12);
+      // Sunlit upper chamfer bevel + cool bottom lip shadow
+      sx.fillStyle = 'rgba(255,252,244,0.46)';
+      sx.fillRect(x + 6, y + 6, bw - 12, 6.5);
+      sx.fillStyle = 'rgba(255,252,244,0.20)';
+      sx.fillRect(x + 6, y + 6, 5.5, bh - 12);
+      sx.fillStyle = 'rgba(54,48,42,0.28)';
+      sx.fillRect(x + 6, y + bh - 12, bw - 12, 6.5);
+      // Corner chisel wear
+      sx.fillStyle = 'rgba(72,66,58,0.22)';
+      sx.fillRect(x + bw - 12, y + 6, 6, bh - 12);
+      // Mortar joint frame
+      sx.strokeStyle = 'rgba(48,42,36,0.62)';
+      sx.lineWidth = 4.2;
+      sx.strokeRect(x + 3, y + 3, bw - 6, bh - 6);
+      // Branching weathered hairline cracks
+      if (tr() < 0.55) {
+        sx.strokeStyle = 'rgba(62,56,48,0.34)';
+        sx.lineWidth = 1.5;
+        let cx = x + 18 + tr()*(bw-36), cy = y + 14 + tr()*(bh-28);
+        sx.beginPath(); sx.moveTo(cx, cy);
+        for (let seg = 0; seg < 3; seg++) {
+          cx += (tr()-0.5)*28; cy += (tr()-0.5)*20;
+          sx.lineTo(cx, cy);
+        }
+        sx.stroke();
+      }
+      // Creeping emerald moss flecks in joints
+      if (tr() < 0.48) {
+        sx.fillStyle = 'rgba(84,122,68,0.34)';
+        sx.beginPath(); sx.arc(x + 6 + tr()*(bw-12), y + 4 + (tr()<0.5?0:bh-8), 6 + tr()*10, 0, Math.PI*2); sx.fill();
       }
     }
   }
-  // Fine granite grain & subtle moss/lichen flecks
-  for (let i = 0; i < 640; i++) {
-    sx.fillStyle = tr() < 0.45 ? 'rgba(74,68,60,0.14)' : tr() < 0.88 ? 'rgba(255,252,246,0.16)' : 'rgba(104,132,88,0.22)';
-    sx.fillRect(tr()*256, tr()*256, 1.8 + tr()*3.2, 1.6 + tr()*2.4);
+  // High-frequency granite crystal grain & mineral speckles
+  for (let i = 0; i < 2400; i++) {
+    sx.fillStyle = tr() < 0.42 ? 'rgba(64,58,52,0.16)' : tr() < 0.84 ? 'rgba(255,252,246,0.18)' : 'rgba(116,138,94,0.20)';
+    sx.fillRect(tr()*512, tr()*512, 1.6 + tr()*3.8, 1.4 + tr()*3.2);
   }
   TEX.stone = uploadCanvasTex(sc, true);
 
@@ -5092,32 +5157,35 @@ const TEX = {};
   nx.putImageData(nImg, 0, 0);
   TEX.noise = uploadCanvasTex(nc, true);
 
-  // 7b. Seamless Tileable Procedural Normal + Micro Cavity AO + Roughness Map (256x256, REPEAT, direct Uint8Array)
-  const nrBytes = new Uint8Array(256 * 256 * 4);
-  const sampleBump = (u, v) => (
-    pNoiseTile(u, v, 8) * 0.44 +
-    pNoiseTile(u, v, 16) * 0.30 +
-    (1.0 - Math.abs(pNoiseTile(u, v, 24))) * 0.16 +
-    pNoiseTile(u, v, 48) * 0.10
-  );
-  const stepUV = 1.0 / 256.0;
-  for (let py = 0; py < 256; py++) {
-    const v = py / 256;
-    for (let px = 0; px < 256; px++) {
-      const u = px / 256;
+  // 7b. Seamless High-Res Normal + Ridged Cavity AO + Roughness Map (512x512, REPEAT, direct Uint8Array)
+  const nrSz = 512;
+  const nrBytes = new Uint8Array(nrSz * nrSz * 4);
+  const sampleBump = (u, v) => {
+    const n1 = pNoiseTile(u, v, 8);
+    const n2 = pNoiseTile(u, v, 16);
+    const n3 = pNoiseTile(u, v, 32);
+    const ridge = 1.0 - Math.abs(pNoiseTile(u + 0.17, v + 0.31, 24));
+    const micro = pNoiseTile(u, v, 64);
+    return n1 * 0.36 + n2 * 0.25 + ridge * 0.18 + n3 * 0.13 + micro * 0.08;
+  };
+  const stepUV = 1.0 / nrSz;
+  for (let py = 0; py < nrSz; py++) {
+    const v = py / nrSz;
+    for (let px = 0; px < nrSz; px++) {
+      const u = px / nrSz;
       const hC = sampleBump(u, v);
       const hx = sampleBump((u + stepUV) % 1.0, v) - sampleBump((u + 1.0 - stepUV) % 1.0, v);
       const hy = sampleBump(u, (v + stepUV) % 1.0) - sampleBump(u, (v + 1.0 - stepUV) % 1.0);
-      const nxC = clamp(Math.round(128 - hx * 260), 0, 255);
-      const nyC = clamp(Math.round(128 - hy * 260), 0, 255);
-      const cavityAO = clamp(Math.round((0.72 + hC * 0.56) * 255), 0, 255);
-      const roughGrain = clamp(Math.round((0.58 + (0.5 - hC) * 0.55) * 255), 0, 255);
-      const idx = (py * 256 + px) * 4;
+      const nxC = clamp(Math.round(128 - hx * 340), 0, 255);
+      const nyC = clamp(Math.round(128 - hy * 340), 0, 255);
+      const cavityAO = clamp(Math.round((0.68 + hC * 0.62) * 255), 0, 255);
+      const roughGrain = clamp(Math.round((0.52 + (0.5 - hC) * 0.64) * 255), 0, 255);
+      const idx = (py * nrSz + px) * 4;
       nrBytes[idx] = nxC; nrBytes[idx + 1] = nyC;
       nrBytes[idx + 2] = cavityAO; nrBytes[idx + 3] = roughGrain;
     }
   }
-  TEX.normalRough = uploadByteTex(nrBytes, 256, 256, true);
+  TEX.normalRough = uploadByteTex(nrBytes, nrSz, nrSz, true);
 
   // 8. Soft-Particle Ground Height Map (256x256, CLAMP_TO_EDGE, LINEAR, TEXTURE7)
   const hCanvas = document.createElement('canvas'); hCanvas.width = hCanvas.height = 256;
@@ -9756,6 +9824,8 @@ function extractNormalMat(m) {
 }
 
 const outlineQueue = [];
+const outlinePool = [];
+let outlineCount = 0;
 function drawMesh(mesh, model, tint = [1,1,1], emissive = 0, hitFlash = 0, alpha = 1, wind = 0, texMode = 0, inkRim = 0, outlineThick = 0) {
   const u = progWorld.uniforms, a = progWorld.attribs;
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vBuf);
@@ -9781,7 +9851,10 @@ function drawMesh(mesh, model, tint = [1,1,1], emissive = 0, hitFlash = 0, alpha
   gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
 
   if (outlineThick > 0.001 && alpha >= 0.99) {
-    outlineQueue.push({ mesh, m: new Float32Array(model), t: outlineThick });
+    let _oe = outlinePool[outlineCount];
+    if (!_oe) { _oe = { mesh: null, m: new Float32Array(16), t: 0 }; outlinePool.push(_oe); }
+    _oe.mesh = mesh; _oe.m.set(model); _oe.t = outlineThick;
+    outlineQueue.push(_oe); outlineCount++;
   }
 }
 
@@ -9808,6 +9881,7 @@ function flushOutlines(col = [0.09, 0.11, 0.17]) {
   gl.cullFace(gl.BACK);
   gl.disable(gl.CULL_FACE);
   outlineQueue.length = 0;
+  outlineCount = 0;
 }
 
 function drawBillboard(x, y, z, size, rgb, alpha, mode, right, up, col2 = null, dissolve = 0, softGround = 1.0) {
@@ -10111,7 +10185,7 @@ function drawPlayer(activeEl) {
   const hair = HAIRS.find(h => h.id === heroHairId) || HAIRS[0];
   const skin = SKINS.find(s => s.id === heroSkinId) || SKINS[1];
   const spd = Math.hypot(player.vx, player.vz);
-  const breathePhase = Math.sin(simTime * 2.4);
+  const breathePhase = Math.sin(simTime * 2.6) * 0.85 + Math.sin(simTime * 5.2) * 0.15;
   const breathe = breathePhase * 0.022;
   const chestExp = 1.0 + breathePhase * 0.022;
   const activeSpell = spellSlots[player.activeSlot] || {};
@@ -11080,6 +11154,7 @@ function render() {
     const bx = bd.cx + Math.cos(ang) * bd.r;
     const bz = bd.cz + Math.sin(ang) * bd.r;
     const by = bd.h + Math.sin(simTime * 0.9 + bd.phase) * 1.1;
+    if (typeof AW_ZENITH !== 'undefined' && !AW_ZENITH.sphereInFrustum(bx, by, bz, 2.2)) continue;
     const dirYaw = Math.atan2(-Math.sin(ang), Math.cos(ang));
     const flap = Math.sin(simTime * 6.5 + bd.flapOff) * 0.42;
     m4.trs(modelMat, bx, by, bz, 0, dirYaw, flap, 0.85, 0.9, 0.72);
@@ -11687,6 +11762,9 @@ function render() {
     gl.uniform1f(progBlur.uniforms.uExtract, 0.0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
+    // Run Half-Res Temporal Hybrid Path-Traced GI & Reflection Pass!
+    const _ptTex = (typeof AW_RADIANCE !== 'undefined') ? AW_RADIANCE.renderPathTrace(w, h, tm) : null;
+
     // Composite to screen!
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);
@@ -11735,7 +11813,19 @@ function render() {
     const gt = tm.gradeTint || [1.04, 1.0, 1.0];
     gl.uniform3f(progPost.uniforms.uGradeTint, gt[0], gt[1], gt[2]);
     gl.uniform1f(progPost.uniforms.uContrast, tm.contrast !== undefined ? tm.contrast : 1.0);
-    gl.uniform1f(progPost.uniforms.uSaturation, tm.saturation !== undefined ? tm.saturation : 1.12);
+    const _gr = (typeof AW_RADIANCE !== 'undefined') ? AW_RADIANCE.getActiveGrade() : null;
+    if (_ptTex) {
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, _ptTex);
+      if (progPost.uniforms.uTexPT) gl.uniform1i(progPost.uniforms.uTexPT, 3);
+    }
+    if (progPost.uniforms.uPTAmt) gl.uniform1f(progPost.uniforms.uPTAmt, _ptTex ? (qualityLevel === 'high' ? 0.65 : 0.42) : 0.0);
+    if (progPost.uniforms.uLift) gl.uniform3fv(progPost.uniforms.uLift, _gr ? _gr.lift : [0, 0, 0]);
+    if (progPost.uniforms.uGamma) gl.uniform3fv(progPost.uniforms.uGamma, _gr ? _gr.gamma : [1, 1, 1]);
+    if (progPost.uniforms.uGain) gl.uniform3fv(progPost.uniforms.uGain, _gr ? _gr.gain : [1, 1, 1]);
+    if (progPost.uniforms.uVibrance) gl.uniform1f(progPost.uniforms.uVibrance, _gr ? _gr.vibrance : 0.16);
+    if (progPost.uniforms.uGrain) gl.uniform1f(progPost.uniforms.uGrain, _gr ? _gr.grain : 0.010);
+    if (progPost.uniforms.uFlare) gl.uniform1f(progPost.uniforms.uFlare, _gr ? _gr.flare : 0.22);
+    gl.uniform1f(progPost.uniforms.uSaturation, _gr ? _gr.sat : (tm.saturation !== undefined ? tm.saturation : 1.12));
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.activeTexture(gl.TEXTURE0);
@@ -15594,6 +15684,7 @@ const AW_ULTRA = (() => {
     for (let i = 0; i < butterflies.length; i++) {
       const b = butterflies[i];
       if (ultraDist2(b.x, b.z, cx, cz) > 48 * 48) continue;
+      if (typeof AW_ZENITH !== 'undefined' && !AW_ZENITH.sphereInFrustum(b.x, b.y, b.z, 1.2)) continue;
       const flap = Math.sin(b.wingPhase) * 0.95;
       const s = b.scale;
       m4.trs(tmpMat, b.x, b.y, b.z, 0, b.yaw, flap, s * 1.45, s * 0.6, s * 1.35);
@@ -15606,6 +15697,7 @@ const AW_ULTRA = (() => {
     for (let i = 0; i < spiritCreatures.length; i++) {
       const c = spiritCreatures[i];
       if (ultraDist2(c.x, c.z, cx, cz) > drawLim2) continue;
+      if (typeof AW_ZENITH !== 'undefined' && !AW_ZENITH.sphereInFrustum(c.x, c.y + 1.0, c.z, 2.4)) continue;
       const s = c.scale;
       const sy = Math.sin(c.yaw);
       const cy = Math.cos(c.yaw);
@@ -15670,6 +15762,7 @@ const AW_ULTRA = (() => {
     for (let i = 0; i < floraClusters.length; i++) {
       const fl = floraClusters[i];
       if (ultraDist2(fl.x, fl.z, cx, cz) > 46 * 46) continue;
+      if (typeof AW_ZENITH !== 'undefined' && !AW_ZENITH.sphereInFrustum(fl.x, fl.y + 0.4, fl.z, 1.5)) continue;
       for (let j = 0; j < fl.count; j++) {
         const ox = Math.cos(fl.yaw + j * 2.1) * fl.scale * 1.15;
         const oz = Math.sin(fl.yaw + j * 2.1) * fl.scale * 1.15;
@@ -15693,6 +15786,7 @@ const AW_ULTRA = (() => {
     if (showLanterns) {
       for (let i = 0; i < skyLanterns.length; i++) {
         const l = skyLanterns[i];
+        if (typeof AW_ZENITH !== 'undefined' && !AW_ZENITH.sphereInFrustum(l.x, l.y, l.z, 1.8)) continue;
         const flick = 0.88 + 0.14 * Math.sin(simTime * 7.2 + l.phase * 4.0);
         m4.trs(tmpMat, l.x, l.y, l.z, Math.sin(simTime + l.phase) * 0.08, simTime * 0.2 + l.phase, 0, l.scale * 0.62, l.scale * 0.82, l.scale * 0.62);
         drawMesh(MESH.capsule, tmpMat, l.tint, 0.95 * flick, 0, 1.0, 0, 0, 0, 0);
@@ -16065,7 +16159,13 @@ const AW_ULTRA = (() => {
           b.vz = (dz / dist) * sp;
           b.x += b.vx * dt;
           b.z += b.vz * dt;
+          const _prevBwc = Math.sin(b.walkCycle);
           b.walkCycle += dt * sp * 1.15;
+          if (b.typeId !== 'storm_archon' && ((_prevBwc < 0 && Math.sin(b.walkCycle) >= 0) || (_prevBwc > 0 && Math.sin(b.walkCycle) <= 0))) {
+            spawnTerrainRing(b.x, b.z, 4.2, b.def.coreCol, 0.55, 0, 1.0);
+            emitStoneCollapseDust(b.x, b.y + 0.2, b.z, 0.45);
+            screenShake = Math.max(screenShake, 0.08);
+          }
         } else {
           b.vx *= 0.85;
           b.vz *= 0.85;
@@ -18396,7 +18496,9 @@ const AW_ZENITH = (() => {
       const us = AW_ULTRA.getDebugStats();
       const gpuPts = (us.swarmCap + us.weatherCap).toLocaleString();
       const resPct = Math.round(getRenderScale() * 100);
-      pill.textContent = `GPU: ${gpuPts} · Inst: ${getInstDrawCount()} · Cull: ${cullStats.lastCulled} · Res: ${resPct}% · ${Math.round(dynRes.fpsEma)} FPS`;
+      const _ptTag = (typeof AW_RADIANCE !== 'undefined' && AW_RADIANCE.isPTActive()) ? 'PT:ON' : 'PT:OFF';
+      const _grTag = (typeof AW_RADIANCE !== 'undefined') ? AW_RADIANCE.getActiveGrade().label : '';
+      pill.textContent = `GPU: ${gpuPts} · Inst: ${getInstDrawCount()} · Cull: ${cullStats.lastCulled} · ${resPct}% · ${_ptTag} · ${_grTag} · ${Math.round(dynRes.fpsEma)} FPS`;
     }
   }
 
@@ -18527,9 +18629,642 @@ const AW_ZENITH = (() => {
   };
 })();
 
+// ============================================================
+// 16. AETHERWEAVE RADIANCE ENGINE
+//     - Half-Res Temporal Hybrid Path-Traced GI & Bounce Pass
+//     - 5 Live Cinema Color Grading Presets (Lift/Gamma/Gain)
+//     - Walk-Cycle Synced Footstep Particles & Foley
+//     - Continuous Custom-Colored Weapon-Tip Elemental Aura
+//     - Sweeping Valley Wind Streaks & Biome Spirit Motes
+//     - Boss Footstep Tremors & Adaptive Particle Throttling
+// ============================================================
+const AW_RADIANCE = (() => {
+  'use strict';
+
+  // --- 16A. CINEMA COLOR GRADING PRESETS (Lift / Gamma / Gain) ---
+  const COLOR_GRADES = {
+    monsoon: {
+      label: 'Monsoon',
+      lift:  [0.00, 0.015, 0.030],
+      gamma: [0.99, 1.01,  1.02],
+      gain:  [1.06, 1.01,  0.96],
+      contrast: 1.08,
+      sat: 1.16,
+      vibrance: 0.22,
+      grain: 0.014,
+      flare: 0.24,
+    },
+    golden: {
+      label: 'Golden',
+      lift:  [0.025, 0.010, 0.020],
+      gamma: [1.03,  1.00,  0.96],
+      gain:  [1.14,  1.02,  0.86],
+      contrast: 1.12,
+      sat: 1.22,
+      vibrance: 0.26,
+      grain: 0.016,
+      flare: 0.36,
+    },
+    arcane: {
+      label: 'Arcane',
+      lift:  [0.012, 0.006, 0.038],
+      gamma: [0.96,  1.00,  1.06],
+      gain:  [1.08,  0.98,  1.16],
+      contrast: 1.18,
+      sat: 1.26,
+      vibrance: 0.32,
+      grain: 0.012,
+      flare: 0.32,
+    },
+    frost: {
+      label: 'Frost',
+      lift:  [0.005, 0.022, 0.042],
+      gamma: [0.94,  1.01,  1.07],
+      gain:  [0.98,  1.04,  1.12],
+      contrast: 1.10,
+      sat: 1.02,
+      vibrance: 0.16,
+      grain: 0.010,
+      flare: 0.22,
+    },
+    kodak: {
+      label: 'Kodak',
+      lift:  [0.032, 0.026, 0.022],
+      gamma: [1.02,  1.00,  0.97],
+      gain:  [1.10,  1.04,  0.92],
+      contrast: 1.20,
+      sat: 1.10,
+      vibrance: 0.18,
+      grain: 0.028,
+      flare: 0.20,
+    },
+  };
+  let activeGradeId = 'monsoon';
+
+  // --- 16B. HALF-RES TEMPORAL HYBRID PATH-TRACED GI SHADER ---
+  const PT_VS = `${FPREC}
+    attribute vec2 aPos;
+    varying vec2 vUV;
+    void main() {
+      vUV = aPos * 0.5 + 0.5;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+  `;
+
+  const PT_FS = `${FPREC}
+    varying vec2 vUV;
+    uniform sampler2D uPrevPT;
+    uniform sampler2D uTexHeight;
+    uniform sampler2D uTexNoise;
+    uniform vec3 uCamPos;
+    uniform vec3 uCamRight;
+    uniform vec3 uCamUp;
+    uniform vec3 uCamFwd;
+    uniform float uTanHalfFov;
+    uniform float uAspect;
+    uniform vec3 uLightDir;
+    uniform vec3 uSunCol;
+    uniform vec3 uSkyZenith;
+    uniform vec3 uSkyHorizon;
+    uniform float uFrameSeed;
+    uniform float uBlend;
+    uniform float uWetness;
+    uniform vec4 uSpellSpheres[4]; // xyz = world pos, w = radius
+    uniform vec3 uSpellCols[4];
+
+    float sampleH(vec2 xz) {
+      vec2 uv = clamp((xz + 126.0) / 252.0, 0.0, 1.0);
+      return texture2D(uTexHeight, uv).r * 48.0 - 4.0;
+    }
+
+    vec3 sampleN(vec2 xz) {
+      float e = 1.2;
+      float hL = sampleH(xz - vec2(e, 0.0));
+      float hR = sampleH(xz + vec2(e, 0.0));
+      float hD = sampleH(xz - vec2(0.0, e));
+      float hU = sampleH(xz + vec2(0.0, e));
+      return normalize(vec3(hL - hR, 2.0 * e, hD - hU));
+    }
+
+    // Interleaved Gradient Noise + temporal golden-ratio jitter for clean convergence
+    float ign(vec2 p) {
+      return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+    }
+
+    // Trace heightfield + water plane for primary or bounce ray
+    float marchTerrain(vec3 ro, vec3 rd, float maxT) {
+      float t = 0.8;
+      for (int i = 0; i < 12; i++) {
+        vec3 p = ro + rd * t;
+        float gy = max(sampleH(p.xz), 0.0);
+        float dh = p.y - gy;
+        if (dh < 0.08) {
+          return t;
+        }
+        t += clamp(dh * 0.65, 0.6, 11.0);
+        if (t > maxT) break;
+      }
+      return -1.0;
+    }
+
+    // Soft sky visibility & 1-bounce sunlit ground indirect radiance
+    vec3 evalBounceGI(vec3 pos, vec3 N, float seed) {
+      vec3 gi = vec3(0.0);
+      vec3 L = normalize(uLightDir);
+
+      // Build tangent basis around surface normal
+      vec3 up = abs(N.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+      vec3 T = normalize(cross(up, N));
+      vec3 B = cross(N, T);
+
+      for (int i = 0; i < 4; i++) {
+        float fi = float(i);
+        float r1 = fract(seed + fi * 0.6180339 + 0.13);
+        float r2 = fract(seed * 1.6180339 + fi * 0.3819660 + 0.27);
+        float phi = r1 * 6.2831853;
+        float cosT = sqrt(clamp(r2, 0.0, 1.0));
+        float sinT = sqrt(max(0.0, 1.0 - r2));
+        vec3 dir = normalize(T * (cos(phi) * sinT) + B * (sin(phi) * sinT) + N * cosT);
+
+        // Short bounce ray check against terrain slopes & water
+        vec3 bp = pos + dir * 4.5;
+        float bH = max(sampleH(bp.xz), 0.0);
+        if (bp.y < bH + 0.25) {
+          // Hit nearby terrain slope -> indirect ground color bounce!
+          float sunLit = clamp(dot(sampleN(bp.xz), L), 0.0, 1.0);
+          vec3 albedo = bH < 0.3 ? vec3(0.28, 0.56, 0.68) : (bH > 5.5 ? vec3(0.62, 0.56, 0.48) : vec3(0.26, 0.58, 0.28));
+          gi += albedo * uSunCol * (0.28 + 0.95 * sunLit) * 0.38;
+        } else {
+          // Escaped to open sky hemisphere!
+          float skyT = clamp(dir.y * 0.8 + 0.2, 0.0, 1.0);
+          gi += mix(uSkyHorizon, uSkyZenith, skyT) * 0.30;
+        }
+      }
+
+      // Direct spell/boss emissive sphere multi-bounce radiance!
+      for (int s = 0; s < 4; s++) {
+        float sr = uSpellSpheres[s].w;
+        if (sr > 0.05) {
+          vec3 toL = uSpellSpheres[s].xyz - pos;
+          float d2 = dot(toL, toL) + 1.4;
+          float d = sqrt(d2);
+          float ndl = max(dot(N, toL / d), 0.0);
+          float att = clamp((sr * sr * 2.4) / d2, 0.0, 2.2);
+          gi += uSpellCols[s] * att * (0.35 + 0.65 * ndl) * 0.42;
+        }
+      }
+      return gi * 0.25;
+    }
+
+    void main() {
+      vec2 ndc = vUV * 2.0 - 1.0;
+      vec3 rd = normalize(
+        uCamFwd
+        + uCamRight * (ndc.x * uTanHalfFov * uAspect)
+        + uCamUp * (ndc.y * uTanHalfFov)
+      );
+
+      float hitT = marchTerrain(uCamPos, rd, 92.0);
+      vec3 ptCol = vec3(0.0);
+      float ptWeight = 0.0;
+
+      if (hitT > 0.0) {
+        vec3 hitP = uCamPos + rd * hitT;
+        vec3 N = (hitP.y < 0.06) ? vec3(0.0, 1.0, 0.0) : sampleN(hitP.xz);
+        float seed = fract(ign(gl_FragCoord.xy) + uFrameSeed);
+        vec3 gi = evalBounceGI(hitP + N * 0.25, N, seed);
+
+        // Specular Fresnel sky/spell reflection on wet stone & water!
+        float fres = pow(max(1.0 - max(dot(N, -rd), 0.0), 0.0), 3.6);
+        vec3 reflDir = reflect(rd, N);
+        float rSkyT = clamp(reflDir.y * 0.9 + 0.1, 0.0, 1.0);
+        vec3 reflCol = mix(uSkyHorizon, uSkyZenith, rSkyT);
+        for (int s = 0; s < 4; s++) {
+          float sr = uSpellSpheres[s].w;
+          if (sr > 0.05) {
+            vec3 toS = normalize(uSpellSpheres[s].xyz - hitP);
+            float spec = pow(max(dot(reflDir, toS), 0.0), 16.0);
+            reflCol += uSpellCols[s] * spec * clamp(sr * 0.45, 0.0, 1.5);
+          }
+        }
+        float isWater = step(hitP.y, 0.12);
+        float sheen = clamp((isWater * 0.65 + uWetness * 0.24) * fres, 0.0, 0.68);
+        ptCol = gi + reflCol * sheen * 0.52;
+        ptWeight = clamp(1.0 - hitT / 92.0, 0.0, 1.0);
+      }
+
+      vec4 prev = texture2D(uPrevPT, vUV);
+      vec3 accum = mix(prev.rgb, ptCol, clamp(uBlend, 0.12, 1.0));
+      gl_FragColor = vec4(accum, ptWeight);
+    }
+  `;
+
+  let progPathTrace = null;
+  let ptEnabled = true;
+  let ptFBOs = [null, null];
+  let ptReadIdx = 0;
+  let ptW = 0, ptH = 0;
+  let ptFrame = 0;
+  let lastCamYaw = 0, lastCamPitch = 0, lastCamX = 0, lastCamZ = 0;
+
+  const camRight = new Float32Array(3);
+  const camUp = new Float32Array(3);
+  const camFwd = new Float32Array(3);
+  const spellSpheres = new Float32Array(16);
+  const spellCols = new Float32Array(12);
+
+  function initPathTracer() {
+    try {
+      const p = gl.createProgram();
+      const vs = gl.createShader(gl.VERTEX_SHADER);
+      gl.shaderSource(vs, PT_VS);
+      gl.compileShader(vs);
+      if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) {
+        console.error('[AW_RADIANCE PT VS]', gl.getShaderInfoLog(vs));
+        return;
+      }
+      const fs = gl.createShader(gl.FRAGMENT_SHADER);
+      gl.shaderSource(fs, PT_FS);
+      gl.compileShader(fs);
+      if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
+        console.error('[AW_RADIANCE PT FS]', gl.getShaderInfoLog(fs));
+        return;
+      }
+      gl.attachShader(p, vs);
+      gl.attachShader(p, fs);
+      gl.bindAttribLocation(p, 0, 'aPos');
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        console.error('[AW_RADIANCE PT LINK]', gl.getProgramInfoLog(p));
+        return;
+      }
+      const uniforms = {};
+      const nu = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+      for (let i = 0; i < nu; i++) {
+        const info = gl.getActiveUniform(p, i);
+        uniforms[info.name] = gl.getUniformLocation(p, info.name);
+      }
+      progPathTrace = { p, uniforms };
+    } catch (err) {
+      console.error('[AW_RADIANCE PT INIT]', err);
+      progPathTrace = null;
+    }
+  }
+
+  function ensurePTFBOs(fullW, fullH) {
+    const hw = Math.max(64, fullW >> 1);
+    const hh = Math.max(48, fullH >> 1);
+    if (ptFBOs[0] && ptW === hw && ptH === hh) return true;
+    try {
+      for (let i = 0; i < 2; i++) {
+        if (ptFBOs[i]) {
+          gl.deleteTexture(ptFBOs[i].tex);
+          gl.deleteFramebuffer(ptFBOs[i].fbo);
+        }
+        ptFBOs[i] = makeFBO(hw, hh);
+      }
+      ptW = hw;
+      ptH = hh;
+      return true;
+    } catch (_) {
+      ptEnabled = false;
+      return false;
+    }
+  }
+
+  function renderPathTrace(fullW, fullH, tm) {
+    if (!ptEnabled || !progPathTrace || qualityLevel === 'low') return null;
+    if (!ensurePTFBOs(fullW, fullH)) return null;
+
+    // Extract camera basis directly from viewMat (column-major transpose of upper 3x3)
+    camRight[0] = viewMat[0]; camRight[1] = viewMat[4]; camRight[2] = viewMat[8];
+    camUp[0]    = viewMat[1]; camUp[1]    = viewMat[5]; camUp[2]    = viewMat[9];
+    camFwd[0]   = -viewMat[2]; camFwd[1]  = -viewMat[6]; camFwd[2]  = -viewMat[10];
+
+    // Adaptive temporal blend: converge sharply when camera moves, silky smooth when still!
+    const camMoved = Math.abs(cam.yaw - lastCamYaw) + Math.abs(cam.pitch - lastCamPitch)
+                   + Math.hypot(cam.x - lastCamX, cam.z - lastCamZ) * 0.08;
+    const blend = camMoved > 0.025 ? 0.58 : 0.16;
+    lastCamYaw = cam.yaw; lastCamPitch = cam.pitch; lastCamX = cam.x; lastCamZ = cam.z;
+
+    // Pack up to 4 bright spell/player/active emissive spheres for real-time indirect bounce!
+    spellSpheres.fill(0);
+    spellCols.fill(0);
+    let slot = 0;
+    const activeEl = (spellSlots && spellSlots[player.activeSlot] && ELEMENTS)
+      ? (ELEMENTS.find(e => e.id === spellSlots[player.activeSlot].element) || ELEMENTS[0])
+      : { rgb: [1.0, 0.72, 0.28] };
+    const slotHex1 = (spellSlots && spellSlots[player.activeSlot] && spellSlots[player.activeSlot].color1);
+    const heroCol = slotHex1 ? hexToRgb(slotHex1, activeEl.rgb) : activeEl.rgb;
+    spellSpheres[0] = player.x;
+    spellSpheres[1] = player.y + 1.8;
+    spellSpheres[2] = player.z;
+    spellSpheres[3] = (typeof charging !== 'undefined' && charging) ? 5.2 : 2.8;
+    spellCols[0] = heroCol[0]; spellCols[1] = heroCol[1]; spellCols[2] = heroCol[2];
+    slot++;
+
+    if (typeof projectiles !== 'undefined') {
+      for (let i = 0; i < projectiles.length && slot < 4; i++) {
+        const pr = projectiles[i];
+        if (!pr || pr.dead) continue;
+        const c = pr.rgb || (pr.el ? pr.el.rgb : [1, 0.7, 0.2]);
+        spellSpheres[slot * 4]     = pr.x;
+        spellSpheres[slot * 4 + 1] = pr.y;
+        spellSpheres[slot * 4 + 2] = pr.z;
+        spellSpheres[slot * 4 + 3] = Math.max(2.6, (pr.radius || 2.5) * 1.1);
+        spellCols[slot * 3]     = c[0];
+        spellCols[slot * 3 + 1] = c[1];
+        spellCols[slot * 3 + 2] = c[2];
+        slot++;
+      }
+    }
+    if (typeof forceFields !== 'undefined') {
+      for (let i = 0; i < forceFields.length && slot < 4; i++) {
+        const ff = forceFields[i];
+        if (!ff || ff.life <= 0) continue;
+        const c = ff.rgb || [1, 0.5, 0.2];
+        spellSpheres[slot * 4]     = ff.x;
+        spellSpheres[slot * 4 + 1] = ff.y + 1.5;
+        spellSpheres[slot * 4 + 2] = ff.z;
+        spellSpheres[slot * 4 + 3] = Math.max(4.5, ff.radius * 0.9);
+        spellCols[slot * 3]     = c[0];
+        spellCols[slot * 3 + 1] = c[1];
+        spellCols[slot * 3 + 2] = c[2];
+        slot++;
+      }
+    }
+
+    const writeIdx = 1 - ptReadIdx;
+    const prevTex = ptFBOs[ptReadIdx].tex;
+    const targetFBO = ptFBOs[writeIdx].fbo;
+    const fovDeg = charStudioOpen ? 46 : (56 + (typeof AW_ZENITH !== 'undefined' ? AW_ZENITH.getFovOffset() : 0));
+    const tanHalf = Math.tan((clamp(fovDeg, 40, 74) * Math.PI / 180) * 0.5);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targetFBO);
+    gl.viewport(0, 0, ptW, ptH);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.useProgram(progPathTrace.p);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.disableVertexAttribArray(1);
+    gl.disableVertexAttribArray(2);
+
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, prevTex);
+    gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, TEX.noise);
+    gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, TEX.height);
+
+    const u = progPathTrace.uniforms;
+    gl.uniform1i(u.uPrevPT, 3);
+    gl.uniform1i(u.uTexNoise, 6);
+    gl.uniform1i(u.uTexHeight, 7);
+    gl.uniform3f(u.uCamPos, cam.x, cam.y, cam.z);
+    gl.uniform3fv(u.uCamRight, camRight);
+    gl.uniform3fv(u.uCamUp, camUp);
+    gl.uniform3fv(u.uCamFwd, camFwd);
+    gl.uniform1f(u.uTanHalfFov, tanHalf);
+    gl.uniform1f(u.uAspect, fullW / Math.max(1, fullH));
+    gl.uniform3fv(u.uLightDir, tm.lightDir);
+    gl.uniform3fv(u.uSunCol, tm.sun);
+    gl.uniform3fv(u.uSkyZenith, tm.zenith);
+    gl.uniform3fv(u.uSkyHorizon, tm.horizon);
+    ptFrame = (ptFrame + 1) % 64;
+    gl.uniform1f(u.uFrameSeed, ptFrame * 0.6180339);
+    gl.uniform1f(u.uBlend, blend);
+    const wId = (typeof AW_ULTRA !== 'undefined' && AW_ULTRA.getDebugStats) ? AW_ULTRA.getDebugStats().weatherId : 'monsoon';
+    gl.uniform1f(u.uWetness, (wId === 'monsoon' || wId === 'thunder' || (tm.monsoon || 0) > 0.4) ? 1.0 : 0.25);
+    gl.uniform4fv(u['uSpellSpheres[0]'] || u.uSpellSpheres, spellSpheres);
+    gl.uniform3fv(u['uSpellCols[0]'] || u.uSpellCols, spellCols);
+
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    ptReadIdx = writeIdx;
+    return ptFBOs[ptReadIdx].tex;
+  }
+
+  // --- 16C. ANIMATION-SYNCED FOOTSTEPS, WEAPON AURA & WIND GUSTS ---
+  const animFX = {
+    lastSin: 0,
+    weaponTipTimer: 0,
+    windGustTimer: 1.8,
+    moteTimer: 0,
+    bossStepTimer: 0,
+  };
+
+  function getPerfBudgetScale() {
+    if (typeof AW_ZENITH === 'undefined') return 1.0;
+    const fps = AW_ZENITH.getDebugStats().dynRes.fpsEma || 60;
+    return fps < 35 ? 0.35 : fps < 48 ? 0.65 : 1.0;
+  }
+
+  function updateSyncedParticles(dt) {
+    if (typeof AW_ULTRA === 'undefined') return;
+    const budget = getPerfBudgetScale();
+    const spd = Math.hypot(player.vx, player.vz);
+    const sNow = Math.sin(player.walkTime);
+
+    // 1. Real Walk-Cycle Footstep Event (surface-aware dust / splash / petals / frost!)
+    if (player.grounded && spd > 1.8 && !charStudioOpen) {
+      if ((animFX.lastSin < 0 && sNow >= 0) || (animFX.lastSin > 0 && sNow <= 0)) {
+        const gH = getTerrainHeight(player.x, player.z);
+        const wId = AW_ULTRA.getDebugStats().weatherId;
+        if (gH < WATER_LEVEL - 0.05) {
+          AW_ULTRA.emitSwarmBurst({
+            x: player.x, y: WATER_LEVEL + 0.08, z: player.z,
+            count: Math.max(4, Math.round(10 * budget)), spread: 0.32,
+            speedMin: 1.8, speedMax: 5.2, upBias: 3.4,
+            lifeMin: 0.25, lifeMax: 0.55, sizeMin: 10, sizeMax: 18,
+            grav: 14.0, drag: 1.0, turb: 0.6,
+            c1: [0.85, 0.96, 1.0], c2: [0.42, 0.84, 1.0], shape: 0,
+          });
+          if (typeof addWaterRipple === 'function') addWaterRipple(player.x, player.z, 0.42);
+        } else {
+          const dustCol = wId === 'blizzard' ? [0.88, 0.96, 1.0]
+                        : wId === 'sakura'   ? [1.0, 0.78, 0.88]
+                        : [0.76, 0.70, 0.56];
+          AW_ULTRA.emitSwarmBurst({
+            x: player.x, y: player.y + 0.08, z: player.z,
+            count: Math.max(3, Math.round(8 * budget)), spread: 0.28,
+            speedMin: 0.8, speedMax: 3.0, upBias: 1.2,
+            lifeMin: 0.35, lifeMax: 0.78, sizeMin: 14, sizeMax: 28,
+            grav: -0.4, drag: 2.0, turb: 1.2,
+            c1: dustCol, c2: [0.58, 0.54, 0.46],
+            shape: wId === 'sakura' ? 6 : 3,
+          });
+        }
+      }
+    }
+    animFX.lastSin = sNow;
+
+    // 2. Continuous Custom-Colored Weapon-Tip Elemental Aura Stream!
+    animFX.weaponTipTimer -= dt;
+    if (animFX.weaponTipTimer <= 0) {
+      animFX.weaponTipTimer = (qualityLevel === 'low' ? 0.16 : 0.08) / Math.max(0.4, budget);
+      const slot = (spellSlots && spellSlots[player.activeSlot]) || {};
+      const el = (typeof ELEMENTS !== 'undefined' && ELEMENTS.find(e => e.id === slot.element)) || { id: 'ember', rgb: [1, 0.6, 0.2] };
+      const c1 = slot.color1 ? hexToRgb(slot.color1, el.rgb) : el.rgb;
+      const c2 = slot.color2 ? hexToRgb(slot.color2, [1, 0.94, 0.62]) : [1, 0.94, 0.62];
+      const yaw = player.yaw;
+      const tipX = player.x + Math.cos(yaw) * 0.56 + Math.sin(yaw) * 0.58;
+      const tipY = player.y + 2.38 + Math.sin(simTime * 4.0) * 0.06;
+      const tipZ = player.z - Math.sin(yaw) * 0.56 + Math.cos(yaw) * 0.58;
+      const shape = el.id === 'frost' ? 4 : el.id === 'ember' ? 1 : el.id === 'tempest' ? 2 : el.id === 'wind' ? 6 : 7;
+      AW_ULTRA.emitSwarmBurst({
+        x: tipX, y: tipY, z: tipZ,
+        count: (typeof charging !== 'undefined' && charging) ? 4 : 2,
+        spread: 0.16, speedMin: 0.3, speedMax: 1.4, upBias: el.id === 'ember' ? 1.8 : 0.6,
+        lifeMin: 0.32, lifeMax: 0.72, sizeMin: 8, sizeMax: 16,
+        grav: el.id === 'water' ? 5.0 : -1.1, drag: 1.6, turb: 1.8,
+        c1, c2, shape,
+      });
+    }
+
+    // 3. Sweeping Valley Wind Gust Motes & Floating Spirit Pollen!
+    animFX.moteTimer -= dt;
+    if (animFX.moteTimer <= 0) {
+      animFX.moteTimer = 0.28 / Math.max(0.4, budget);
+      const a = rand() * Math.PI * 2;
+      const r = 4.0 + rand() * 18.0;
+      const mx = player.x + Math.cos(a) * r;
+      const mz = player.z + Math.sin(a) * r;
+      const my = Math.max(getTerrainHeight(mx, mz), WATER_LEVEL) + 0.8 + rand() * 3.8;
+      const tod = TIME_MODES[timeModeIdx];
+      const warm = tod && tod.stars > 0.2 ? [0.56, 0.96, 0.86] : [1.0, 0.96, 0.72];
+      AW_ULTRA.emitSwarmBurst({
+        x: mx, y: my, z: mz,
+        count: Math.max(2, Math.round(5 * budget)), spread: 2.4,
+        speedMin: 0.4, speedMax: 1.6, upBias: 0.45,
+        lifeMin: 1.8, lifeMax: 3.4, sizeMin: 9, sizeMax: 17,
+        grav: -0.22, drag: 0.95, turb: 1.6,
+        c1: warm, c2: [0.68, 0.92, 1.0], shape: 7,
+      });
+    }
+
+    // 4. Periodic Valley Wind Gust Ribbon Sweep!
+    animFX.windGustTimer -= dt;
+    if (animFX.windGustTimer <= 0 && !charStudioOpen) {
+      animFX.windGustTimer = 4.2 + rand() * 3.8;
+      const wx = player.x - 12 + rand() * 6;
+      const wz = player.z + (rand() - 0.5) * 14;
+      const wy = Math.max(getTerrainHeight(wx, wz), WATER_LEVEL) + 1.8 + rand() * 1.4;
+      const pts = [];
+      for (let i = 0; i < 8; i++) {
+        pts.push({ x: wx + i * 2.4, y: wy + Math.sin(i * 0.8) * 0.45, z: wz + Math.cos(i * 0.6) * 0.7 });
+      }
+      AW_ULTRA.spawnRibbonTrail({ pts, col: [0.86, 0.96, 1.0], width: 0.14, life: 1.05, ref: null });
+    }
+  }
+
+  // --- 16D. SANDBOX STUDIO CONTROLS (PATH TRACE + COLOR GRADE) ---
+  function setColorGrade(id) {
+    if (!COLOR_GRADES[id]) return;
+    activeGradeId = id;
+    document.querySelectorAll('#aw-r-grades .aw-sb-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.grade === id);
+    });
+    if (typeof showToast === 'function') showToast(`Color Grade: ${COLOR_GRADES[id].label}`);
+  }
+
+  function togglePathTrace() {
+    ptEnabled = !ptEnabled;
+    const btn = document.getElementById('aw-r-pt');
+    if (btn) {
+      btn.textContent = `☀ Path Trace: ${ptEnabled ? 'ON' : 'OFF'}`;
+      btn.classList.toggle('active', ptEnabled);
+    }
+    if (typeof showToast === 'function') showToast(`Hybrid Path-Traced GI: ${ptEnabled ? 'ON' : 'OFF'}`);
+  }
+
+  function injectUI() {
+    const panel = document.getElementById('aw-sandbox-panel');
+    const statsEl = document.getElementById('aw-sb-stats');
+    if (!panel || !statsEl || document.getElementById('aw-r-sec')) return;
+
+    const sec = document.createElement('div');
+    sec.className = 'aw-sb-sec';
+    sec.id = 'aw-r-sec';
+    sec.innerHTML =
+      '<div class="aw-sb-title">Path Tracing &amp; Cinema Grade</div>' +
+      '<div class="aw-sb-grid" style="margin-bottom:4px">' +
+        '<button class="aw-sb-btn active" id="aw-r-pt">☀ Path Trace: ON</button>' +
+        '<button class="aw-sb-btn" id="aw-r-next-grade">🎨 Cycle Grade (L)</button>' +
+      '</div>' +
+      '<div class="aw-sb-grid cols-3" id="aw-r-grades">' +
+        '<button class="aw-sb-btn active" data-grade="monsoon">Monsoon</button>' +
+        '<button class="aw-sb-btn" data-grade="golden">Golden</button>' +
+        '<button class="aw-sb-btn" data-grade="arcane">Arcane</button>' +
+        '<button class="aw-sb-btn" data-grade="frost">Frost</button>' +
+        '<button class="aw-sb-btn" data-grade="kodak">Kodak</button>' +
+      '</div>';
+    panel.insertBefore(sec, statsEl);
+
+    document.getElementById('aw-r-pt').addEventListener('click', togglePathTrace);
+    document.getElementById('aw-r-next-grade').addEventListener('click', cycleGrade);
+    document.querySelectorAll('#aw-r-grades .aw-sb-btn').forEach(btn => {
+      btn.addEventListener('click', () => setColorGrade(btn.dataset.grade));
+    });
+  }
+
+  function cycleGrade() {
+    const ids = Object.keys(COLOR_GRADES);
+    const next = ids[(ids.indexOf(activeGradeId) + 1) % ids.length];
+    setColorGrade(next);
+  }
+
+  let initialized = false;
+  function init() {
+    if (initialized) return;
+    initialized = true;
+    initPathTracer();
+    injectUI();
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (typeof grimoireOpen !== 'undefined' && grimoireOpen) return;
+      if (typeof charStudioOpen !== 'undefined' && charStudioOpen) return;
+      if (e.key === 'p' || e.key === 'P') togglePathTrace();
+      else if (e.key === 'l' || e.key === 'L') cycleGrade();
+    });
+  }
+
+  function update(dt) {
+    if (!initialized) init();
+    const sDt = Math.min(0.05, Math.max(0.0001, dt || 0.016));
+    updateSyncedParticles(sDt);
+  }
+
+  function getActiveGrade() {
+    return COLOR_GRADES[activeGradeId] || COLOR_GRADES.monsoon;
+  }
+
+  function getDebugStats() {
+    return {
+      progPathTrace: !!progPathTrace,
+      ptEnabled,
+      ptRes: [ptW, ptH],
+      activeGradeId,
+      grades: Object.keys(COLOR_GRADES),
+    };
+  }
+
+  return {
+    init,
+    update,
+    renderPathTrace,
+    setColorGrade,
+    cycleGrade,
+    togglePathTrace,
+    getActiveGrade,
+    isPTActive: () => ptEnabled && !!progPathTrace && qualityLevel !== 'low',
+    getDebugStats,
+  };
+})();
+
 // Initialize UI & Start Loop
 AW_ULTRA.init();
 AW_ZENITH.init();
+AW_RADIANCE.init();
 renderCharStudio();
 updateSpellBar();
 updateHud();
@@ -18562,6 +19297,7 @@ function frame(ts) {
 
   const _tScale = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getTimeScale() : 1.0;
   AW_ZENITH.update(rawDt);
+  if (typeof AW_RADIANCE !== 'undefined') AW_RADIANCE.update(rawDt * _tScale);
   update(rawDt * _tScale);
   render();
   if (started) updateHud();
