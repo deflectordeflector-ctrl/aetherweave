@@ -197,6 +197,7 @@
     box-shadow: var(--shadow-sm);
     min-width: 204px;
     max-width: 256px;
+    pointer-events: none;
   }
   .vital-row {
     display: flex;
@@ -2045,6 +2046,8 @@
     backdrop-filter: blur(10px);
     color: #f1f5f9;
     font-family: system-ui, -apple-system, sans-serif;
+    pointer-events: none;
+    touch-action: none;
   }
   .aw-cd-row {
     display: flex;
@@ -2067,6 +2070,8 @@
     letter-spacing: 0.01em;
     white-space: nowrap;
     cursor: pointer;
+    pointer-events: auto;
+    touch-action: none;
     transition: background 0.14s, border-color 0.14s, transform 0.08s;
   }
   .aw-cd-btn:hover {
@@ -2082,6 +2087,7 @@
     background: rgba(255, 255, 255, 0.12);
     color: #fde68a;
   }
+  body.touch-mode .aw-cd-key { display: none; }
   .aw-cd-combo {
     display: flex;
     align-items: center;
@@ -2130,7 +2136,10 @@
     color: #cbd5e1;
     font-size: 11px;
     font-weight: 800;
+    white-space: nowrap;
     cursor: pointer;
+    pointer-events: auto;
+    touch-action: none;
     transition: border-color 0.16s, color 0.16s;
   }
   .aw-ult-btn.ready {
@@ -2203,20 +2212,158 @@
     opacity: 1;
     transform: translateX(-50%) scale(1);
   }
+  .hud-btn.fs-on,
+  .studio-mini-btn.fs-on {
+    background: rgba(24, 44, 66, 0.92);
+    color: #fef3c7;
+    border-color: rgba(242, 195, 87, 0.85);
+  }
+  #hud, #touch-controls, #top-right, #spell-bar { touch-action: none; }
   body.hud-hidden #aw-combat-dock,
   body.hud-hidden #aw-dodge-banner,
   body.hud-hidden #aw-witch-vignette { display: none !important; }
-  @media (max-width: 720px) {
-    #aw-combat-dock {
-      left: 8px;
-      bottom: 84px;
-      width: 214px;
-      padding: 6px 8px;
-    }
-    .aw-cd-btn, .aw-ult-btn { font-size: 10px; padding: 4px 6px; }
-  }
+  #aw-cine-caption { bottom: 144px !important; }
 
-#aw-cine-caption { bottom: 144px !important; }
+  /* Unified Phone & Small Screen Layout (covers BOTH Landscape height<=540px and Portrait width<=720px!) */
+  @media (max-height: 540px), (max-width: 720px) {
+    #aw-telemetry-pill { display: none !important; }
+    #vitals-panel {
+      top: calc(8px + var(--safe-top));
+      left: calc(8px + var(--safe-left));
+      min-width: 142px;
+      max-width: 186px;
+      padding: 6px 8px;
+      gap: 3px;
+      border-radius: 12px;
+    }
+    .lvl-badge { width: 22px; height: 22px; font-size: 10.5px; }
+    .progress-row { font-size: 9px; gap: 4px; }
+    #aw-combo-badge {
+      top: calc(74px + var(--safe-top));
+      left: calc(8px + var(--safe-left));
+      padding: 5px 9px;
+      gap: 7px;
+      border-radius: 11px;
+    }
+    #aw-combo-rank { font-size: 20px; min-width: 24px; }
+    .aw-combo-meta { min-width: 76px; }
+    #aw-combo-count { font-size: 11px; }
+    #aw-combo-label { font-size: 8.5px; }
+    #joy-zone {
+      left: calc(10px + var(--safe-left));
+      bottom: calc(12px + var(--safe-bottom));
+      width: 104px;
+      height: 104px;
+    }
+    #joy-knob { width: 44px; height: 44px; }
+    #top-right {
+      top: calc(8px + var(--safe-top));
+      right: calc(8px + var(--safe-right));
+      gap: 5px;
+    }
+    .tr-actions { gap: 4px; flex-wrap: nowrap; max-width: none; }
+    .hud-btn .label-txt { display: none; }
+    .hud-btn.icon-only { width: 30px; height: 30px; font-size: 13px; border-radius: 9px; }
+    #btn-quality { padding: 4px 7px !important; font-size: 10px !important; height: 30px; border-radius: 9px; }
+    #btn-grimoire { width: 30px; height: 30px; padding: 0; justify-content: center; border-radius: 9px; }
+    #radar-wrap { width: 64px; height: 64px; }
+    .radar-n { font-size: 8px; line-height: 11px; }
+    #action-pad {
+      right: calc(8px + var(--safe-right));
+      bottom: calc(10px + var(--safe-bottom));
+      width: 146px;
+      height: 124px;
+    }
+    #btn-cast { right: 2px; bottom: 2px; width: 64px; height: 64px; font-size: 11.5px; }
+    #btn-jump { right: 72px; bottom: 4px; width: 48px; height: 48px; font-size: 10px; }
+    #btn-dash { right: 6px; bottom: 72px; width: 48px; height: 48px; font-size: 10px; }
+    #btn-lock { right: 62px; bottom: 58px; width: 40px; height: 40px; font-size: 14px; }
+    #aw-boss-bar {
+      top: calc(44px + var(--safe-top));
+      width: min(310px, 50vw);
+      padding: 5px 10px 6px;
+      border-radius: 11px;
+    }
+    #aw-boss-name { font-size: 11px; }
+    #aw-boss-phase { font-size: 9px; }
+    #toast {
+      top: calc(48px + var(--safe-top)) !important;
+      padding: 6px 13px;
+      font-size: 11px;
+    }
+    #aw-dodge-banner {
+      top: calc(84px + var(--safe-top));
+      padding: 4px 11px;
+      font-size: 9.5px;
+      letter-spacing: 0.08em;
+    }
+    #aw-combat-dock {
+      left: 50%;
+      right: auto;
+      transform: translateX(-50%);
+      width: auto;
+      flex-direction: row;
+      flex-wrap: nowrap;
+      align-items: center;
+      padding: 3px 6px;
+      gap: 4px;
+      border-radius: 99px;
+    }
+    #aw-combat-dock .aw-cd-row { display: contents; }
+    #aw-combat-dock .aw-cd-btn,
+    #aw-combat-dock .aw-ult-btn {
+      flex: 0 0 auto;
+      font-size: 10px;
+      padding: 3.5px 7px;
+      border-radius: 99px;
+    }
+    #aw-combat-dock .aw-cd-combo { padding: 0 3px; gap: 0; flex-shrink: 0; }
+    #aw-combat-dock .aw-cd-pip { width: 8px; height: 4px; }
+    #aw-cd-stance-tag { display: none; }
+  }
+  /* Phone Landscape vs Portrait bottom dock stack clearances */
+  @media (max-height: 540px) {
+    #spell-bar {
+      bottom: calc(8px + var(--safe-bottom));
+      padding: 4px;
+      gap: 4px;
+      border-radius: 13px;
+    }
+    .slot-btn { width: 62px; height: 44px; border-radius: 9px; gap: 1px; }
+    .slot-orb { width: 17px; height: 17px; font-size: 10px; }
+    .slot-name { font-size: 8.5px; }
+    .slot-mana, .slot-key { font-size: 8px; }
+    #aw-combat-dock {
+      bottom: calc(66px + var(--safe-bottom));
+      max-width: calc(100vw - 248px);
+    }
+    #interact-prompt { bottom: calc(104px + var(--safe-bottom)) !important; padding: 6px 12px; font-size: 11.5px; }
+    #aw-cine-caption { bottom: calc(106px + var(--safe-bottom)) !important; font-size: 10.5px; }
+    #title-screen .studio-panel { max-height: calc(100vh - 18px); }
+    .studio-head { padding: 8px 12px 6px; }
+    .studio-body { padding: 8px 12px; gap: 7px; }
+    .studio-foot { padding: 7px 12px 9px; }
+  }
+  @media (max-width: 559px) and (min-height: 541px) {
+    #spell-bar {
+      bottom: calc(136px + var(--safe-bottom));
+      padding: 4px;
+      gap: 4px;
+      border-radius: 14px;
+    }
+    .slot-btn { width: 58px; height: 46px; border-radius: 10px; }
+    .slot-orb { width: 18px; height: 18px; font-size: 11px; }
+    .slot-name { font-size: 8.5px; }
+    .slot-mana { display: none; }
+    #aw-combat-dock {
+      bottom: calc(192px + var(--safe-bottom));
+      max-width: calc(100vw - 16px);
+    }
+    #aw-combat-dock .aw-cd-btn,
+    #aw-combat-dock .aw-ult-btn { font-size: 9.5px; padding: 3px 6px; }
+    #interact-prompt { bottom: calc(230px + var(--safe-bottom)) !important; }
+    .tr-actions { flex-wrap: wrap; max-width: 148px; justify-content: flex-end; }
+  }
 </style>
 </head>
 <body class="hud-hidden">
@@ -2397,6 +2544,7 @@
       <button class="hud-btn icon-only" id="btn-skills" title="Arcane Skill Tree (K)">🌟<span class="aw-sk-badge" id="aw-sk-badge">2</span></button>
       <button class="hud-btn icon-only" id="btn-sandbox" title="GPU Particles &amp; Sandbox (B)">⚡</button>
       <button class="hud-btn icon-only" id="btn-touch-toggle" title="Toggle Touch Controls">📱</button>
+      <button class="hud-btn icon-only" id="btn-fullscreen" title="Fullscreen Play Mode">⛶</button>
       <button class="hud-btn icon-only" id="btn-audio" title="Toggle Sound">🔊</button>
     </div>
     <div id="radar-wrap">
@@ -2444,6 +2592,7 @@
         <button class="studio-mini-btn" id="btn-studio-rand" title="Randomize Look">🎲</button>
         <button class="studio-mini-btn" id="btn-studio-reset" title="Reset Camera Front">↻</button>
         <button class="studio-mini-btn" id="btn-studio-sky" title="Change Sky Lighting">☀</button>
+        <button class="studio-mini-btn" id="btn-studio-fs" title="Fullscreen Play Mode">⛶</button>
       </div>
     </div>
     <div class="studio-body">
@@ -8415,43 +8564,57 @@ function triggerDash() {
   audio.playDash();
 }
 
-// Mouse / Touch camera drag on canvas
-let dragPtrId = null, dragStartX = 0, dragStartY = 0, dragMoved = false, lastDragX = 0, lastDragY = 0;
-canvas.addEventListener('pointerdown', e => {
+// Mouse / Touch camera drag anywhere outside interactive buttons & joystick (multi-touch safe)
+let joyPtrId = null, joyX = 0, joyY = 0;
+let dragPtrId = null, dragStartX = 0, dragStartY = 0, dragMoved = false, lastDragX = 0, lastDragY = 0, dragStartOnCanvas = false;
+const CAM_BLOCK_SEL = 'button, input, select, textarea, a, label, #joy-zone, #action-pad, #spell-bar, #interact-prompt, #radar-wrap, #grimoire, .studio-panel, #aw-sandbox-panel, #aw-skill-modal, #gesture-canvas';
+document.addEventListener('pointerdown', e => {
   if (grimoireOpen) return;
   if (!started && !charStudioOpen) return;
+  const t = e.target;
+  if (t && t.closest && t.closest(CAM_BLOCK_SEL)) return;
+  if (e.pointerId === joyPtrId) return;
   audio.unlock();
   if (dragPtrId !== null) return;
   dragPtrId = e.pointerId;
   dragStartX = lastDragX = e.clientX;
   dragStartY = lastDragY = e.clientY;
   dragMoved = false;
+  dragStartOnCanvas = (t === canvas || (t && t.id === 'hud'));
+  if (t === canvas && canvas.setPointerCapture) {
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  }
   if (charStudioOpen) studioIdleTimer = 3.2;
 });
-canvas.addEventListener('pointermove', e => {
-  if (e.pointerId !== dragPtrId || grimoireOpen) return;
+window.addEventListener('pointermove', e => {
+  if (e.pointerId !== dragPtrId || e.pointerId === joyPtrId || grimoireOpen) return;
   const dx = e.clientX - lastDragX;
   const dy = e.clientY - lastDragY;
   if (Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 7) dragMoved = true;
+  const isTouch = e.pointerType === 'touch';
   if (charStudioOpen) {
-    studioCamYaw -= dx * 0.0085;
-    studioCamPitch = clamp(studioCamPitch + dy * 0.0045, -0.06, 0.58);
+    studioCamYaw -= dx * (isTouch ? 0.011 : 0.0085);
+    studioCamPitch = clamp(studioCamPitch + dy * (isTouch ? 0.0062 : 0.0045), -0.06, 0.58);
     studioIdleTimer = 3.2;
   } else if (started) {
-    cam.yaw -= dx * 0.0058;
-    cam.pitch = clamp(cam.pitch + dy * 0.0046, -0.05, 1.08);
+    cam.yaw -= dx * (isTouch ? 0.0094 : 0.0058);
+    cam.pitch = clamp(cam.pitch + dy * (isTouch ? 0.0070 : 0.0046), -0.05, 1.08);
   }
   lastDragX = e.clientX; lastDragY = e.clientY;
 });
 function endDrag(e) {
   if (e.pointerId !== dragPtrId) return;
-  if (!dragMoved && e.pointerType === 'mouse' && e.button === 0 && started && !grimoireOpen && !charStudioOpen) {
+  if (!dragMoved && e.pointerType === 'mouse' && e.button === 0 && dragStartOnCanvas && started && !grimoireOpen && !charStudioOpen) {
     castSpell(player.activeSlot);
+  }
+  if (canvas.releasePointerCapture && canvas.hasPointerCapture && canvas.hasPointerCapture(e.pointerId)) {
+    try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
   }
   dragPtrId = null;
 }
-canvas.addEventListener('pointerup', endDrag);
-canvas.addEventListener('pointercancel', endDrag);
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('lostpointercapture', endDrag);
 canvas.addEventListener('wheel', e => {
   if (grimoireOpen) return;
   if (charStudioOpen) {
@@ -8464,7 +8627,6 @@ canvas.addEventListener('wheel', e => {
 // Virtual Joystick (multi-touch safe)
 const joyZone = document.getElementById('joy-zone');
 const joyKnob = document.getElementById('joy-knob');
-let joyPtrId = null, joyX = 0, joyY = 0;
 function updateJoy(cx, cy) {
   const rect = joyZone.getBoundingClientRect();
   const mx = rect.left + rect.width / 2, my = rect.top + rect.height / 2;
@@ -8477,7 +8639,9 @@ function updateJoy(cx, cy) {
 }
 joyZone.addEventListener('pointerdown', e => {
   e.preventDefault(); e.stopPropagation(); audio.unlock();
-  joyPtrId = e.pointerId; joyZone.setPointerCapture(e.pointerId);
+  if (joyPtrId !== null) return;
+  joyPtrId = e.pointerId;
+  try { joyZone.setPointerCapture(e.pointerId); } catch (_) {}
   updateJoy(e.clientX, e.clientY);
 });
 joyZone.addEventListener('pointermove', e => {
@@ -8491,6 +8655,7 @@ function endJoy(e) {
 }
 joyZone.addEventListener('pointerup', endJoy);
 joyZone.addEventListener('pointercancel', endJoy);
+joyZone.addEventListener('lostpointercapture', endJoy);
 
 // Mobile action buttons
 let touchJumpHeld = false, touchCastHeld = false;
@@ -13040,6 +13205,54 @@ document.getElementById('btn-touch-toggle').addEventListener('click', () => {
   document.body.classList.toggle('touch-mode');
 });
 
+function isFullscreenActive() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement);
+}
+function updateFullscreenUI() {
+  const active = isFullscreenActive();
+  ['btn-fullscreen', 'btn-studio-fs'].forEach(id => {
+    const b = document.getElementById(id);
+    if (!b) return;
+    b.classList.toggle('fs-on', active);
+    b.textContent = active ? '✕' : '⛶';
+    b.title = active ? 'Exit Fullscreen' : 'Fullscreen Play Mode';
+  });
+}
+function enterFullscreen(tryLandscape) {
+  const el = document.documentElement;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
+  if (!req) return;
+  try {
+    const res = req.call(el, { navigationUI: 'hide' });
+    if (res && typeof res.then === 'function') {
+      res.then(() => {
+        updateFullscreenUI();
+        if (tryLandscape && screen.orientation && screen.orientation.lock) {
+          screen.orientation.lock('landscape').catch(() => {});
+        }
+      }).catch(() => {});
+    }
+  } catch (_) {}
+}
+function toggleFullscreen() {
+  audio.unlock();
+  if (isFullscreenActive()) {
+    const ex = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
+    if (ex) {
+      try { Promise.resolve(ex.call(document)).then(updateFullscreenUI).catch(() => {}); } catch (_) {}
+    }
+  } else if (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen) {
+    enterFullscreen(isTouchDevice);
+    showToast('Fullscreen Play Mode activated');
+  } else {
+    document.body.classList.toggle('hud-hidden');
+  }
+}
+document.addEventListener('fullscreenchange', updateFullscreenUI);
+document.addEventListener('webkitfullscreenchange', updateFullscreenUI);
+document.getElementById('btn-fullscreen').addEventListener('click', toggleFullscreen);
+document.getElementById('btn-studio-fs').addEventListener('click', toggleFullscreen);
+
 // ============================================================
 // CHARACTER DESIGN STUDIO CONTROLLER (First Screen & Press C)
 // ============================================================
@@ -13149,6 +13362,9 @@ function closeCharStudio() {
   saveProgress();
   document.body.classList.remove('hud-hidden');
   document.getElementById('title-screen').classList.add('hidden');
+  if (isTouchDevice && !isFullscreenActive()) {
+    enterFullscreen(true);
+  }
   // Smoothly swing camera behind hero into crisp 3rd-person gameplay framing!
   cam.yaw = player.yaw - Math.PI;
   cam.pitch = 0.28;
