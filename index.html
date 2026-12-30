@@ -2118,9 +2118,15 @@
     padding: 2px 2px 0;
   }
   .aw-cd-pips {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 5px;
+  }
+  #aw-chain-time {
+    position:absolute; inset: auto 0 -4px; height:2px;
+    background:linear-gradient(90deg,#62f3ea,#fff1af); border-radius:2px;
+    transform:scaleX(0); transform-origin:left;
   }
   .aw-cd-pip {
     width: 16px;
@@ -2711,6 +2717,7 @@
   </div>
   <div class="aw-cd-combo">
     <div class="aw-cd-pips" aria-label="Combo Attack Sequence">
+      <span id="aw-chain-time" aria-hidden="true"></span>
       <div class="aw-cd-pip" id="aw-pip-0"></div>
       <div class="aw-cd-pip" id="aw-pip-1"></div>
       <div class="aw-cd-pip" id="aw-pip-2"></div>
@@ -2966,7 +2973,9 @@
       </div>
 
       <div class="combos-strip" id="fusion-presets">
-        <span style="font-weight:800;width:100%;">Tap to load Magic Combination Fusion:</span>
+        <span style="font-weight:800;width:100%;">Choose a fusion</span>
+        <button class="combo-chip fusion-btn" data-fuse="rime">💧+❄️ Rime Cage</button>
+        <button class="combo-chip fusion-btn" data-fuse="fulgurite">🪨+⚡ Stormglass</button>
         <button class="combo-chip fusion-btn" data-fuse="fire_tornado">🔥+💨 Fire Tornado</button>
         <button class="combo-chip fusion-btn" data-fuse="electrocution">💧+⚡ Electrocution</button>
         <button class="combo-chip fusion-btn" data-fuse="steam_explosion">🔥+💧 Steam Explosion</button>
@@ -3016,8 +3025,18 @@ const ELEMENTS = [
   { id: 'space',    name: 'Space',     icon: '🌌', color: '#38bdf8', rgb: [0.22, 0.58, 0.95], accent: '#e0f2fe', desc: 'Warps & tears',    status: 'RIFT',    dmgMul: 1.26, manaMul: 1.22, impMul: 1.45, unlocked: false, shrine: 'cinder' },
 ];
 
-// All 8 iconic Magic Fusion Combinations
+// Grimoire recipes and mid-air collisions share this registry.
 const FUSION_COMBOS = {
+  rime: {
+    id: 'rime', pair: ['water','frost'], name: 'Rime Cage', icon: '❄',
+    color: '#86f4ff', rgb: [0.30,0.88,1], desc: 'Trap enemies in ice, then strike with Tempest to shatter',
+    fieldType: 'ice', form: 'nova', mod: 'none',
+  },
+  fulgurite: {
+    id: 'fulgurite', pair: ['earth','tempest'], name: 'Stormglass', icon: 'ϟ',
+    color: '#ffe492', rgb: [1,0.76,0.23], desc: 'Mark the ground, then fracture it with a delayed lightning strike',
+    fieldType: 'electrified', form: 'bolt', mod: 'homing',
+  },
   fire_tornado: {
     id: 'fire_tornado', pair: ['ember', 'wind'], name: 'Fire Tornado', icon: '🌪️🔥',
     color: '#ff6a1a', rgb: [1.0, 0.42, 0.10], desc: 'Swirling flame vortex lifts & burns everything',
@@ -3060,13 +3079,14 @@ const FUSION_COMBOS = {
   },
 };
 
-function detectFusion(elA, elB) {
-  if (!elA || !elB || elB === 'none' || elA === elB) return null;
-  const key = [elA, elB].sort().join('+');
-  for (const fc of Object.values(FUSION_COMBOS)) {
-    if ([...fc.pair].sort().join('+') === key) return fc;
-  }
-  return null;
+const fusionPairs = new Map();
+for (const fc of Object.values(FUSION_COMBOS)) {
+  const [a,b] = fc.pair;
+  fusionPairs.set(a+'+'+b,fc);
+  fusionPairs.set(b+'+'+a,fc);
+}
+function detectFusion(a,b) {
+  return fusionPairs.get(a+'+'+b) || null;
 }
 
 const FORMS = [
@@ -3854,11 +3874,11 @@ const WORLD_HALF = 126;
 const WATER_LEVEL = 0.0;
 
 const SHRINES = [
-  { id: 'grove',  name: 'Verdant Shrine',  x: -54, z: -40, color: [0.18, 0.85, 0.45], hex: '#2ec46a', unlockedDesc: 'Verdant, Leech & Echo' },
-  { id: 'cinder', name: 'Cinder Shrine',   x:  62, z:  -4, color: [1.0, 0.42, 0.15],  hex: '#ff6e2a', unlockedDesc: 'Meteor, Vortex & Colossal' },
-  { id: 'frost',  name: 'Frostveil Shrine',x:   0, z: -64, color: [0.25, 0.78, 1.0],  hex: '#38bdf8', unlockedDesc: 'Warp & Bounce' },
+  { id: 'grove',  name: 'Verdant Shrine',  x: -54, z: -40, color: [0.18, 0.85, 0.45], hex: '#2ec46a', unlockedDesc: 'Earth, Leech & Echo' },
+  { id: 'cinder', name: 'Cinder Shrine',   x:  62, z:  -4, color: [1.0, 0.42, 0.15],  hex: '#ff6e2a', unlockedDesc: 'Space, Meteor, Vortex & Colossal' },
+  { id: 'frost',  name: 'Frostveil Shrine',x:   0, z: -64, color: [0.25, 0.78, 1.0],  hex: '#38bdf8', unlockedDesc: 'Darkness, Warp & Bounce' },
   { id: 'spire',  name: 'Stormspire Shrine',x:-56, z:  42, color: [0.55, 0.65, 1.0],  hex: '#6d83f2', unlockedDesc: 'Gravity, Chain & Charged' },
-  { id: 'basin',  name: 'Tidecrest Shrine',x:  34, z:  58, color: [0.98, 0.88, 0.48], hex: '#f4e3a1', unlockedDesc: 'Aether & Spiral' },
+  { id: 'basin',  name: 'Tidecrest Shrine',x:  34, z:  58, color: [0.98, 0.88, 0.48], hex: '#f4e3a1', unlockedDesc: 'Light & Spiral' },
 ];
 
 // Classic seeded 2D Gradient Perlin Noise + fBM + Ridged Noise
@@ -4327,20 +4347,37 @@ const WORLD_FS = `${FPREC}
     vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.58,  0.16)) * texel));
     vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.62, -0.28)) * texel));
     vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.34,  0.68)) * texel));
-    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.18, -0.82)) * texel));
-    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.78,  0.42)) * texel));
-    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.84, -0.34)) * texel));
-    vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.38,  0.86)) * texel));
-    float pcf = vis * 0.1;
+    bool fine = uShadowRes >= 1024.0 && distance(uCamPos,vWorldPos)<36.0;
+    if (fine) {
+      vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.18, -0.82)) * texel));
+      vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.78,  0.42)) * texel));
+      vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2( 0.84, -0.34)) * texel));
+      vis += step(sc.z - bias, samplePackedShadow(sc.xy + (rot * vec2(-0.38,  0.86)) * texel));
+    }
+    float pcf = vis / (fine ? 10.0 : 6.0);
+
     float edgeFade = smoothstep(0.0, 0.10, min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y)));
     return mix(1.0, pcf, uShadowAmt * edgeFade);
   }
 
+
+  vec2 rainSlope(vec2 p, float t) {
+    vec2 tile = floor(p);
+    vec3 seed = texture2D(uTexNoise,(tile+0.5)*0.071).rgb;
+    float phase = fract(t*1.36+seed.r*7.1);
+    vec2 delta = fract(p) - (0.32+0.36*seed.gb);
+    float r = length(delta);
+    float wave = (r-phase*0.31)*48.0;
+    float strength = (1.0-phase)*smoothstep(0.0,0.08,phase);
+    return delta/max(0.02,r)*wave*exp(-wave*wave)*strength;
+  }
   float computeAO(vec3 n, float microAO) {
+    if (uShadowAmt < 0.01 || distance(uCamPos,vWorldPos)>62.0) return microAO;
     // 4-tap 3D Terrain Concavity Ambient Occlusion around fragment
     vec2 hUV = clamp((vWorldPos.xz + 126.0) / 252.0, 0.0, 1.0);
     float du = 2.6 / 252.0;
     float hC = texture2D(uTexHeight, hUV).r * 48.0 - 4.0;
+    if (vWorldPos.y > hC + 3.0) return microAO;
     float h0 = texture2D(uTexHeight, clamp(hUV + vec2( du, 0.0), 0.0, 1.0)).r * 48.0 - 4.0;
     float h1 = texture2D(uTexHeight, clamp(hUV + vec2(-du, 0.0), 0.0, 1.0)).r * 48.0 - 4.0;
     float h2 = texture2D(uTexHeight, clamp(hUV + vec2(0.0,  du), 0.0, 1.0)).r * 48.0 - 4.0;
@@ -4417,16 +4454,16 @@ const WORLD_FS = `${FPREC}
       float baseTerrainRough = 0.90 * splat.r + 0.84 * splat.g + 0.68 * splat.b + 0.24 * splat.a;
       float flatGround = smoothstep(0.76, 0.96, geomN.y);
       float puddleN = texture2D(uTexNoise, vWorldPos.xz * 0.055).g;
-      float shoreWet = smoothstep(0.95, -0.15, vWorldPos.y);
+      float shoreWet = (1.0 - smoothstep(-0.15, 0.95, vWorldPos.y));
       float rainFilm = uWetness * flatGround * (splat.b * 0.85 + splat.r * 0.22 + shoreWet * 0.85);
-      float puddle = smoothstep(0.50, 0.32, puddleN) * flatGround * uWetness * (splat.b * 0.95 + splat.a * 0.7 + splat.r * 0.28);
+      float puddle = (1.0 - smoothstep(0.32, 0.50, puddleN)) * flatGround * uWetness * (splat.b * 0.95 + splat.a * 0.7 + splat.r * 0.28);
       wetness = clamp(max(puddle, rainFilm * 0.55), 0.0, 1.0);
       roughness = mix(baseTerrainRough * mix(0.84, 1.08, nr.a), 0.06, clamp(puddle * 1.15 + rainFilm * 0.45, 0.0, 0.96));
       // Wet cobblestone darkening + subtle animated raindrop concentric ripples inside puddles!
       base *= mix(1.0, 0.70, wetness * 0.65);
       if (puddle > 0.15) {
-        float rip1 = sin(length(fract(vWorldPos.xz * 0.55) - 0.5) * 34.0 - uTime * 9.0) * exp(-fract(uTime * 1.4 + puddleN) * 2.5);
-        vec3 puddleNrm = normalize(vec3(rip1 * 0.09, 1.0, -rip1 * 0.09));
+        vec2 slope = rainSlope(vWorldPos.xz*0.88,uTime)*0.24*uMonsoon;
+        vec3 puddleNrm = normalize(vec3(slope.x,1.0,slope.y));
         n = normalize(mix(n, puddleNrm, smoothstep(0.15, 0.65, puddle)));
       }
     } else if (uTexMode > 1.5 && uTexMode < 2.5) {
@@ -4553,6 +4590,11 @@ const WORLD_FS = `${FPREC}
     fog = 1.0 - exp(-fog * fog * 2.1);
     float mieDot = max(dot(ray / max(dist, 0.001), normalize(uLightDir)), 0.0001);
     vec3 scatterCol = mix(uFogColor, uSunColor * 1.08, pow(mieDot, 4.0) * (0.36 + uMonsoon * 0.16));
+    float bank = (1.0-smoothstep(0.0,9.0,vWorldPos.y))*smoothstep(7.0,52.0,dist);
+    if (bank*uMonsoon > 0.01) {
+      float billow = texture2D(uTexNoise,vWorldPos.xz*0.021+vec2(uTime*0.006,0.0)).r;
+      fog += (1.0-fog)*bank*uMonsoon*(0.12+0.23*billow);
+    }
     vec3 finalCol = mix(lit, scatterCol, clamp(fog * 0.92, 0.0, 0.94));
     gl_FragColor = vec4(finalCol, uAlpha);
   }
@@ -4619,7 +4661,7 @@ const SKY_FS = `${FPREC}
     float elev = clamp(d.y, 0.0, 1.0);
     float opticalDepth = exp(-elev * (3.15 + uMonsoon * 0.85));
     vec3 rayleigh = mix(uZenith, uHorizon, opticalDepth);
-    float lowSun = smoothstep(0.68, 0.16, sunDir.y);
+    float lowSun = (1.0 - smoothstep(0.16, 0.68, sunDir.y));
     float horizonBand = pow(max(1.0 - elev, 0.0001), 3.6);
     vec3 ozoneCol = mix(uSunColor, vec3(1.0, 0.54, 0.36), max(lowSun * 0.45, uMonsoon * 0.72));
     rayleigh += ozoneCol * horizonBand * (0.20 + 0.42 * lowSun + uMonsoon * 0.24) * (0.42 + 0.58 * muPos);
@@ -4657,7 +4699,7 @@ const SKY_FS = `${FPREC}
         if (float(i) >= steps || trans < 0.05) break;
         vec3 sp = d * t;
         float hFrac = clamp((sp.y - cloudBase) / (cloudTop - cloudBase), 0.0, 1.0);
-        float hProfile = smoothstep(0.0, 0.20, hFrac) * smoothstep(1.0, 0.36, hFrac);
+        float hProfile = smoothstep(0.0, 0.20, hFrac) * (1.0 - smoothstep(0.36, 1.0, hFrac));
         float dens = cloudDensity(sp.xz) * hProfile;
         if (dens > 0.01) {
           float shDens = cloudDensity(sp.xz + sunDir.xz * 0.34);
@@ -4679,12 +4721,16 @@ const SKY_FS = `${FPREC}
       if (uMonsoon > 0.1) {
         float angX = atan(d.x, d.z);
         float rainBand = smoothstep(0.42, 0.85, texture2D(uTexNoise, vec2(angX * 2.2 + d.y * 0.55 - uTime * 0.04, d.y * 0.35 + uTime * 0.22)).b);
-        float lowAlt = smoothstep(0.42, 0.03, d.y) * smoothstep(0.0, 0.06, d.y);
+        float lowAlt = (1.0 - smoothstep(0.03, 0.42, d.y)) * smoothstep(0.0, 0.06, d.y);
         vec3 virgaCol = mix(uZenith * 0.72, uHorizon * 0.88, 0.65);
         col = mix(col, mix(virgaCol, ozoneCol * 0.75, pow(muPos, 3.0) * 0.45), rainBand * lowAlt * uMonsoon * 0.32);
       }
     }
 
+    // Thin amber break below the cool cloud shelf at dusk.
+    float slit = d.y-0.072+0.024*sin(d.x*9.0+d.z*4.0+uTime*0.11);
+    float afterglow = exp(-abs(slit)*17.0)*pow(muPos,3.0)*uMonsoon;
+    col += afterglow*vec3(0.47,0.19,0.065);
     // 3. Delicate Twinkling Stars at Dusk / Starlit Night
     if (uStarAmt > 0.01 && d.y > 0.05) {
       float s = fract(sin(dot(floor(d * 145.0), vec3(12.9898, 78.233, 45.164))) * 43758.5453);
@@ -4785,9 +4831,21 @@ const WATER_FS = `${FPREC}
     return col;
   }
 
+
+  vec2 rainSlope(vec2 p, float t) {
+    vec2 tile = floor(p);
+    vec3 seed = texture2D(uTexNoise,(tile+0.5)*0.071).rgb;
+    float phase = fract(t*1.36+seed.r*7.1);
+    vec2 delta = fract(p) - (0.32+0.36*seed.gb);
+    float r = length(delta);
+    float wave = (r-phase*0.31)*48.0;
+    float strength = (1.0-phase)*smoothstep(0.0,0.08,phase);
+    return delta/max(0.02,r)*wave*exp(-wave*wave)*strength;
+  }
   vec3 traceWaterReflection(vec3 origin, vec3 reflDir, vec3 sunDir) {
     vec3 env = sampleHDRIWater(reflDir, sunDir);
     if (uRaySteps < 0.5) return env;
+    if (reflDir.y > 0.70) return env;
     // Real-time Heightfield Ray Trace against surrounding mountains, cliffs & banks!
     float t = 1.2;
     float maxT = 68.0;
@@ -4798,6 +4856,21 @@ const WATER_FS = `${FPREC}
       vec2 huv = clamp((rp.xz + 126.0) / 252.0, 0.0, 1.0);
       float th = texture2D(uTexHeight, huv).r * 48.0 - 4.0;
       if (rp.y <= th + 0.24) {
+        // Refine distant shoreline hits only on high quality.
+        if (uRaySteps > 9.5 && ri > 0) {
+          float lo = t - (1.9 + float(ri - 1) * 1.1);
+          for (int j = 0; j < 3; j++) {
+            float mid = (lo + t) * 0.5;
+            vec3 probe = origin + reflDir * mid;
+            float h = texture2D(uTexHeight, clamp((probe.xz + 126.0) / 252.0, 0.0, 1.0)).r * 48.0 - 4.0;
+            if (probe.y <= h + 0.24) {
+              t = mid;
+              th = h;
+            } else {
+              lo = mid;
+            }
+          }
+        }
         // Reflected terrain intersection shaded with elevation-based foliage/rock/snow palette!
         vec3 rock = mix(vec3(0.18, 0.34, 0.20), vec3(0.32, 0.34, 0.38), smoothstep(2.0, 7.5, th));
         rock = mix(rock, vec3(0.84, 0.88, 0.94), smoothstep(9.0, 15.0, th));
@@ -4849,10 +4922,8 @@ const WATER_FS = `${FPREC}
       }
     }
     if (uMonsoon > 0.1) {
-      vec2 rc = fract(p * 0.48) - 0.5;
-      float rPh = fract(uTime * 1.55 + texture2D(uTexNoise, floor(p * 0.48) * 0.13).r);
-      float rRing = exp(-pow((length(rc) - rPh * 0.44) * 18.0, 2.0)) * (1.0 - rPh);
-      dynN += normalize(rc + vec2(0.001)) * rRing * 0.18 * uMonsoon;
+      float dropFade = 1.0-smoothstep(10.0,34.0,distance(uCamPos,vWorldPos));
+      dynN += rainSlope(p*0.68,uTime)*0.52*uMonsoon*dropFade;
     }
     vec3 n = normalize(vWaveNor + vec3(n1 * 0.22 + dynN.x, 0.0, n2 * 0.22 + dynN.y));
     vec3 v = normalize(uCamPos - vWorldPos);
@@ -4980,7 +5051,7 @@ const PART_FS = `${FPREC}
       float dissolveCut = smoothstep(uDissolve * 0.85, uDissolve * 0.85 + 0.16, n1 * 0.6 + (1.0 - d) * 0.4);
       scorchMask *= dissolveCut;
       float emberHeat = clamp(1.0 - uDissolve * 1.15, 0.0, 1.0);
-      float vein = smoothstep(0.085, 0.01, abs(n1 - n2)) * (1.0 - smoothstep(0.12, 0.78, d)) * emberHeat;
+      float vein = (1.0 - smoothstep(0.01, 0.085, abs(n1 - n2))) * (1.0 - smoothstep(0.12, 0.78, d)) * emberHeat;
       float coreGlow = (1.0 - smoothstep(0.0, 0.52, d)) * (0.45 + 0.55 * n1) * emberHeat * 0.65;
       vec3 col = mix(uColor.rgb, uCol2 * 1.25, clamp(vein + coreGlow, 0.0, 1.0));
       float a = clamp(uColor.a * scorchMask + (vein * 0.85 + coreGlow * 0.45), 0.0, 0.96);
@@ -5121,7 +5192,7 @@ const VFX_FS = `${FPREC}
       aOut *= smoothstep(0.02, 0.22, ndv) * clamp(0.22 + 0.62 * fres + 0.42 * hotCore, 0.0, 0.94);
     } else {
       // Mode 4: Event Horizon Dark Core + Relativistic Photon Ring (Black Hole / Eclipse!)
-      float photonRing = smoothstep(0.18, 0.56, fres) * smoothstep(0.98, 0.58, fres);
+      float photonRing = smoothstep(0.18, 0.56, fres) * (1.0 - smoothstep(0.58, 0.98, fres));
       float darkCore = smoothstep(0.42, 0.72, ndv);
       vec3 rimCol = mix(uCol1, uCol2, clamp(turb * 0.65 + photonRing * 0.55, 0.0, 1.0));
       col = mix(rimCol * (0.95 + hotCore * 0.55), vec3(0.01, 0.005, 0.025), darkCore);
@@ -7252,7 +7323,7 @@ function addHeatZone(wx, wy, wz, radius = 0.14, strength = 0.85, life = 0.55) {
 
 function spawnGPUBurst(x, y, z, rgb, count = 24, speed = 9, size = 48, life = 0.7, grav = 6.5, upward = 2.0, extra = null) {
   const budgetMul = qualityLevel === 'low' ? 0.42 : qualityLevel === 'med' ? 0.72 : 1.0;
-  const n = Math.max(1, Math.round(count * budgetMul));
+  const n = Math.max(1, Math.round(count * budgetMul * effectLoad));
   const kind = extra ? (extra.kind ?? 0) : 0;
   const pool = kind === 3 ? smokePool : glowPool;
   const c2 = (extra && extra.c2) ? extra.c2 : rgb;
@@ -7284,7 +7355,7 @@ function spawnGPUBurst(x, y, z, rgb, count = 24, speed = 9, size = 48, life = 0.
 
 function spawnGPUPull(x, y, z, tx, ty, tz, rgb, count = 4, size = 30, life = 0.42, extra = null) {
   const budgetMul = qualityLevel === 'low' ? 0.45 : qualityLevel === 'med' ? 0.75 : 1.0;
-  const n = Math.max(1, Math.round(count * budgetMul));
+  const n = Math.max(1, Math.round(count * budgetMul * effectLoad));
   const kind = extra ? (extra.kind ?? 0) : 0;
   const c2 = (extra && extra.c2) ? extra.c2 : [1.0, 0.96, 0.84];
   for (let i = 0; i < n; i++) {
@@ -7929,7 +8000,7 @@ function hurtPlayer(raw) {
   player.grounded = true; player.gliding = false;
   player.respawnGuard = 2;
   lockedEnemy = null;
-  pendingCasts.length = echoQueue.length = 0;
+  pendingCasts.length = echoQueue.length = stormMarks.length = 0;
   clearAllInputs();
   AW_MASTERY.clearBanners();
   showToast('Returned safely to Sunmeadow Sanctuary');
@@ -8143,7 +8214,23 @@ function applyDamage(enemy, rawDmg, el, mod, cat, fromPos, allowChain = true) {
   // Elemental combo reaction!
   const react = checkReaction(enemy.status, el.id);
   if (react) {
-    dmg = Math.round(dmg * react.mult);
+    const bonuses = AW_ZENITH.getBonuses();
+    dmg = Math.round(dmg * react.mult * bonuses.fusionMul);
+    if (bonuses.conduit) {
+      player.mp = Math.min(player.maxMp,player.mp + 4);
+      AW_MASTERY.addUltCharge(3);
+    }
+    if (react.effect === 'rime' || react.effect === 'electrocution') {
+      enemy.stunTimer = Math.max(enemy.stunTimer, react.effect === 'rime' ? 1.5 : 0.65);
+      enemy.atkTelegraph = 0;
+      if (react.effect === 'rime') AW_ULTRA.emitIceShatter(enemy.x,enemy.y,enemy.z,0.62);
+      else AW_ULTRA.emitLightningBurst(enemy.x,enemy.y,enemy.z,0.72);
+    }
+    if (react.effect === 'fulgurite') markStormglass(enemy.x,enemy.z,4.2,dmg*0.35);
+    if (react.effect === 'shatter') {
+      AW_ULTRA.emitIceShatter(enemy.x,enemy.y,enemy.z,1.1);
+      triggerHitStop(0.045,0.32,0.33);
+    }
     enemy.status = null;
     enemy.statusTimer = 0;
     audio.playHit(true);
@@ -8170,7 +8257,7 @@ function applyDamage(enemy, rawDmg, el, mod, cat, fromPos, allowChain = true) {
     } else if (react.effect === 'bloom') {
       player.hp = Math.min(player.maxHp, player.hp + 18);
       spawnFloat(player.x, player.y + 2.8, player.z, '+18 HP', '#6ef29b', 14);
-    } else if (react.effect === 'singularity') {
+    } else if (react.effect === 'black_hole') {
       for (const other of enemies) {
         if (other.dead || other.type === 'dummy') continue;
         const d = Math.hypot(other.x - enemy.x, other.z - enemy.z);
@@ -8443,6 +8530,47 @@ function spawnDome(x, y, z, rgb, maxR, life = 0.55) {
   domeWaves.push({ x, y, z, rgb, r: 0.4, maxR, life, maxLife: life });
 }
 
+// A bounded delay queue keeps multi-projectile casts from creating unlimited strikes.
+const stormMarks = [];
+function markStormglass(x,z,radius,damage) {
+  const y = Math.max(getTerrainHeight(x,z),WATER_LEVEL);
+  const nearby = stormMarks.find(m => (x-m.x)**2 + (z-m.z)**2 < 4);
+  if (nearby) {
+    nearby.damage = Math.max(nearby.damage, damage);
+    return;
+  }
+  if (stormMarks.length >= 12) return;
+  stormMarks.push({x,y,z,radius,damage,left:0.42});
+  AW_ULTRA.spawnTerrainRing(x,z,radius,[1,0.73,0.18],0.42,2,1);
+  spawnGPUBurst(x,y+0.25,z,[1,0.84,0.42],18,4,22,0.46,-5,3);
+}
+function tickStormglass(dt) {
+  for (let i=stormMarks.length-1;i>=0;i--) {
+    const mark = stormMarks[i];
+    if ((mark.left -= dt) > 0) continue;
+    stormMarks.splice(i,1);
+    const {x,y,z,radius,damage} = mark;
+    AW_MASTERY.strikeRealLightning(x+3,y+27,z-1,x,y+0.25,z,[1,0.84,0.43],true);
+    AW_ULTRA.emitStoneCollapseDust(x,y,z,0.74);
+    AW_ULTRA.emitLightningBurst(x,y+0.4,z,1.1);
+    triggerHitStop(0.048,0.36,0.4);
+    triggerDistortion(x,y+0.5,z,0.7);
+    deformGroundCrater(x,z,radius*0.64,0.48,'tempest',[1,0.68,0.20]);
+    // Secondary strikes cannot prime another elemental reaction.
+    applyRadialImpulse(x,y+0.4,z,radius,22,damage,'tempest',8);
+    for (const e of enemies) {
+      if (e.dead || Math.hypot(e.x-x,e.y-y-1,e.z-z)>radius+e.rad) continue;
+      const hit = Math.max(1,Math.round(damage));
+      e.hp -= hit;
+      e.hitFlash = 1;
+      e.hitStagger = 0.85;
+      e.vy = Math.max(e.vy||0,5);
+      spawnFloat(e.x,e.y+2,e.z,String(hit),'#ffe492',16);
+      if (e.hp<=0) defeatEnemy(e,byId(ELEMENTS,'tempest'));
+    }
+  }
+}
+
 function triggerFusionEffect(fusionId, x, y, z, radius, duration, dmg, imp) {
   const fc = FUSION_COMBOS[fusionId];
   const rgb = fc ? fc.rgb : [1.0, 0.65, 0.25];
@@ -8453,6 +8581,28 @@ function triggerFusionEffect(fusionId, x, y, z, radius, duration, dmg, imp) {
   triggerDistortion(x, y + 1.0, z, fusionId === 'steam_explosion' || fusionId === 'black_hole' ? 1.55 : 1.05);
   triggerHitStop(0.055, 0.55, 0.85, (rand()-0.5)*0.8, 0.55);
   audio.playExplosion(x, y, z, 1.2);
+  if (fusionId === 'fulgurite') {
+    markStormglass(x,z,clamp(rad*0.82,5,10),dmg*0.88);
+    return;
+  }
+  if (fusionId === 'rime') {
+    const ground = Math.max(getTerrainHeight(x,z),WATER_LEVEL);
+    spawnEnvPool('ice',x,z,rad,3.2*duration,rgb);
+    spawnIceSpikes(x,ground,z,rad,rgb,qualityLevel==='low'?6:12,1.7);
+    AW_ULTRA.emitIceShatter(x,ground+0.7,z,1.25);
+    AW_ULTRA.spawnTerrainRing(x,z,rad,rgb,0.55,2,1);
+    for (const e of enemies) {
+      if (e.dead || Math.hypot(e.x-x,e.z-z)>rad+e.rad || Math.abs(e.y-ground)>5) continue;
+      e.stunTimer = Math.max(e.stunTimer,1.7);
+      e.atkTelegraph = 0;
+      e.vx = e.vz = 0;
+      e.status = 'frost'; e.statusTimer = 3.5;
+    }
+    for (const b of AW_ULTRA.getBosses()) {
+      if (Math.hypot(b.x-x,b.z-z)<rad+b.def.scale) AW_ULTRA.addBossStagger(b,24);
+    }
+    return;
+  }
   const crEl = fusionId === 'blizzard' ? 'frost' : fusionId === 'electrocution' ? 'tempest' : fusionId === 'black_hole' || fusionId === 'eclipse' ? 'gravity' : fusionId === 'steam_explosion' ? 'water' : 'ember';
   deformGroundCrater(x, z, clamp(rad * 0.62, 3.8, 7.6), fusionId === 'steam_explosion' || fusionId === 'lava' ? 0.82 : 0.62, crEl, rgb);
   spawnDome(x, y, z, rgb, rad * 1.15, 0.62);
@@ -8506,9 +8656,17 @@ function triggerFusionEffect(fusionId, x, y, z, radius, duration, dmg, imp) {
   }
 }
 
+let bufferedCast = null;
 function castSpell(slotIdx, isEcho = false, chargeBoost = 0) {
   const recipe = spellSlots[slotIdx];
   if (!recipe) return;
+  if (!isEcho) {
+    bufferedCast = null;
+    if (player.castCd[slotIdx] > 0 && player.castCd[slotIdx] <= 0.14) {
+      bufferedCast = {slotIdx,recipe,chargeBoost};
+      return;
+    }
+  }
   castSpellRecipe(recipe, chargeBoost, isEcho, slotIdx);
 }
 
@@ -8874,6 +9032,7 @@ function isTextInputTarget(el) {
 }
 
 function clearAllInputs() {
+  bufferedCast = null;
   for (const k in keys) keys[k] = false;
   if (typeof charging !== 'undefined') charging = false;
   if (typeof chargeLevel !== 'undefined') chargeLevel = 0;
@@ -9056,17 +9215,25 @@ joyZone.addEventListener('lostpointercapture', endJoy);
 let touchJumpHeld = false, touchCastHeld = false;
 const bindTouchBtn = (id, onDown, onUp) => {
   const el = document.getElementById(id);
-  el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); audio.unlock(); el.classList.add('pressed'); onDown(); });
+  let owner = null;
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    if (el.classList.contains('pressed') || AW_CINEMA.isActive()) return;
+    owner=e.pointerId;
+    if (owner!=null && el.setPointerCapture) el.setPointerCapture(owner);
+    audio.unlock(); el.classList.add('pressed'); onDown();
+  });
   const rel = e => {
-    if (!el.classList.contains('pressed')) return;
+    if (!el.classList.contains('pressed') || e.pointerId!==owner) return;
+    owner=null;
     el.classList.remove('pressed');
-    if (id === 'btn-cast' && e.type === 'pointercancel') {
+    if (id === 'btn-cast' && e.type !== 'pointerup') {
       charging = false; chargeLevel = 0; audio.updateCharge(0);
     } else if (onUp) onUp();
   };
   el.addEventListener('pointerup', rel);
   el.addEventListener('pointercancel', rel);
-  el.addEventListener('pointerleave', rel);
+  el.addEventListener('lostpointercapture', rel);
 };
 bindTouchBtn('btn-cast', () => {
   touchCastHeld = false;
@@ -9100,6 +9267,7 @@ function getMoveVector() {
 // ============================================================
 // 11. SIMULATION UPDATE LOOP
 // ============================================================
+let effectLoad = 1;
 let simTime = 0;
 
 function retireProjectile(index) {
@@ -9109,11 +9277,21 @@ function retireProjectile(index) {
 
 function update(dt) {
   simTime += dt;
+  tickStormglass(dt);
   screenShake = screenShake * Math.exp(-7.5 * dt);
   if (screenShake < 0.004) screenShake = 0;
 
   // Cooldowns & regen
   for (let i = 0; i < 4; i++) player.castCd[i] = Math.max(0, player.castCd[i] - dt);
+  if (bufferedCast) {
+    const {slotIdx,recipe,chargeBoost} = bufferedCast;
+    if (!started || charStudioOpen || grimoireOpen || AW_CINEMA.isActive() ||
+        AW_ZENITH.isSkillModalOpen() || spellSlots[slotIdx]!==recipe) bufferedCast=null;
+    else if (player.castCd[slotIdx]<=0) {
+      bufferedCast=null;
+      castSpellRecipe(recipe,chargeBoost,false,slotIdx);
+    }
+  }
   player.dashCd = Math.max(0, player.dashCd - dt);
   player.respawnGuard = Math.max(0, (player.respawnGuard || 0) - dt);
   player.castAnim = Math.max(0, player.castAnim - dt);
@@ -10040,7 +10218,11 @@ function update(dt) {
   for (let i = debris.length - 1; i >= 0; i--) {
     const f = debris[i];
     f.life -= dt;
-    if (f.life <= 0) { debris.splice(i, 1); continue; }
+    if (f.life <= 0) {
+      debris[i] = debris[debris.length-1];
+      debris.pop();
+      continue;
+    }
     f.vy -= 22 * dt;
     f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
     f.rx += f.vrx * dt; f.ry += f.vry * dt; f.rz += f.vrz * dt;
@@ -10052,6 +10234,10 @@ function update(dt) {
     }
     const gy = th + f.sy * 0.5;
     if (f.y < gy) {
+      if (f.vy < -10 && th>WATER_LEVEL && f.sx>0.25 && qualityLevel!=='low') {
+        spawnPoolParticle(smokePool,{x:f.x,y:gy,z:f.z,vx:f.vx*0.1,vy:1.3,vz:f.vz*0.1,
+          c1:f.col,c2:[0.3,0.26,0.22],alpha:0.38,size:22,growRate:1.6,life:0.36,grav:0.2,drag:2,turb:0.5,kind:3,mode:0});
+      }
       f.y = gy; f.vy = Math.abs(f.vy) * 0.32;
       f.vx *= 0.68; f.vz *= 0.68; f.vrx *= 0.7; f.vry *= 0.7; f.vrz *= 0.7;
     }
@@ -10701,10 +10887,13 @@ function gainXp(amt) {
 const projMat = m4.create(), viewMat = m4.create(), vpMat = m4.create(), modelMat = m4.create(), normMat = new Float32Array(9);
 
 function extractNormalMat(m) {
-  // Upper 3x3 inverse transpose (for uniform/mild scales normalising in shader works great)
-  normMat[0]=m[0]; normMat[1]=m[1]; normMat[2]=m[2];
-  normMat[3]=m[4]; normMat[4]=m[5]; normMat[5]=m[6];
-  normMat[6]=m[8]; normMat[7]=m[9]; normMat[8]=m[10];
+  // Cofactors are proportional to inverse transpose. The shader normalizes.
+  const a=m[0], b=m[4], c=m[8], d=m[1], e=m[5], f=m[9], g=m[2], h=m[6], i=m[10];
+  const x=e*i-f*h, y=c*h-b*i, z=b*f-c*e;
+  const sign = a*x+d*y+g*z < 0 ? -1 : 1;
+  normMat[0]=x*sign; normMat[1]=y*sign; normMat[2]=z*sign;
+  normMat[3]=(f*g-d*i)*sign; normMat[4]=(a*i-c*g)*sign; normMat[5]=(c*d-a*f)*sign;
+  normMat[6]=(d*h-e*g)*sign; normMat[7]=(b*g-a*h)*sign; normMat[8]=(a*e-b*d)*sign;
 }
 
 const outlineQueue = [];
@@ -11801,6 +11990,14 @@ function drawEnemy(e) {
     drawMobRig(e, faceYaw, tele, hitRecoil, airPitch, hf);
   }
 
+  if (e.stunTimer>0 && e.status==='frost' && e.type!=='dummy') {
+    const w = Math.min(1,e.stunTimer*5)*e.rad;
+    for (let i=0; i<3; i++) {
+      const a = 2.0944*i + e.phase;
+      m4.trs(modelMat,e.x+Math.sin(a)*w,e.y-0.3,e.z+Math.cos(a)*w,0.26,a,0,w*0.34,w*1.18,w*0.34);
+      drawMesh(MESH.crystal,modelMat,[0.32,0.86,1],0.58);
+    }
+  }
   // Status elemental orbiting indicator
   if (e.status) {
     const sel = byId(ELEMENTS, e.status);
@@ -11863,6 +12060,8 @@ function render() {
   gl.viewport(0, 0, w, h);
 
   const tm = TIME_MODES[timeModeIdx];
+  const rain = AW_ULTRA.rainCover;
+  const mist = Math.max(rain*0.78,tm.monsoon*0.38);
   const activeEl = byId(ELEMENTS, spellSlots[player.activeSlot].element);
 
   const _fov = charStudioOpen ? 46 : (56 + (typeof AW_ZENITH !== 'undefined' ? AW_ZENITH.getFovOffset() : 0));
@@ -12040,7 +12239,7 @@ function render() {
   gl.disable(gl.CULL_FACE);
   gl.useProgram(progSky.p);
   gl.uniformMatrix4fv(progSky.uniforms.uVP, false, vpMat);
-  gl.uniform3f(progSky.uniforms.uCamPos, cam.x, cam.y, cam.z);
+  gl.uniform3f(progSky.uniforms.uCamPos, eyeX, eyeY, eyeZ);
   gl.uniform3fv(progSky.uniforms.uZenith, tm.zenith);
   gl.uniform3fv(progSky.uniforms.uHorizon, tm.horizon);
   gl.uniform3fv(progSky.uniforms.uSunColor, tm.sun);
@@ -12048,7 +12247,7 @@ function render() {
   gl.uniform1f(progSky.uniforms.uTime, simTime);
   gl.uniform1f(progSky.uniforms.uStarAmt, tm.star);
   gl.uniform1f(progSky.uniforms.uCloudSteps, qualityLevel === 'low' ? 4.0 : qualityLevel === 'med' ? 6.0 : 10.0);
-  gl.uniform1f(progSky.uniforms.uMonsoon, tm.monsoon || 0.0);
+  gl.uniform1f(progSky.uniforms.uMonsoon, rain);
   gl.bindBuffer(gl.ARRAY_BUFFER, skyMesh.vBuf);
   gl.disableVertexAttribArray(1);
   gl.disableVertexAttribArray(2);
@@ -12071,14 +12270,14 @@ function render() {
   gl.uniform3fv(u.uFogColor, tm.fog);
   gl.uniform3fv(u.uZenith, tm.zenith);
   gl.uniform3fv(u.uHorizon, tm.horizon);
-  gl.uniform1f(u.uFogNear, 42);
-  gl.uniform1f(u.uFogFar, 178);
+  gl.uniform1f(u.uFogNear, 42 - mist*14);
+  gl.uniform1f(u.uFogFar, 178 - mist*46);
   gl.uniform1f(u.uTime, simTime);
-  gl.uniform3f(u.uCamPos, cam.x, cam.y, cam.z);
+  gl.uniform3f(u.uCamPos, eyeX, eyeY, eyeZ);
   gl.uniform1f(u.uShadowAmt, useShadow ? (qualityLevel === 'high' ? 0.78 : 0.65) : 0.0);
   gl.uniform1f(u.uShadowRes, shadowRes || 512.0);
-  gl.uniform1f(u.uWetness, tm.wetness ?? 0.08);
-  gl.uniform1f(u.uMonsoon, tm.monsoon || 0.0);
+  gl.uniform1f(u.uWetness, AW_ULTRA.surfaceWater);
+  gl.uniform1f(u.uMonsoon, rain);
   if (u.uCineDim) gl.uniform1f(u.uCineDim, (typeof AW_CINEMA !== 'undefined') ? AW_CINEMA.getDimAmt() : 0.0);
   gl.uniform4fv(u.uDynPos, dynPosArr);
   gl.uniform3fv(u.uDynCol, dynColArr);
@@ -12271,7 +12470,11 @@ function render() {
 
   // Tumbling 3D Sculpted Shard Debris Fragments
   for (const f of debris) {
-    m4.trs(modelMat, f.x, f.y, f.z, f.rx, f.ry, f.rz, f.sx, f.sy, f.sz);
+    if (!AW_ZENITH.sphereInFrustum(f.x,f.y,f.z,1.6)) continue;
+    if (qualityLevel==='low' && (f.x-eyeX)**2+(f.z-eyeZ)**2>38*38) continue;
+    const fade = smoothStep01(Math.min(1,f.life*2.8));
+    if (fade < 0.02) continue;
+    m4.trs(modelMat, f.x, f.y, f.z, f.rx, f.ry, f.rz, f.sx*fade, f.sy*fade, f.sz*fade);
     drawMesh(MESH.shard, modelMat, f.col, f.glow, 0, 1, 0, 2, 0.22, 0);
   }
 
@@ -12304,7 +12507,12 @@ function render() {
   for (const e of enemies) {
     if (e.dead) continue;
     if (typeof AW_ZENITH !== 'undefined' && !AW_ZENITH.sphereInFrustum(e.x, e.y + 1.2 * e.scale, e.z, 2.4 * e.scale)) continue;
-    drawEnemy(e);
+    const far = qualityLevel==='low'?34:qualityLevel==='med'?54:78;
+    if (e.type!=='dummy' && e!==lockedEnemy && (e.x-eyeX)**2+(e.z-eyeZ)**2 > far*far) {
+      const yaw = Math.atan2(player.x-e.x,player.z-e.z);
+      m4.trs(modelMat,e.x,e.y,e.z,0,yaw,0,1,1,1);
+      drawMesh(MOB_MESH[e.type],modelMat,[1,1,1],0.15,e.hitFlash);
+    } else drawEnemy(e);
   }
 
   // Essence Orb Drops
@@ -12404,16 +12612,16 @@ function render() {
   gl.useProgram(progWater.p);
   gl.uniformMatrix4fv(progWater.uniforms.uVP, false, vpMat);
   gl.uniformMatrix4fv(progWater.uniforms.uLightVP, false, lightVPMat);
-  gl.uniform3f(progWater.uniforms.uCamPos, cam.x, cam.y, cam.z);
+  gl.uniform3f(progWater.uniforms.uCamPos, eyeX, eyeY, eyeZ);
   gl.uniform3fv(progWater.uniforms.uLightDir, tm.lightDir);
   gl.uniform3fv(progWater.uniforms.uSunColor, tm.sun);
   gl.uniform3fv(progWater.uniforms.uFogColor, tm.fog);
   gl.uniform3fv(progWater.uniforms.uZenith, tm.zenith);
   gl.uniform3fv(progWater.uniforms.uHorizon, tm.horizon);
-  gl.uniform1f(progWater.uniforms.uFogNear, 42);
-  gl.uniform1f(progWater.uniforms.uFogFar, 178);
+  gl.uniform1f(progWater.uniforms.uFogNear, 42 - mist*14);
+  gl.uniform1f(progWater.uniforms.uFogFar, 178 - mist*46);
   gl.uniform1f(progWater.uniforms.uTime, simTime);
-  gl.uniform1f(progWater.uniforms.uMonsoon, tm.monsoon || 0.0);
+  gl.uniform1f(progWater.uniforms.uMonsoon, rain);
   gl.uniform1f(progWater.uniforms.uShadowAmt, useShadow ? (qualityLevel === 'high' ? 0.72 : 0.58) : 0.0);
   gl.uniform1f(progWater.uniforms.uShadowRes, shadowRes || 512.0);
   gl.uniform1f(progWater.uniforms.uRaySteps, qualityLevel === 'low' ? 0.0 : qualityLevel === 'med' ? 6.0 : 10.0);
@@ -12494,7 +12702,7 @@ function render() {
   gl.useProgram(progVFX.p);
   gl.disableVertexAttribArray(2);
   gl.uniformMatrix4fv(progVFX.uniforms.uVP, false, vpMat);
-  gl.uniform3f(progVFX.uniforms.uCamPos, cam.x, cam.y, cam.z);
+  gl.uniform3f(progVFX.uniforms.uCamPos, eyeX, eyeY, eyeZ);
   gl.uniform1f(progVFX.uniforms.uTime, simTime);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
 
@@ -12996,7 +13204,7 @@ function render() {
     else gl.uniform3f(progPost.uniforms.uSunUV, 0.5, 0.5, 0);
     gl.uniform3fv(progPost.uniforms.uSunCol, tm.sun);
     gl.uniform1f(progPost.uniforms.uVolSteps, qualityLevel === 'high' ? (isTouchDevice ? 8.0 : 12.0) : qualityLevel === 'med' ? (isTouchDevice ? 4.0 : 6.0) : 0.0);
-    gl.uniform1f(progPost.uniforms.uMonsoon, tm.monsoon || 0.0);
+    gl.uniform1f(progPost.uniforms.uMonsoon, rain);
     const gt = tm.gradeTint || [1.04, 1.0, 1.0];
     gl.uniform3f(progPost.uniforms.uGradeTint, gt[0], gt[1], gt[2]);
     gl.uniform1f(progPost.uniforms.uContrast, tm.contrast !== undefined ? tm.contrast : 1.0);
@@ -13804,7 +14012,15 @@ document.querySelectorAll('.fusion-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     const fc = FUSION_COMBOS[btn.dataset.fuse];
     if (!fc) return;
-    unlockAllMode = true;
+    const needs = [...fc.pair.map(id => ['element',byId(ELEMENTS,id)]),
+      ['form',byId(FORMS,fc.form)], ['modifier',byId(MODIFIERS,fc.mod)]];
+    const missing = needs.find(([cat,r]) => !isRuneUnlocked(cat,r));
+    if (missing) {
+      const rune = missing[1];
+      const shrine = SHRINES.find(sh => sh.id === rune.shrine);
+      showToast('Unlock ' + rune.name + (shrine ? ' at ' + shrine.name : '') + ' or tap Unlock All');
+      return;
+    }
     draftRecipe.element = fc.pair[0];
     draftRecipe.element2 = fc.pair[1];
     draftRecipe.form = fc.form;
@@ -14535,7 +14751,7 @@ const AW_ULTRA = (() => {
         if (shape > 0.94) discard;
         float glint = exp(-shape * shape * 11.0);
         col = mix(col, vec3(1.0), glint * 0.82);
-        alpha *= smoothstep(0.94, 0.25, shape) * (0.72 + glint * 0.28);
+        alpha *= (1.0 - smoothstep(0.25, 0.94, shape)) * (0.72 + glint * 0.28);
       } else if (kind < 5.5) {
         // 5: Expanding Shockwave / Splash / Dust Ring
         float targetR = mix(0.22, 0.82, u);
@@ -14549,12 +14765,12 @@ const AW_ULTRA = (() => {
         float ld = length(lp);
         if (ld > 0.86) discard;
         float notch = smoothstep(0.08, 0.24, abs(rp.x) + step(rp.y, 0.32));
-        float rib = 0.88 + 0.12 * smoothstep(0.18, 0.0, abs(rp.x));
+        float rib = 0.88 + 0.12 * (1.0 - smoothstep(0.0, 0.18, abs(rp.x)));
         col *= rib;
-        alpha *= smoothstep(0.86, 0.46, ld) * notch * 0.92;
+        alpha *= (1.0 - smoothstep(0.46, 0.86, ld)) * notch * 0.92;
       } else if (kind < 7.5) {
         // 7: Soft Bokeh Firefly / Glowing Spore
-        float bokeh = smoothstep(0.95, 0.58, d) * 0.65 + exp(-d * d * 7.5) * 0.72;
+        float bokeh = (1.0 - smoothstep(0.58, 0.95, d)) * 0.65 + exp(-d * d * 7.5) * 0.72;
         float pulse = 0.55 + 0.45 * sin(uTime * 4.5 + seed * 37.0);
         col = mix(col, vec3(1.0, 0.98, 0.86), exp(-d * d * 10.0) * 0.6);
         alpha *= bokeh * pulse;
@@ -14563,7 +14779,7 @@ const AW_ULTRA = (() => {
         vec2 ap = abs(rp);
         float hex = max(ap.x * 0.866 + ap.y * 0.5, ap.y);
         if (hex > 0.86) discard;
-        float outer = smoothstep(0.86, 0.72, hex) * smoothstep(0.56, 0.68, hex);
+        float outer = (1.0 - smoothstep(0.72, 0.86, hex)) * smoothstep(0.56, 0.68, hex);
         float inner = exp(-d * d * 18.0) * 0.65;
         col = mix(col, vec3(1.0, 0.96, 0.84), inner);
         alpha *= clamp(outer + inner, 0.0, 1.0) * 0.92;
@@ -14667,15 +14883,15 @@ const AW_ULTRA = (() => {
         // Slanted Monsoon / Thunderstorm rain streak!
         vec2 rp = vec2(p.x * 0.92 + p.y * 0.39, -p.x * 0.39 + p.y * 0.92);
         float w = exp(-(rp.x * rp.x) * 44.0);
-        float l = smoothstep(1.0, 0.05, abs(rp.y));
+        float l = (1.0 - smoothstep(0.05, 1.0, abs(rp.y)));
         a *= w * l * 0.62;
       } else if (vMode > 2.5 && vMode < 3.5) {
         // Blizzard Snowflake Crystal!
         float ang = uTime * 2.4 + vSeed * 6.283;
         float cs = cos(ang), sn = sin(ang);
         vec2 rp = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
-        float f1 = exp(-(rp.x * rp.x) * 26.0) * smoothstep(0.95, 0.1, abs(rp.y));
-        float f2 = exp(-(rp.y * rp.y) * 26.0) * smoothstep(0.95, 0.1, abs(rp.x));
+        float f1 = exp(-(rp.x * rp.x) * 26.0) * (1.0 - smoothstep(0.1, 0.95, abs(rp.y)));
+        float f2 = exp(-(rp.y * rp.y) * 26.0) * (1.0 - smoothstep(0.1, 0.95, abs(rp.x)));
         float core = exp(-d * d * 8.0);
         a *= clamp(core * 0.72 + (f1 + f2) * 0.45, 0.0, 1.0) * 0.9;
       } else if (vMode > 3.5 && vMode < 4.5) {
@@ -14685,7 +14901,7 @@ const AW_ULTRA = (() => {
         vec2 rp = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
         float pd = length(vec2(rp.x * 1.45, rp.y * 0.90));
         if (pd > 0.85) discard;
-        a *= smoothstep(0.85, 0.35, pd) * 0.92;
+        a *= (1.0 - smoothstep(0.35, 0.85, pd)) * 0.92;
       } else if (vMode > 4.5) {
         // Starfall Glowing Meteor Streak!
         float core = exp(-d * d * 14.0);
@@ -14731,9 +14947,9 @@ const AW_ULTRA = (() => {
       float w2 = sin(vUV.x * 29.0 - uTime * 0.65 + 1.7) * 0.5 + 0.5;
       float n1 = texture2D(uTexNoise, vec2(vUV.x * 2.2 + uTime * 0.025, vUV.y * 0.35 - uTime * 0.04)).r;
       float n2 = texture2D(uTexNoise, vec2(vUV.x * 4.8 - uTime * 0.032, vUV.y * 0.55)).g;
-      float vertical = smoothstep(0.0, 0.24, vUV.y) * smoothstep(1.0, 0.22, vUV.y);
+      float vertical = smoothstep(0.0, 0.24, vUV.y) * (1.0 - smoothstep(0.22, 1.0, vUV.y));
       float rays = pow(max(0.28 + 0.72 * w1 * w2 * (0.45 + 0.85 * n1), 0.0001), 1.75);
-      float edgeFade = smoothstep(0.0, 0.14, vUV.x) * smoothstep(1.0, 0.86, vUV.x);
+      float edgeFade = smoothstep(0.0, 0.14, vUV.x) * (1.0 - smoothstep(0.86, 1.0, vUV.x));
       vec3 col = mix(uColA, uColB, clamp(vUV.y * 1.15 + n2 * 0.35 - 0.15, 0.0, 1.0));
       float a = vertical * rays * edgeFade * uIntensity * (0.42 + 0.58 * n2) * 0.62;
       if (a <= 0.005) discard;
@@ -14769,7 +14985,7 @@ const AW_ULTRA = (() => {
       float n = texture2D(uTexNoise, vec2(vUV.x * 2.8 - uTime * 2.4, vUV.y * 0.9)).r;
       float dissolve = smoothstep(0.10, 0.88, core * (0.68 + 0.62 * n));
       vec3 col = mix(vCol.rgb, vec3(1.0, 0.97, 0.88), pow(max(edge, 0.0), 4.0) * 0.68);
-      float a = vCol.a * dissolve * smoothstep(0.0, 0.12, vUV.x) * smoothstep(1.0, 0.76, vUV.x);
+      float a = vCol.a * dissolve * smoothstep(0.0, 0.12, vUV.x) * (1.0 - smoothstep(0.76, 1.0, vUV.x));
       if (a <= 0.005) discard;
       gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
     }
@@ -14815,7 +15031,7 @@ const AW_ULTRA = (() => {
         a = (w + inner) * rays * uAlpha;
       } else if (uMode < 1.5) {
         // Boss Danger AoE Telegraph Fill expanding to rim!
-        float border = smoothstep(0.88, 0.95, r) * smoothstep(1.0, 0.96, r);
+        float border = smoothstep(0.88, 0.95, r) * (1.0 - smoothstep(0.96, 1.0, r));
         float fillFront = smoothstep(uProgress + 0.03, uProgress - 0.04, r) * 0.34;
         float pulse = 0.75 + 0.25 * sin(uTime * 16.0);
         float segs = step(0.15, sin(ang * 12.0 - uTime * 3.0) * 0.5 + 0.5);
@@ -14825,7 +15041,7 @@ const AW_ULTRA = (() => {
         // Arcane Ward Circle
         float rim1 = exp(-pow((r - 0.90) * 24.0, 2.0));
         float rim2 = exp(-pow((r - 0.68) * 24.0, 2.0));
-        float ticks = step(0.65, sin(ang * 16.0 + uTime * 2.2) * 0.5 + 0.5) * smoothstep(0.70, 0.74, r) * smoothstep(0.89, 0.85, r);
+        float ticks = step(0.65, sin(ang * 16.0 + uTime * 2.2) * 0.5 + 0.5) * smoothstep(0.70, 0.74, r) * (1.0 - smoothstep(0.85, 0.89, r));
         a = clamp(rim1 + rim2 * 0.8 + ticks * 0.75, 0.0, 1.0) * uAlpha;
       }
       if (a <= 0.005) discard;
@@ -14946,7 +15162,7 @@ const AW_ULTRA = (() => {
   function emitSwarmBurst(opts) {
     const cap = getSwarmCap();
     const budget = qualityLevel === 'low' ? 0.30 : qualityLevel === 'med' ? 0.65 : 1.0;
-    const count = Math.max(1, Math.min(cap, Math.round((opts.count || 64) * budget)));
+    const count = Math.max(1, Math.min(cap, Math.round((opts.count || 64) * budget * effectLoad)));
     const x = opts.x || 0;
     const y = opts.y || 1;
     const z = opts.z || 0;
@@ -15196,6 +15412,7 @@ const AW_ULTRA = (() => {
     starfall: { mode: 5, vel: [4.2, -16.5, -2.8], c1: [1.0, 0.94, 0.62], c2: [0.58, 0.88, 1.0],  size: 24, box: [68, 36, 68], intensity: 0.92 },
   };
   let weatherId = 'monsoon';
+  let rainCover = 1, surfaceWater = 0.92;
   let thunderTimer = 3.2;
 
   // --- Allocate Multi-Curtain Aurora Borealis Mesh ---
@@ -17076,7 +17293,7 @@ const AW_ULTRA = (() => {
     }
 
     // 4. Interactive Wildflowers & Bioluminescent Mushroom Clusters
-    const todGlow = (TIME_MODES[timeModeIdx] && TIME_MODES[timeModeIdx].stars > 0.25) ? 0.82 : 0.38;
+    const todGlow = (TIME_MODES[timeModeIdx] && TIME_MODES[timeModeIdx].star > 0.25) ? 0.82 : 0.38;
     for (let i = 0; i < floraClusters.length; i++) {
       const fl = floraClusters[i];
       if (ultraDist2(fl.x, fl.z, cx, cz) > 46 * 46) continue;
@@ -17100,7 +17317,7 @@ const AW_ULTRA = (() => {
     }
 
     // 5. Floating Evening Sky Lanterns
-    const showLanterns = weatherId === 'monsoon' || weatherId === 'starfall' || (TIME_MODES[timeModeIdx] && TIME_MODES[timeModeIdx].stars > 0.18);
+    const showLanterns = weatherId === 'monsoon' || weatherId === 'starfall' || (TIME_MODES[timeModeIdx] && TIME_MODES[timeModeIdx].star > 0.18);
     if (showLanterns) {
       for (let i = 0; i < skyLanterns.length; i++) {
         const l = skyLanterns[i];
@@ -17289,7 +17506,7 @@ const AW_ULTRA = (() => {
     return false;
   }
 
-  function damageBoss(boss, rawDmg, elId = 'arcane', fromX = player.x, fromZ = player.z) {
+  function damageBoss(boss, rawDmg, elId = 'arcane', fromX = player.x, fromZ = player.z, burnTick = false) {
     if (!boss || boss.dead || boss.state === 'dying') return false;
     const _bMul = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getBonuses().bossMul : 1.0;
     const _brkMul = boss.staggerBreakTimer > 0 ? 1.65 : 1.0;
@@ -17297,17 +17514,20 @@ const AW_ULTRA = (() => {
     boss.hp = Math.max(0, boss.hp - dmg);
     boss.hitFlash = 1.0;
     boss.stagger = Math.min(1.0, boss.stagger + 0.38);
-    if (typeof AW_MASTERY !== 'undefined') AW_MASTERY.addUltCharge(6);
-    if (boss.staggerBreakTimer <= 0 && boss.hp > 0) {
+    if (!burnTick && typeof AW_MASTERY !== 'undefined') AW_MASTERY.addUltCharge(6);
+    if (!burnTick && boss.staggerBreakTimer <= 0 && boss.hp > 0) {
       const _stMul = (typeof AW_MASTERY !== 'undefined' && AW_MASTERY.getStyle().staggerMul) ? AW_MASTERY.getStyle().staggerMul : 1.0;
       addBossStagger(boss, Math.min(26, 6 + rawDmg * 0.28) * _stMul);
     }
 
-    if (elId === 'ember' && boss.typeId === 'frost_colossus') boss.burnTimer = 4.0;
+    if (!burnTick && elId === 'ember' && boss.typeId === 'frost_colossus') {
+      if (!(boss.burnTimer > 0)) boss.nextBurn = 0.25;
+      boss.burnTimer = 4;
+    }
     if (elId === 'frost' && boss.typeId === 'cinder_titan') boss.frostTimer = 4.0;
 
     spawnFloat(boss.x + (rand() - 0.5) * 1.4, boss.y + boss.def.scale * 2.8, boss.z, `${dmg}`, elId === 'tempest' ? '#9efaff' : '#ffd166', 17);
-    registerComboAction('boss_hit', 1);
+    if (!burnTick) registerComboAction('boss_hit', 1);
 
     // Phase transitions!
     const hpFrac = boss.hp / boss.maxHp;
@@ -17330,7 +17550,7 @@ const AW_ULTRA = (() => {
       audio.playChime([523, 659, 784, 1046, 1318]);
       if (typeof AW_ZENITH !== 'undefined') { AW_ZENITH.triggerCinematic(`${boss.def.short.toUpperCase()} VANQUISHED`, 2.6, 6.0, 0.55); AW_ZENITH.awardSkillPoints(2, 'Boss Vanquished'); }
       showToast(`🏆 ${boss.def.name} Vanquished! +300 XP`);
-      player.xp += 300;
+      gainXp(300);
       player.mp = player.maxMp;
       player.hp = Math.min(player.maxHp, player.hp + 45);
       registerComboAction('boss_kill', 1);
@@ -17400,6 +17620,11 @@ const AW_ULTRA = (() => {
     // Update boss hazards (terrain-hugging danger telegraphs!)
     for (let i = bossHazards.length - 1; i >= 0; i--) {
       const hz = bossHazards[i];
+      const source = bosses.find(b=>b.id===hz.bossId);
+      if (!source || source.dead || source.state==='dying' || source.staggerBreakTimer>0) {
+        bossHazards.splice(i,1);
+        continue;
+      }
       hz.delay -= dt;
       if (hz.delay <= 0) {
         const hy = ruinGroundAt(hz.x, hz.z);
@@ -17463,8 +17688,12 @@ const AW_ULTRA = (() => {
         if (rand() < dt * 10) emitSwarmBurst({ x: b.x, y: b.y + 2.4, z: b.z, count: 6, spread: 1.2, speedMin: 2, speedMax: 7, upBias: 2, lifeMin: 0.3, lifeMax: 0.7, sizeMin: 10, sizeMax: 18, grav: 8, drag: 1.6, turb: 2.0, c1: [1.0, 0.92, 0.45], c2: [0.46, 0.95, 1.0], shape: 2 });
       }
       if (b.burnTimer > 0) {
-        b.burnTimer -= dt;
-        if (rand() < dt * 4) damageBoss(b, 5, 'ember', b.x, b.z);
+        b.nextBurn -= Math.min(dt,b.burnTimer);
+        b.burnTimer = Math.max(0,b.burnTimer-dt);
+        if (b.nextBurn <= 0.00001) {
+          b.nextBurn += 0.25;
+          damageBoss(b, 5, 'ember', b.x, b.z, true);
+        }
       }
       if (b.frostTimer > 0) b.frostTimer = Math.max(0, b.frostTimer - dt);
 
@@ -17510,6 +17739,12 @@ const AW_ULTRA = (() => {
 
       b.attackCd -= dt * slowMul * (b.phase === 3 ? 1.45 : b.phase === 2 ? 1.2 : 1.0);
       b.stateTimer -= dt;
+      const winding = b.state === 'telegraph';
+      const lift = winding ? 1.48*smoothStep01(clamp(b.stateTimer/0.17,0,1)) :
+        b.state === 'volley' ? 0.96*smoothStep01(clamp(b.stateTimer/0.5,0,1)) : 0;
+      b.armLift = lerp(b.armLift||0,lift,1-Math.exp(-dt*(lift>0.8?7:23)));
+      b.slamFollow = (b.slamFollow||0)*Math.exp(-dt*6);
+      if (winding && b.stateTimer<=0) b.slamFollow=1;
 
       if (b.staggerBreakTimer > 0) {
         b.vx *= 0.85; b.vz *= 0.85;
@@ -17547,7 +17782,7 @@ const AW_ULTRA = (() => {
             // Pattern 1: Elemental Fan Volley
             b.state = 'volley';
             b.stateTimer = 0.85;
-            spawnBossVolley(b, 3 + b.phase * 2);
+            b.volleyPending = true;
           } else {
             // Pattern 2: Multi-Ring Meteor / Lightning / Frost Storm!
             b.state = 'telegraph';
@@ -17567,6 +17802,10 @@ const AW_ULTRA = (() => {
           b.attackCd = 2.1;
         }
       } else if (b.state === 'volley' || b.state === 'recover') {
+        if (b.state==='volley' && b.volleyPending && b.stateTimer<=0.52) {
+          b.volleyPending=false;
+          spawnBossVolley(b,3+b.phase*2);
+        }
         if (b.stateTimer <= 0) {
           b.state = 'stalk';
           b.stateTimer = 2.0;
@@ -17589,13 +17828,14 @@ const AW_ULTRA = (() => {
       const rz = -sy;
       const bob = Math.sin(b.walkCycle * 2.0) * 0.14 * s;
       const swing = Math.sin(b.walkCycle) * 0.52;
-      const raise = b.state === 'telegraph' ? 1.45 : (b.state === 'volley' ? 0.95 : 0);
-      const kneelPitch = b.staggerBreakTimer > 0 ? 0.42 : (b.stagger * -0.18);
-      const by = b.y + (1.38 - (b.staggerBreakTimer > 0 ? 0.36 : 0)) * s + bob;
+      const raise = b.armLift || 0;
+      const slam = b.slamFollow || 0;
+      const kneelPitch = b.staggerBreakTimer > 0 ? 0.42 : slam*0.42 - raise*0.10 - b.stagger*0.18;
+      const by = b.y + (1.38 - 0.27*slam + 0.08*raise - (b.staggerBreakTimer > 0 ? 0.36 : 0)) * s + bob;
       const corePulse = 0.85 + 0.15 * Math.sin(simTime * (b.phase >= 3 ? 9.5 : 4.2));
 
       // Torso chest block
-      m4.trs(tmpMat, b.x, by, b.z, kneelPitch, b.yaw, 0, 1.15 * s, 1.32 * s, 0.82 * s);
+      m4.trs(tmpMat, b.x, by, b.z, kneelPitch, b.yaw, 0, (1.15+0.10*slam)*s, (1.32-0.16*slam)*s, (0.82+0.06*slam)*s);
       drawMesh(b.typeId === 'frost_colossus' ? MESH.crystal : MESH.box, tmpMat, def.bodyCol, 0.12, b.hitFlash, 1.0, 0, 2, 0.36, 0.024);
 
       // Glowing elemental reactor core inside chest!
@@ -18039,6 +18279,9 @@ const AW_ULTRA = (() => {
   let auroraFlash = 0;
 
   function updateWeatherAndChemistry(dt) {
+    const raining = weatherId === 'monsoon' || weatherId === 'thunder';
+    rainCover += (Number(raining)-rainCover)*(1-Math.exp(-dt*1.8));
+    surfaceWater += ((raining ? 0.96 : 0.045)-surfaceWater)*(1-Math.exp(-dt*(raining ? 0.85 : 0.14)));
     if (auroraSurge > 0) auroraSurge = Math.max(0, auroraSurge - dt * 0.14);
     if (auroraFlash > 0) auroraFlash = Math.max(0, auroraFlash - dt * 1.4);
 
@@ -18797,7 +19040,7 @@ const AW_ULTRA = (() => {
     gl.enable(gl.BLEND);
 
     // 1. Aurora Borealis Sky Curtains (shimmering at night / monsoon / starfall / surge!)
-    const nightAmt = (tm && tm.stars !== undefined) ? ultraClamp(tm.stars * 1.4, 0, 1) : 0.35;
+    const nightAmt = (tm && tm.star !== undefined) ? ultraClamp(tm.star * 1.4, 0, 1) : 0.35;
     const auroraInt = ultraClamp(Math.max(nightAmt * 0.85, weatherId === 'starfall' ? 0.92 : 0.0, auroraSurge) + auroraFlash * 0.35, 0, 1.15);
     if (progAurora && auroraInt > 0.04) {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
@@ -19051,6 +19294,8 @@ const AW_ULTRA = (() => {
     spawnTerrainRing,
     spawnRibbonTrail,
     setWeather,
+    get rainCover() { return rainCover; },
+    get surfaceWater() { return surfaceWater; },
     triggerShowcase,
     toggleSandboxPanel,
     spawnWatchtower,
@@ -19108,6 +19353,7 @@ const AW_ZENITH = (() => {
     { id: 'mana_spring',        path: 'arcane', tier: 1, req: null,                 cost: 1, ico: '💧', name: 'Aether Spring',      desc: '-15% Spell Mana Cost',                      fx: { mpCostMul: -0.15 } },
     { id: 'swift_chant',        path: 'arcane', tier: 2, req: 'mana_spring',        cost: 1, ico: '✨', name: 'Rapid Attune',       desc: '+24% Passive Mana Regeneration',            fx: { mpRegenMul: 0.24 } },
     { id: 'style_surge',        path: 'arcane', tier: 3, req: 'swift_chant',        cost: 1, ico: '🏆', name: 'Flow State',         desc: '+35% Longer Combo Grace Window',            fx: { comboGrace: 0.35 } },
+    { id: 'conduit', path: 'arcane', tier: 4, req: 'style_surge', cost: 2, ico: '✧', name: 'Storm Conduit', desc: 'Elemental reactions restore 4 MP and charge your ultimate by 3%', fx: { conduit: 1 } },
     { id: 'siphon_orb',         path: 'arcane', tier: 4, req: 'style_surge',        cost: 1, ico: '🫀', name: 'Vital Siphon',       desc: 'Heal +6 HP & +8 MP on Enemy Kill',          fx: { siphon: 1 } },
     { id: 'archon_capstone',    path: 'arcane', tier: 5, req: 'siphon_orb',         cost: 2, ico: '👑', name: 'Archon Ascendant',   desc: '+25 Max HP · +25 Max MP · +22% Spell Dmg',  fx: { maxHp: 25, maxMp: 25, dmgMul: 0.22 } },
 
@@ -19150,7 +19396,7 @@ const AW_ZENITH = (() => {
 
   function recomputeSkillBonuses() {
     const b = {
-      dmgMul: 1.0, radMul: 1.0, ruinMul: 1.0, fusionMul: 1.0, bossMul: 1.0,
+      conduit: 0, dmgMul: 1.0, radMul: 1.0, ruinMul: 1.0, fusionMul: 1.0, bossMul: 1.0,
       mpCostMul: 1.0, mpRegenMul: 1.0, comboGrace: 1.0, siphon: 0,
       maxHp: 0, maxMp: 0, speedMul: 1.0, dashCdMul: 1.0, jumpMul: 1.0,
       airJumps: 0, dmgTakenMul: 1.0, dashSpdMul: 1.0, dashShockwave: 0,
@@ -19528,15 +19774,15 @@ const AW_ZENITH = (() => {
       return;
     }
     if (dynRes.cooldown > 0) dynRes.cooldown -= dt;
-    if (dynRes.fpsEma < 46 && dynRes.scale > dynRes.minScale && dynRes.cooldown <= 0) {
+    if (dynRes.fpsEma < 53 && dynRes.scale > dynRes.minScale && dynRes.cooldown <= 0) {
       dynRes.lowTimer += dt;
       dynRes.highTimer = 0;
-      if (dynRes.lowTimer >= 0.85) {
+      if (dynRes.lowTimer >= (dynRes.fpsEma<36 ? 0.34 : 0.75)) {
         dynRes.scale = Math.max(dynRes.minScale, Math.round((dynRes.scale - 0.09) * 100) / 100);
         dynRes.lowTimer = 0;
         dynRes.cooldown = 0.85;
       }
-    } else if (dynRes.fpsEma >= 55 && dynRes.scale < dynRes.maxScale && dynRes.cooldown <= 0) {
+    } else if (dynRes.fpsEma >= 59 && dynRes.scale < dynRes.maxScale && dynRes.cooldown <= 0) {
       dynRes.highTimer += dt;
       dynRes.lowTimer = 0;
       if (dynRes.highTimer >= 2.5) {
@@ -20535,8 +20781,7 @@ const AW_RADIANCE = (() => {
     gl.uniform1f(u.uForceReset, ptFrame === 0 ? 1.0 : 0.0);
     ptFrame = (ptFrame % 64) + 1;
     gl.uniform1f(u.uFrameSeed, ptFrame * 0.6180339);
-    const wId = (typeof AW_ULTRA !== 'undefined' && AW_ULTRA.getDebugStats) ? AW_ULTRA.getDebugStats().weatherId : 'monsoon';
-    gl.uniform1f(u.uWetness, (wId === 'monsoon' || wId === 'thunder' || (tm.monsoon || 0) > 0.4) ? 1.0 : 0.25);
+    gl.uniform1f(u.uWetness, AW_ULTRA.surfaceWater);
     gl.uniform4fv(u['uSpellSpheres[0]'] || u.uSpellSpheres, spellSpheres);
     gl.uniform3fv(u['uSpellCols[0]'] || u.uSpellCols, spellCols);
 
@@ -20633,7 +20878,7 @@ const AW_RADIANCE = (() => {
       const mz = player.z + Math.sin(a) * r;
       const my = Math.max(getTerrainHeight(mx, mz), WATER_LEVEL) + 0.8 + rand() * 3.8;
       const tod = TIME_MODES[timeModeIdx];
-      const warm = tod && tod.stars > 0.2 ? [0.56, 0.96, 0.86] : [1.0, 0.96, 0.72];
+      const warm = tod && tod.star > 0.2 ? [0.56, 0.96, 0.86] : [1.0, 0.96, 0.72];
       AW_ULTRA.emitSwarmBurst({
         x: mx, y: my, z: mz,
         count: Math.max(2, Math.round(5 * budget)), spread: 2.4,
@@ -21327,7 +21572,7 @@ const AW_MASTERY = (() => {
   function onCastStarted(st, ox, oy, oz, aim) {
     const cs = getStyle();
     const step = state.comboStep;
-    state.comboWindow = 1.65;
+    state.chainDuration = state.comboWindow = 1.65 * AW_ZENITH.getBonuses().comboGrace;
     player.swingStep = step;
     player.swingStyle = cs.id;
     if (cs.id === 'reaver') st.sweep = {step, counter:state.counterReady};
@@ -21585,7 +21830,7 @@ const AW_MASTERY = (() => {
     state.styleIdx = (state.styleIdx + 1) % COMBAT_STYLES.length;
     const st = getStyle();
     if (_midCombo) {
-      state.comboWindow = Math.max(state.comboWindow, 1.9);
+      state.chainDuration = state.comboWindow = Math.max(state.comboWindow, 1.9);
       state.styleFlashTimer = 1.6;
       if (audio && audio.playChime) audio.playChime([523, 659, 880, 1046]);
       if (typeof AW_ULTRA !== 'undefined') {
@@ -21691,6 +21936,11 @@ const AW_MASTERY = (() => {
     if (state.dashAtkBoostTimer > 0) state.dashAtkBoostTimer = Math.max(0, state.dashAtkBoostTimer - sDt);
     if (state.comboWindow > 0) {
       state.comboWindow -= sDt;
+      const remaining = Math.max(0,Math.ceil(48*state.comboWindow/state.chainDuration));
+      if (remaining!==state.lastChainWidth) {
+        state.lastChainWidth=remaining;
+        document.getElementById('aw-chain-time').style.transform='scaleX('+remaining/48+')';
+      }
       if (state.comboWindow <= 0) {
         state.comboStep = 0;
         updateDockUI();
@@ -21785,6 +22035,8 @@ const AW_MASTERY = (() => {
     clearBanners: () => {
       state.counterReady = false; state.perfectTimer = 0; state.witchTimeTimer = 0;
       state.comboStep = state.comboWindow = state.styleFlashTimer = 0;
+      state.lastChainWidth=0;
+      document.getElementById('aw-chain-time').style.transform='scaleX(0)';
       state.dashAttackTimer = state.dashAtkBoostTimer = 0;
       state.dodgeTimer = state.iframeTimer = 0;
       updateDockUI();
@@ -22170,6 +22422,8 @@ function frame(ts) {
   // Adaptive quality FPS monitor (scales down AND recovers back up from LOW with hysteresis!)
   const instFps = 1 / Math.max(0.001, rawDt);
   fpsSmooth = lerp(fpsSmooth, instFps, 0.06);
+  const fxTarget = qualityMode === 'auto' ? clamp((fpsSmooth-20)/37,0.38,1) : 1;
+  effectLoad += (fxTarget-effectLoad)*(1-Math.exp(-rawDt*(fxTarget<effectLoad?5:1.2)));
   if (qualityMode === 'auto') {
     const prevQ = qualityLevel;
     qualityLevel = stepAutoQuality(qualityLevel, fpsSmooth, rawDt, autoQualityState);
