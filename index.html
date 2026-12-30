@@ -4972,9 +4972,13 @@ const VFX_FS = `${FPREC}
 
     vec2 uvA = vObjPos.xy * 0.54 + vec2(uTime * 0.34, -uTime * 1.15);
     vec2 uvB = vObjPos.zy * 0.68 + vec2(-uTime * 0.42, -uTime * 1.52);
+    float vH = clamp(vObjPos.y / 10.2, 0.0, 1.0);
+    float vAng = atan(vObjPos.z, vObjPos.x) * 0.15915494;
     if (uVfxMode > 1.5 && uVfxMode < 2.5) {
-      uvA = vec2(vWorldPos.x * 0.24 + vWorldPos.z * 0.24 - uTime * 0.68, vWorldPos.y * 0.28 - uTime * 1.45);
-      uvB = vec2(vWorldPos.x * 0.46 - vWorldPos.z * 0.40 + uTime * 0.85, vWorldPos.y * 0.48 - uTime * 2.05);
+      // Seamless cylindrical polar helical corkscrew twist (integer angular freq = zero seam!)
+      float twist = vH * 1.65;
+      uvA = vec2(vAng * 3.0 + twist - uTime * 1.38, vH * 1.45 - uTime * 2.15);
+      uvB = vec2(vAng * 5.0 - twist * 0.72 + uTime * 1.92, vH * 2.60 - uTime * 3.05);
     } else if (uVfxMode > 2.5) {
       uvA = vec2(vObjPos.x * 0.9 + uTime * 0.5, vObjPos.y * 0.45 - uTime * 3.4);
       uvB = vec2(vObjPos.z * 1.2 - uTime * 0.6, vObjPos.y * 0.85 - uTime * 4.8);
@@ -5013,10 +5017,16 @@ const VFX_FS = `${FPREC}
       float rimCutoff = smoothstep(0.0, 0.22, ndv);
       aOut *= rimCutoff * clamp(0.12 + 0.74 * fres + 0.28 * hotCore, 0.0, 0.92);
     } else if (uVfxMode < 2.5) {
-      // Helical Vortex Funnel or Beam Plasma Sheath
-      vec3 streakCol = mix(uCol1 * 0.85, uCol2, clamp(turb * 0.72 + fres * 0.42, 0.0, 1.0));
-      col = mix(streakCol, vec3(1.0, 0.95, 0.84), clamp(hotCore * 0.48 + fres * 0.32 + hotRim * 0.45, 0.0, 0.90));
-      aOut *= smoothstep(0.02, 0.26, ndv) * clamp(0.20 + 0.65 * fres + 0.48 * hotCore, 0.0, 0.92);
+      // Roaring Helical Vortex Funnel with blackbody heat gradient & smooth height fade!
+      float tongue = sin((vAng * 3.0 + vH * 2.1 - uTime * 1.8) * 6.2831853) * 0.5 + 0.5;
+      float heat = clamp((0.35 + 0.65 * turb) * (0.65 + 0.55 * tongue) * (1.12 - vH * 0.45) + hotRim * 0.25, 0.0, 1.0);
+      vec3 deepCol = mix(uCol1 * 0.48, vec3(0.45, 0.04, 0.01), step(0.1, uCol1.r - uCol1.b));
+      vec3 midCol = mix(deepCol, uCol1, smoothstep(0.12, 0.52, heat));
+      vec3 brightCol = mix(midCol, uCol2, smoothstep(0.48, 0.82, heat));
+      col = mix(brightCol, vec3(1.0, 0.96, 0.78), smoothstep(0.84, 0.99, heat + fres * 0.20) * 0.72);
+      float hFade = smoothstep(0.0, 0.14, vH) * (1.0 - smoothstep(0.70, 1.0, vH));
+      float strand = smoothstep(0.18, 0.72, turb * 0.75 + tongue * 0.45);
+      aOut *= hFade * smoothstep(0.02, 0.22, ndv) * clamp(0.18 + 0.62 * strand + 0.36 * fres + 0.30 * hotCore, 0.0, 0.96);
     } else if (uVfxMode < 3.5) {
       // Mode 3: Beam / Wind Ribbon Swirling Plasma Sheath
       vec3 streakCol = mix(uCol1 * 0.88, uCol2, clamp(turb * 0.68 + fres * 0.48, 0.0, 1.0));
@@ -6045,19 +6055,26 @@ const MESH = {};
   mb21.addCone(0, -0.1, 0, 0.45, 0.85, 5, [1,1,1]);
   mb21.addCone(0, -0.1, 0, 0.45, -0.42, 5, [0.86,0.88,0.92]);
   MESH.shard = mb21.build();
-  // Flared hyperboloid tornado/blizzard vortex funnel shell (used with uTexMode=5!)
+  // Tall sculpted hyperboloid Fire Tornado / Blizzard vortex funnel shell (10.2m, pinched base + billowing flared crown)
   const mb22 = new MeshBuilder();
-  const vRows = 7, vSegs = 20;
+  const vRows = 14, vSegs = 28;
+  const _vr = t => 0.56 + Math.pow(t, 1.68) * 3.95 + Math.sin(t * Math.PI) * 0.28;
   for (let i = 0; i < vRows; i++) {
     const t0 = i / vRows, t1 = (i + 1) / vRows;
-    const y0 = t0 * 8.2, y1 = t1 * 8.2;
-    const r0 = 0.65 + Math.pow(t0, 1.45) * 4.4;
-    const r1 = 0.65 + Math.pow(t1, 1.45) * 4.4;
+    const y0 = t0 * 10.2, y1 = t1 * 10.2;
+    const r0 = _vr(t0), r1 = _vr(t1);
+    const sx0 = Math.sin(t0 * 5.2) * (0.14 + t0 * 0.36);
+    const sx1 = Math.sin(t1 * 5.2) * (0.14 + t1 * 0.36);
+    const sz0 = Math.cos(t0 * 4.4) * (0.10 + t0 * 0.26);
+    const sz1 = Math.cos(t1 * 4.4) * (0.10 + t1 * 0.26);
     for (let j = 0; j < vSegs; j++) {
       const a0 = (j / vSegs) * Math.PI * 2, a1 = ((j + 1) / vSegs) * Math.PI * 2;
-      const p0 = [Math.cos(a0)*r0, y0, Math.sin(a0)*r0], p1 = [Math.cos(a1)*r0, y0, Math.sin(a1)*r0];
-      const p2 = [Math.cos(a1)*r1, y1, Math.sin(a1)*r1], p3 = [Math.cos(a0)*r1, y1, Math.sin(a0)*r1];
-      const n0 = [Math.cos(a0), -0.25, Math.sin(a0)], n1 = [Math.cos(a1), -0.25, Math.sin(a1)];
+      const p0 = [sx0 + Math.cos(a0)*r0, y0, sz0 + Math.sin(a0)*r0];
+      const p1 = [sx0 + Math.cos(a1)*r0, y0, sz0 + Math.sin(a1)*r0];
+      const p2 = [sx1 + Math.cos(a1)*r1, y1, sz1 + Math.sin(a1)*r1];
+      const p3 = [sx1 + Math.cos(a0)*r1, y1, sz1 + Math.sin(a0)*r1];
+      const n0 = [Math.cos(a0), -0.30, Math.sin(a0)];
+      const n1 = [Math.cos(a1), -0.30, Math.sin(a1)];
       mb22.pushTri(p0, p1, p2, n0, n1, n1, [1,1,1]);
       mb22.pushTri(p0, p2, p3, n0, n1, n0, [1,1,1]);
     }
@@ -7707,13 +7724,33 @@ function shatterBody(b, hitVx = 0, hitVy = 4, hitVz = 0) {
 })();
 
 // Spawn a persistent 3D Force Field (Tornado, Black Hole, Blizzard, Eclipse, Collapsing Fireball!)
-function spawnForceField(type, x, y, z, radius, duration, rgb, el, dmgPerSec = 18, pullForce = 16, liftForce = 0) {
+function spawnForceField(type, x, y, z, radius, duration, rgb, el, dmgPerSec = 18, pullForce = 16, liftForce = 0, extra = null) {
   if (forceFields.length > 8) forceFields.shift();
-  forceFields.push({
-    type, x, y: Math.max(y, getTerrainHeight(x, z) + 0.5), z,
-    radius, life: duration, maxLife: duration, rgb, el,
-    dmgPerSec, pullForce, liftForce, tick: 0.25, detonated: false,
-  });
+  const gy = Math.max(y, getTerrainHeight(x, z) + 0.35);
+  const dx = extra && typeof extra.dirX === 'number' ? extra.dirX : 0;
+  const dz = extra && typeof extra.dirZ === 'number' ? extra.dirZ : 0;
+  const dLen = Math.hypot(dx, dz) || 1;
+  const hasDir = Math.hypot(dx, dz) > 0.05;
+  const rgb2 = (extra && extra.rgb2) ? extra.rgb2 : (type === 'fire_tornado' ? [1.0, 0.86, 0.28] : [0.75, 0.94, 1.0]);
+  const ff = {
+    type, x, y: gy, z,
+    radius, life: duration, maxLife: duration, rgb, rgb2, el,
+    dmgPerSec, pullForce, liftForce, tick: 0.22, detonated: false,
+    vx: hasDir ? (dx / dLen) * 2.4 : 0,
+    vz: hasDir ? (dz / dLen) * 2.4 : 0,
+    seed: rand() * 6.283,
+    ribbonT: 0.02, heatT: 0.05, sfxT: 0.02, emberT: 0.04,
+  };
+  forceFields.push(ff);
+  if (type === 'fire_tornado') {
+    if (typeof AW_ULTRA !== 'undefined') {
+      AW_ULTRA.spawnTerrainRing(x, z, Math.max(5.5, radius * 0.95), rgb, 0.72, 0, 1.0);
+      AW_ULTRA.spawnTerrainRing(x, z, Math.max(3.8, radius * 0.62), rgb2, 0.56, 2, 1.0);
+    }
+    if (typeof addHeatZone === 'function') addHeatZone(x, gy + 2.8, z, Math.max(4.5, radius * 0.75), 0.78, 0.55);
+    if (typeof AW_MASTERY !== 'undefined' && AW_MASTERY.playFireRoar) AW_MASTERY.playFireRoar(x, gy + 1.5, z, 1.15);
+  }
+  return ff;
 }
 
 // Spawn a persistent Elemental Surface Pool (Lava, Fire, Ice Slick, Electrified Water, Steam!)
@@ -8252,9 +8289,9 @@ function triggerFusionEffect(fusionId, x, y, z, radius, duration, dmg, imp) {
   spawnDome(x, y, z, rgb, rad * 1.15, 0.62);
 
   if (fusionId === 'fire_tornado') {
-    spawnForceField('fire_tornado', x, y, z, rad, dur, [1.0, 0.42, 0.1], 'ember', dmg * 0.48, 22, 16);
-    spawnGPUBurst(x, y + 1, z, [1.0, 0.45, 0.12], 55, 13, 56, 0.9, -4, 9);
-    spawnEnvPool('fire', x, z, rad * 0.65, dur * 0.9, [1.0, 0.38, 0.08]);
+    spawnForceField('fire_tornado', x, y, z, rad, Math.max(4.4, dur * 1.15), rgb || [1.0, 0.42, 0.1], 'ember', dmg * 0.52, 26, 19, { dirX: Math.sin(player.yaw), dirZ: Math.cos(player.yaw) });
+    spawnGPUBurst(x, y + 1, z, rgb || [1.0, 0.45, 0.12], 65, 14, 58, 0.95, -4, 11);
+    spawnEnvPool('fire', x, z, rad * 0.72, dur * 1.0, [1.0, 0.38, 0.08]);
   } else if (fusionId === 'electrocution') {
     spawnGPUBurst(x, y + 1, z, [0.25, 0.92, 1.0], 50, 15, 44, 0.6, 2, 2);
     spawnEnvPool('electrified', x, z, rad * 0.9, dur * 0.75, [0.22, 0.88, 1.0]);
@@ -8436,27 +8473,7 @@ function launchSpellPayload(ctx) {
   if (typeof AW_ULTRA !== 'undefined') AW_ULTRA.onSpellCast(st, ox, oy, oz, aim);
 
   const fusionId = st.fusion ? st.fusion.id : null;
-  if (!isEcho && typeof AW_CINEMA !== 'undefined' && !AW_CINEMA.isActive() && AW_CINEMA.canAutoTriggerFusion && AW_CINEMA.canAutoTriggerFusion()) {
-    if (fusionId && chargeBoost >= 0.72) {
-      AW_CINEMA.markAutoFusionPlayed();
-      AW_CINEMA.playSpecialCutscene({
-        title: st.name || st.fusion.name,
-        subtitle: `${st.fusion.name} · Overcharged Fusion`,
-        crest: st.el.icon || '✧',
-        col: st.rgb, col2: st.rgb2, elId: st.el.id,
-        duration: 1.35, kind: 'fusion'
-      });
-    } else if (chargeBoost >= 0.94) {
-      AW_CINEMA.markAutoFusionPlayed();
-      AW_CINEMA.playSpecialCutscene({
-        title: st.name || `${st.el.name} Overcharge`,
-        subtitle: `Overcharged Cast · ${Math.round((1 + chargeBoost) * 100)}% Power`,
-        crest: st.el.icon || '⚡',
-        col: st.rgb, col2: st.rgb2, elId: st.el.id,
-        duration: 1.25, kind: 'fusion'
-      });
-    }
-  }
+  // Cutscenes are strictly reserved for Special Cast (Z / Special Cast button)
   const moveMode = st.movement.id === 'default'
     ? (st.mod.id === 'homing' ? 'homing' : st.form.id === 'spiral' ? 'spiral' : st.mod.id === 'bounce' ? 'bounce' : 'straight')
     : st.movement.id;
@@ -8527,7 +8544,7 @@ function launchSpellPayload(ctx) {
     triggerDistortion(player.x, player.y + 1.0, player.z, 0.85 + chargeBoost * 0.55);
     triggerImpactEffect(impactMode, player.x + aim.x * 5, player.y, player.z + aim.z * 5, rad, st.duration, dmg, imp, st.el.id, st.rgb, st.rgb2);
     if (fusionId) triggerFusionEffect(fusionId, player.x + aim.x * 5, player.y, player.z + aim.z * 5, rad, st.duration, dmg, imp);
-    else if (st.mod.id === 'tornado') spawnForceField('fire_tornado', player.x + aim.x * 6, player.y, player.z + aim.z * 6, rad * 0.85, 3.6 * st.duration, st.rgb, st.el.id, dmg * 0.35, 18, 14);
+    else if (st.mod.id === 'tornado') spawnForceField('fire_tornado', player.x + aim.x * 6, player.y, player.z + aim.z * 6, Math.max(6.2, rad * 0.95), 4.2 * st.duration, st.rgb, st.el.id, dmg * 0.40, 24, 18, { rgb2: st.rgb2, dirX: aim.x, dirZ: aim.z });
     else if (st.mod.id === 'vortex') spawnForceField('black_hole', player.x + aim.x * 6, player.y + 1.8, player.z + aim.z * 6, rad * 0.95, 3.6 * st.duration, st.rgb, st.el.id, dmg * 0.4, 28, 4);
     for (const e of enemies) {
       if (e.dead) continue;
@@ -9533,21 +9550,102 @@ function update(dt) {
             applyDamage(e, 58, byId(ELEMENTS, ff.el), { id: 'repel' }, { id: 'balanced' }, ff, false);
           }
         }
+      } else if (ff.type === 'fire_tornado') {
+        // Finale ember radial scatter burst when the vortex dissipates!
+        spawnShockwave(ff.x, ff.y + 0.35, ff.z, ff.rgb2 || [1.0, 0.82, 0.28], ff.radius * 1.25, 0.48);
+        spawnGPUBurst(ff.x, ff.y + 3.2, ff.z, ff.rgb, 36, 15, 48, 0.72, 2.5, 5.5, { c2: ff.rgb2, kind: 2 });
+        if (typeof AW_ULTRA !== 'undefined') AW_ULTRA.spawnTerrainRing(ff.x, ff.z, ff.radius * 1.3, ff.rgb, 0.55, 0, 1.0);
       }
       forceFields.splice(i, 1); continue;
     }
-    // Swirling GPU particles inside Force Field
-    if (Math.random() < 0.85) {
+
+    // Traveling Fire Tornado gently stalks nearest living enemy/boss & follows terrain!
+    if (ff.type === 'fire_tornado') {
+      let _tgt = null, _best = 22;
+      if (typeof AW_ULTRA !== 'undefined' && AW_ULTRA.getBosses) {
+        for (const b of AW_ULTRA.getBosses()) {
+          if (!b.dead) { const d = Math.hypot(b.x - ff.x, b.z - ff.z); if (d < _best) { _best = d; _tgt = b; } }
+        }
+      }
+      if (!_tgt) {
+        for (const e of enemies) {
+          if (!e.dead && e.type !== 'dummy') { const d = Math.hypot(e.x - ff.x, e.z - ff.z); if (d < _best) { _best = d; _tgt = e; } }
+        }
+      }
+      if (_tgt) {
+        const tx = _tgt.x - ff.x, tz = _tgt.z - ff.z, td = Math.hypot(tx, tz) || 1;
+        ff.vx += ((tx / td) * 2.8 - ff.vx) * Math.min(1, dt * 1.8);
+        ff.vz += ((tz / td) * 2.8 - ff.vz) * Math.min(1, dt * 1.8);
+      }
+      ff.x = clamp(ff.x + (ff.vx || 0) * dt, -92, 92);
+      ff.z = clamp(ff.z + (ff.vz || 0) * dt, -92, 92);
+      ff.y = Math.max(getTerrainHeight(ff.x, ff.z) + 0.15, WATER_LEVEL + 0.05);
+
+      // Rising spiraling helical flame ribbons!
+      ff.ribbonT = (ff.ribbonT || 0) - dt;
+      if (ff.ribbonT <= 0 && typeof AW_ULTRA !== 'undefined' && AW_ULTRA.spawnRibbonTrail) {
+        ff.ribbonT = qualityLevel === 'low' ? 0.36 : 0.22;
+        const _arms = qualityLevel === 'low' ? 1 : 2;
+        for (let ar = 0; ar < _arms; ar++) {
+          const pts = [];
+          const a0 = simTime * 5.8 + (ff.seed || 0) + ar * Math.PI;
+          for (let k = 0; k < 10; k++) {
+            const u = k / 9;
+            const r = 0.95 + Math.pow(u, 1.45) * 4.4;
+            const ang = a0 + u * Math.PI * 2.35;
+            pts.push({ x: ff.x + Math.cos(ang) * r, y: ff.y + 0.3 + u * 9.8, z: ff.z + Math.sin(ang) * r });
+          }
+          AW_ULTRA.spawnRibbonTrail({ pts, col: ar === 0 ? (ff.rgb2 || [1.0, 0.86, 0.28]) : ff.rgb, width: ar === 0 ? 0.42 : 0.54, life: 0.42, ref: null });
+        }
+      }
+      // Rising heat shimmer & crackling fire roar audio
+      ff.heatT = (ff.heatT || 0) - dt;
+      if (ff.heatT <= 0 && typeof addHeatZone === 'function') {
+        ff.heatT = 0.34;
+        addHeatZone(ff.x, ff.y + 3.6, ff.z, Math.max(4.0, ff.radius * 0.65), 0.72, 0.42);
+      }
+      ff.sfxT = (ff.sfxT || 0) - dt;
+      if (ff.sfxT <= 0 && typeof AW_MASTERY !== 'undefined' && AW_MASTERY.playFireRoar) {
+        ff.sfxT = 0.92;
+        AW_MASTERY.playFireRoar(ff.x, ff.y + 2.0, ff.z, 0.72);
+      }
+      // Rich blackbody helical embers + flame wisps + crown soot puffs!
+      ff.emberT = (ff.emberT || 0) - dt;
+      if (ff.emberT <= 0) {
+        ff.emberT = qualityLevel === 'low' ? 0.08 : 0.045;
+        const _ang = simTime * 9.5 + rand() * 6.28;
+        const _u = rand();
+        const _rr = 0.75 + Math.pow(_u, 1.5) * 4.1;
+        const _px = ff.x + Math.cos(_ang) * _rr;
+        const _py = ff.y + 0.4 + _u * 9.4;
+        const _pz = ff.z + Math.sin(_ang) * _rr;
+        spawnGPUBurst(_px, _py, _pz, _u < 0.3 ? [1.0, 0.95, 0.72] : ff.rgb, 2, 3.8, 34 + _u * 26, 0.46, -5.2, 6.2, { c2: ff.rgb2, kind: 1 });
+        spawnGPUBurst(_px, _py, _pz, [1.0, 0.92, 0.48], 1, 6.5, 18, 0.58, -3.5, 8.5, { c2: ff.rgb, kind: 2 });
+        if (Math.random() < 0.35) {
+          spawnGPUBurst(ff.x + Math.cos(_ang) * 3.8, ff.y + 9.2, ff.z + Math.sin(_ang) * 3.8, [0.16, 0.12, 0.11], 1, 3.2, 66, 0.95, -2.8, 2.2, { kind: 3, alpha: 0.48 });
+        }
+        if (debris.length < 85 && Math.random() < 0.24) {
+          debris.push({
+            x: ff.x + Math.cos(_ang) * 1.4, y: ff.y + 0.8 + rand() * 3.2, z: ff.z + Math.sin(_ang) * 1.4,
+            vx: -Math.sin(_ang) * 11, vy: 8 + rand() * 6, vz: Math.cos(_ang) * 11,
+            rx: rand() * 6, ry: rand() * 6, rz: rand() * 6,
+            vrx: (rand() - 0.5) * 14, vry: (rand() - 0.5) * 14, vrz: (rand() - 0.5) * 14,
+            sx: 0.14 + rand() * 0.14, sy: 0.12 + rand() * 0.14, sz: 0.14 + rand() * 0.14,
+            col: Math.random() < 0.5 ? ff.rgb : [0.22, 0.16, 0.14], glow: 0.58, life: 0.85 + rand() * 0.45, maxLife: 1.3,
+          });
+        }
+      }
+    } else if (Math.random() < 0.85) {
       const a = rand() * Math.PI * 2;
       const rr = rand() * ff.radius * 0.75;
-      const hy = (ff.type === 'fire_tornado' || ff.type === 'blizzard') ? rand() * 7.5 : (rand() - 0.5) * 3.5;
+      const hy = ff.type === 'blizzard' ? rand() * 7.5 : (rand() - 0.5) * 3.5;
       spawnGPUBurst(ff.x + Math.cos(a)*rr, ff.y + hy, ff.z + Math.sin(a)*rr, ff.rgb, 2, 4.5, 42, 0.45, -1.5, ff.liftForce * 0.25);
     }
     if (ff.type === 'eclipse' && Math.random() < 0.28) {
       const a = rand() * Math.PI * 2;
       spawnLightning(ff.x, ff.y, ff.z, ff.x + Math.cos(a)*ff.radius, ff.y + (rand()-0.5)*4, ff.z + Math.sin(a)*ff.radius, [1.0, 0.86, 0.32], 0.2, 1.3);
     }
-    // Apply pull/swirl/lift forces to enemies, rigid bodies & trees!
+    // Apply pull/swirl/lift forces to enemies, bosses, rigid bodies & trees!
     ff.tick -= dt;
     const doDmg = ff.tick <= 0;
     if (doDmg) ff.tick = 0.38;
@@ -9557,10 +9655,18 @@ function update(dt) {
       const d = Math.hypot(dx, dz);
       if (d < ff.radius && d > 0.6) {
         const pull = ff.pullForce * (1.0 - d / ff.radius * 0.5);
-        e.vx += (dx/d * pull - dz/d * pull * 0.55) * dt;
-        e.vz += (dz/d * pull + dx/d * pull * 0.55) * dt;
+        e.vx += (dx/d * pull - dz/d * pull * 0.72) * dt;
+        e.vz += (dz/d * pull + dx/d * pull * 0.72) * dt;
+        if (ff.type === 'fire_tornado') {
+          e.airY = Math.min(5.2, (e.airY || 0) + dt * 5.2);
+          e.vy = Math.max(e.vy || 0, 2.8);
+          e.airSpin = (e.airSpin || 0) + dt * 8.5;
+        }
         if (doDmg) applyDamage(e, ff.dmgPerSec * 0.38, byId(ELEMENTS, ff.el), { id: 'none' }, { id: 'balanced' }, ff, false);
       }
+    }
+    if (doDmg && ff.type === 'fire_tornado' && typeof AW_ULTRA !== 'undefined' && AW_ULTRA.damageBossesInRadius) {
+      AW_ULTRA.damageBossesInRadius(ff.x, ff.y + 1.8, ff.z, ff.radius + 1.5, Math.round(ff.dmgPerSec * 0.42), 'ember');
     }
     for (const b of rigidBodies) {
       if (b.dead) continue;
@@ -10391,7 +10497,7 @@ function explodeProjectile(p) {
     triggerDistortion(p.x, p.y, p.z, heavy ? 0.82 : 0.38);
   }
   if (heavy) {
-    if (p.mod.id === 'tornado') spawnForceField('fire_tornado', p.x, p.y, p.z, p.radius * 0.9, 3.8 * (p.duration||1), rgb, p.el.id, p.dmg * 0.36, 18, 14);
+    if (p.mod.id === 'tornado') spawnForceField('fire_tornado', p.x, p.y, p.z, Math.max(6.2, p.radius * 1.0), 4.2 * (p.duration||1), rgb, p.el.id, p.dmg * 0.42, 24, 18, { rgb2, dirX: p.vx, dirZ: p.vz });
     else if (p.mod.id === 'vortex') spawnForceField('black_hole', p.x, p.y + 1.5, p.z, p.radius * 1.1, 3.5 * (p.duration||1), rgb, p.el.id, p.dmg * 0.38, 28, 4);
     for (const e of enemies) {
       if (e.dead || p.hitSet.has(e)) continue;
@@ -11515,8 +11621,19 @@ function render() {
   if (charStudioOpen) {
     const isNarrow = canvas.clientWidth <= 760;
     if (isNarrow) {
-      // Shift look target down so full hero (boots to staff/hat tip) sits cleanly above the bottom sheet
-      eyeY -= 1.38; tgtY -= 1.38;
+      const _isPortrait = canvas.clientHeight > canvas.clientWidth;
+      if (_isPortrait) {
+        // Pull camera slightly back & tilt target down without dipping eyeY underground!
+        const _fx = eyeX - tgtX, _fz = eyeZ - tgtZ;
+        const _fl = Math.hypot(_fx, _fz) || 1;
+        eyeX = tgtX + (_fx / _fl) * Math.max(_fl, 6.8);
+        eyeZ = tgtZ + (_fz / _fl) * Math.max(_fl, 6.8);
+        eyeY = Math.max(eyeY + 0.15, getTerrainHeight(eyeX, eyeZ) + 1.15);
+        tgtY -= 1.05;
+      } else {
+        eyeY = Math.max(eyeY - 0.65, getTerrainHeight(eyeX, eyeZ) + 0.95);
+        tgtY -= 1.15;
+      }
     } else {
       // Shift look target slightly toward camera right so hero stands on left-center clear of right panel
       const fx = tgtX - eyeX, fz = tgtZ - eyeZ;
@@ -11562,7 +11679,9 @@ function render() {
   }
   for (let i = 0; i < forceFields.length; i++) {
     const ff = forceFields[i];
-    _pushDynLight(ff.x, ff.y + 1.5, ff.z, 2.75, ff.rgb, 10);
+    const _isFT = ff.type === 'fire_tornado';
+    const _fStr = _isFT ? (3.1 + Math.sin(simTime * 22 + (ff.seed || 0)) * 0.55) : 2.75;
+    _pushDynLight(ff.x, ff.y + (_isFT ? 2.8 : 1.5), ff.z, _fStr, ff.rgb, _isFT ? 15 : 10);
   }
   for (let i = 0; i < envPools.length; i++) {
     const ep = envPools[i];
@@ -12225,14 +12344,40 @@ function render() {
 
   // Animated Scrolling Fresnel Vortex Funnels & True Event-Horizon Black Holes / Eclipses!
   for (const ff of forceFields) {
-    if (ff.type === 'fire_tornado' || ff.type === 'blizzard') {
-      const altCol = ff.type === 'fire_tornado' ? [1.0, 0.76, 0.22] : [0.46, 0.86, 1.0];
-      const deepCol = ff.type === 'fire_tornado' ? (ff.rgb || [0.96, 0.30, 0.06]) : [0.22, 0.62, 0.98];
+    if (ff.type === 'fire_tornado') {
+      const _sd = ff.seed || 0;
+      const _lifeA = clamp(Math.min(1.0, ff.life / 0.65) * Math.min(1.0, (ff.maxLife - ff.life) / 0.28 + 0.25), 0, 1);
+      const _scPulse = 1.0 + Math.sin(simTime * 14 + _sd) * 0.055;
+      const deepCol = ff.rgb || [1.0, 0.36, 0.06];
+      const goldCol = ff.rgb2 || [1.0, 0.86, 0.28];
+      const _swX = Math.sin(simTime * 4.2 + _sd) * 0.065;
+      const _swZ = Math.cos(simTime * 3.6 + _sd) * 0.065;
+      // Outer wide deep-crimson turbulent flame sheath (alpha-blended for crisp non-blown-out silhouette in daylight & night!)
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      m4.trs(modelMat, ff.x, ff.y - 0.12, ff.z, _swX, simTime * 3.8, _swZ, 1.18 * _scPulse, 1.08 * _lifeA, 1.18 * _scPulse);
+      drawVfxMesh(MESH.vortexFunnel, modelMat, [Math.min(1, deepCol[0] * 0.72), deepCol[1] * 0.36, deepCol[2] * 0.25], deepCol, 0.68 * _lifeA, 0.36, 0.26, 2.1, 2, 0.22, 1.0);
+      // Ground swirling molten vortex halo
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      m4.trs(modelMat, ff.x, ff.y + 0.16, ff.z, 0.0, simTime * 7.2, 0.0, 2.15 * _scPulse, 0.32, 2.15 * _scPulse);
+      drawVfxMesh(MESH.halo, modelMat, deepCol, goldCol, 0.52 * _lifeA, 0.18, 0.22, 2.0, 3, 0.16, 1.0);
+      // Mid primary blazing helical flame column (crisp amber-gold spirals!)
+      m4.trs(modelMat, ff.x, ff.y - 0.08, ff.z, -_swX * 0.8, -simTime * 6.8, _swZ * 0.8, 0.78 * _scPulse, 1.16 * _lifeA, 0.78 * _scPulse);
+      drawVfxMesh(MESH.vortexFunnel, modelMat, deepCol, goldCol, 0.52 * _lifeA, 0.28, 0.20, 1.9, 2, 0.18, 1.0);
+      // Tight white-hot supersonic inner neck
+      m4.trs(modelMat, ff.x, ff.y, ff.z, _swX * 1.1, simTime * 11.4, -_swZ * 1.1, 0.36 * _scPulse, 1.24 * _lifeA, 0.36 * _scPulse);
+      drawVfxMesh(MESH.vortexFunnel, modelMat, goldCol, [1.0, 0.96, 0.82], 0.58 * _lifeA, 0.22, 0.16, 1.7, 2, 0.14, 1.0);
+      // Dark roaring soot smoke crown flaring at the top!
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      m4.trs(modelMat, ff.x, ff.y + 9.2 * _lifeA, ff.z, _swX, simTime * 2.2, _swZ, 4.6 * _scPulse, 1.45 * _lifeA, 4.6 * _scPulse);
+      drawVfxMesh(MESH.halo, modelMat, [0.13, 0.08, 0.07], [0.52, 0.16, 0.06], 0.52 * _lifeA, 0.24, 0.24, 1.8, 0, 0.22, 1.0);
+    } else if (ff.type === 'blizzard') {
+      const altCol = [0.46, 0.86, 1.0];
+      const deepCol = [0.22, 0.62, 0.98];
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       m4.trs(modelMat, ff.x, ff.y - 0.1, ff.z, Math.sin(simTime * 3) * 0.04, simTime * 4.6, Math.cos(simTime * 2.7) * 0.04, 0.92, 1.08, 0.92);
       drawVfxMesh(MESH.vortexFunnel, modelMat, deepCol, altCol, 0.74, 0.28, 0.22, 2.0, 2, 0.18, 1.0);
       m4.trs(modelMat, ff.x, ff.y, ff.z, -Math.sin(simTime * 4) * 0.05, -simTime * 6.2, Math.cos(simTime * 3.5) * 0.04, 0.54, 1.18, 0.54);
-      drawVfxMesh(MESH.vortexFunnel, modelMat, [1.0, 0.95, 0.78], altCol, 0.68, 0.20, 0.16, 1.8, 2, 0.14, 1.0);
+      drawVfxMesh(MESH.vortexFunnel, modelMat, [0.92, 0.98, 1.0], altCol, 0.68, 0.20, 0.16, 1.8, 2, 0.14, 1.0);
     } else if (ff.type === 'black_hole' || ff.type === 'eclipse') {
       const isBH = ff.type === 'black_hole';
       const sc = isBH ? 2.15 : 2.65;
@@ -15828,14 +15973,14 @@ const AW_ULTRA = (() => {
         if (d2 > r2 || d2 < 0.16) continue;
         const d = Math.sqrt(d2);
         const infl = 1.0 - d / r;
-        if (!blk.detached && infl > 0.36 && (ff.type === 'blackhole' || ff.type === 'tornado' || ff.type === 'firetornado')) {
+        if (!blk.detached && infl > 0.34 && (ff.type === 'black_hole' || ff.type === 'blackhole' || ff.type === 'tornado' || ff.type === 'fire_tornado' || ff.type === 'firetornado')) {
           detachRuinBlock(blk, 0, 2.2, 0, 3.2);
           evaluateStructuralCascade(blk, ff.x, ff.y, ff.z);
         }
         if (blk.detached) {
           blk.sleeping = false;
           const pull = (isPull ? 18.0 : -14.0) * infl * dt / Math.max(1.0, Math.sqrt(blk.mass * 0.35));
-          const swirl = (ff.type === 'tornado' || ff.type === 'firetornado' || ff.type === 'blizzard' ? 22.0 : 12.0) * infl * dt;
+          const swirl = (ff.type === 'tornado' || ff.type === 'fire_tornado' || ff.type === 'firetornado' || ff.type === 'blizzard' ? 26.0 : 12.0) * infl * dt;
           const nx = dx / d;
           const nz = dz / d;
           blk.vx += nx * pull - nz * swirl;
@@ -17933,8 +18078,8 @@ const AW_ULTRA = (() => {
         const ff = forceFields[i];
         if (!ff || ff.life <= 0) continue;
         const o = slot * 4;
-        const isBH = ff.type === 'blackhole' || ff.type === 'eclipse';
-        const isTorn = ff.type === 'tornado' || ff.type === 'firetornado' || ff.type === 'blizzard';
+        const isBH = ff.type === 'black_hole' || ff.type === 'blackhole' || ff.type === 'eclipse';
+        const isTorn = ff.type === 'tornado' || ff.type === 'fire_tornado' || ff.type === 'firetornado' || ff.type === 'blizzard';
         fieldUniformData[o] = ff.x;
         fieldUniformData[o + 1] = ff.y + 1.8;
         fieldUniformData[o + 2] = ff.z;
@@ -19013,13 +19158,12 @@ const AW_ZENITH = (() => {
   };
 
   function triggerCinematic(caption = '', duration = 2.2, fovPulse = 4.5, slowMo = 0) {
-    cineState.barsTimer = Math.max(cineState.barsTimer, duration);
-    cineState.caption = caption || cineState.caption;
+    // Keep punchy FOV & subtle toast without black cutscene bars (Special Cast only!)
     cineState.fovPunch = Math.max(cineState.fovPunch, fovPulse);
     if (slowMo > 0) cineState.slowMoTimer = Math.max(cineState.slowMoTimer, slowMo);
-    document.body.classList.add('aw-cine-active');
-    const capEl = document.getElementById('aw-cine-caption');
-    if (capEl && caption) capEl.textContent = caption;
+    if (caption && typeof showToast === 'function' && (typeof AW_CINEMA === 'undefined' || !AW_CINEMA.isActive())) {
+      showToast(caption);
+    }
   }
 
   function updateCinematic(dt) {
@@ -19034,7 +19178,9 @@ const AW_ZENITH = (() => {
       cineState.barsTimer -= dt;
       if (cineState.barsTimer <= 0) {
         cineState.barsTimer = 0;
-        document.body.classList.remove('aw-cine-active');
+        if (typeof AW_CINEMA === 'undefined' || !AW_CINEMA.isActive()) {
+          document.body.classList.remove('aw-cine-active');
+        }
       }
     }
 
@@ -19897,8 +20043,10 @@ const AW_RADIANCE = (() => {
         }
       }
 
-      vec4 prev = validReproj ? texture2D(uPrevPT, prevUV) : vec4(giCol, skyAO);
-      float blend = validReproj ? 0.24 : 1.0;
+      float _edgeDist = min(min(prevUV.x, 1.0 - prevUV.x), min(prevUV.y, 1.0 - prevUV.y));
+      float _reprojW = validReproj ? smoothstep(0.006, 0.09, _edgeDist) : 0.0;
+      vec4 prev = _reprojW > 0.01 ? texture2D(uPrevPT, prevUV) : vec4(giCol, skyAO);
+      float blend = mix(1.0, 0.28, _reprojW);
       vec3 accumCol = mix(prev.rgb, giCol, blend);
       float accumAO = mix(prev.a, skyAO, blend);
       gl_FragColor = vec4(accumCol, accumAO);
@@ -19912,6 +20060,7 @@ const AW_RADIANCE = (() => {
   let ptW = 0, ptH = 0;
   let ptFrame = 0;
   let lastCamYaw = 0, lastCamPitch = 0, lastCamX = 0, lastCamZ = 0;
+  let lastTimeModeIdx = -1, lastGradeId = '';
 
   const camRight = new Float32Array(3);
   const camUp = new Float32Array(3);
@@ -19992,7 +20141,12 @@ const AW_RADIANCE = (() => {
     if (!ensurePTFBOs(fullW, fullH)) return null;
     const isMobOrMed = (typeof isTouchDevice !== 'undefined' && isTouchDevice) || qualityLevel === 'med';
     // Alternate-frame temporal reuse on Med/mobile cuts PT GPU work in half with zero flicker!
-    if (isMobOrMed && ptFrame > 1 && (ptFrame & 1) === 1 && Math.abs(cam.yaw - lastCamYaw) < 0.08 && Math.abs(cam.pitch - lastCamPitch) < 0.06) {
+    const _curTm = typeof timeModeIdx === 'number' ? timeModeIdx : 0;
+    const _camJump = Math.abs(cam.yaw - lastCamYaw) > 0.22 || Math.abs(cam.pitch - lastCamPitch) > 0.18 || Math.hypot(cam.x - lastCamX, cam.z - lastCamZ) > 3.2;
+    const _envChanged = (_curTm !== lastTimeModeIdx) || (activeGradeId !== lastGradeId);
+    if (_camJump || _envChanged) ptFrame = 0;
+    lastTimeModeIdx = _curTm; lastGradeId = activeGradeId;
+    if (isMobOrMed && ptFrame > 1 && (ptFrame & 1) === 1 && !_camJump && !_envChanged) {
       ptFrame = (ptFrame % 64) + 1;
       return ptFBOs[ptReadIdx].tex;
     }
@@ -21011,19 +21165,19 @@ const AW_MASTERY = (() => {
         });
       }
     };
-    if (typeof AW_CINEMA !== 'undefined') {
-      AW_CINEMA.playSpecialCutscene({
-        title: 'Cataclysm Zenith',
-        subtitle: `${cs.fullName} · Ultimate Surge`,
-        crest: cs.icon || '✦',
-        col: cs.col, col2: cs.col2, elId: _ultEl,
-        duration: 2.05, kind: 'ultimate',
-        onRelease: fireUltDetonation,
-      });
-    } else {
-      if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.triggerCinematic('CATACLYSM ZENITH · ULTIMATE', 2.4, 7.0, 0.35);
-      fireUltDetonation();
-    }
+    // Ultimate executes immediately with zero cutscene hijack (cutscenes are Special Cast only!)
+    player.castAnim = Math.max(player.castAnim, 0.72);
+    player.castDur = 0.72;
+    player.castTotal = 0.72;
+    player.castElapsed = 0;
+    player.castType = cs.id === 'frost' ? 'nova' : cs.id === 'spellblade' ? 'beam' : 'meteor';
+    player.castRgb1 = cs.col;
+    player.castRgb2 = cs.col2;
+    if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.triggerCinematic('CATACLYSM ZENITH!', 1.2, 6.5, 0.0);
+    screenShake = Math.max(screenShake, 0.42);
+    chromaPulse = Math.max(chromaPulse, 0.52);
+    if (typeof triggerHitStop === 'function') triggerHitStop(0.055, 0.55, 0.85, 0, 0);
+    fireUltDetonation();
     updateDockUI();
     return true;
   }
@@ -21376,6 +21530,12 @@ const AW_CINEMA = (() => {
           AW_ULTRA.emitVoidImplosion(tx, ty + 1.5, tz, 1.4, st.col, st.col2);
         } else if (st.elId === 'light') {
           AW_ULTRA.emitRadiantSupernova(tx, ty + 1.6, tz, 1.25);
+        } else if (st.isTornado) {
+          if (typeof spawnForceField === 'function') {
+            spawnForceField('fire_tornado', tx, ty, tz, 10.5, 5.2, st.col, st.elId, 28, 28, 20, { rgb2: st.col2, dirX: fx, dirZ: fz });
+          }
+          if (typeof spawnEnvPool === 'function') spawnEnvPool('fire', tx, tz, 6.8, 4.6, st.col);
+          AW_ULTRA.emitFireStorm(tx, ty + 0.8, tz, 1.35, st.col, st.col2);
         } else {
           AW_ULTRA.emitFireStorm(tx, ty + 0.7, tz, 1.35, st.col, st.col2);
         }
@@ -21399,6 +21559,7 @@ const AW_CINEMA = (() => {
     st.col = opts.col || [1.0, 0.74, 0.24];
     st.col2 = opts.col2 || [0.46, 0.94, 1.0];
     st.elId = opts.elId || 'ember';
+    st.isTornado = !!opts.isTornado;
     st.baseYaw = player.yaw;
     st.fxFired = false;
     st.onRelease = typeof opts.onRelease === 'function' ? opts.onRelease : null;
@@ -21427,6 +21588,7 @@ const AW_CINEMA = (() => {
       col: (sp && sp.rgb) || cs.col,
       col2: (sp && sp.rgb2) || cs.col2,
       elId: (sp && sp.el && sp.el.id) || 'ember',
+      isTornado: !!(sp && ((sp.fusion && sp.fusion.id === 'fire_tornado') || (sp.mod && sp.mod.id === 'tornado' && sp.el && sp.el.id === 'ember'))),
       duration: 1.95,
       kind: 'special',
     });
@@ -21434,11 +21596,14 @@ const AW_CINEMA = (() => {
 
   function skip() {
     if (!st.active) return;
-    if (!st.fxFired && st.onRelease) {
+    if (!st.fxFired) {
       st.fxFired = true;
-      const _cb = st.onRelease;
-      st.onRelease = null;
-      _cb();
+      emitStageBurst('release');
+      if (st.onRelease) {
+        const _cb = st.onRelease;
+        st.onRelease = null;
+        _cb();
+      }
     } else {
       st.onRelease = null;
     }
