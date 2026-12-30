@@ -3020,7 +3020,7 @@ const ELEMENTS = [
 const FUSION_COMBOS = {
   fire_tornado: {
     id: 'fire_tornado', pair: ['ember', 'wind'], name: 'Fire Tornado', icon: '🌪️🔥',
-    color: '#ff6a1a', rgb: [1.0, 0.42, 0.10], desc: 'Swirling flame vortex lifts & burns everything',
+    color: '#ff6a1a', rgb: [1.0, 0.42, 0.10], desc: 'Launch a fire spiral that lifts and burns foes. You stay in place.',
     fieldType: 'fire_tornado', form: 'orb', mod: 'tornado',
   },
   electrocution: {
@@ -3237,8 +3237,17 @@ function generateSpellName(el, el2, form, mod) {
 
 function getDefaultColors(el, el2, fusion) {
   const hex1 = fusion ? fusion.color : el.color;
-  const hex2 = el2 ? el2.color : el.accent;
+  const hex2 = fusion?.id==='fire_tornado' ? '#ffd166' : el2 ? el2.color : el.accent;
   return { hex1, hex2 };
+}
+
+// A saved fusion may still carry Warp, even with a custom Orb name.
+function isFireTornado(r) {
+  return (r.element==='ember' && (r.element2==='wind' || r.modifier==='tornado' || r.impact==='tornado')) ||
+         (r.element==='wind' && r.element2==='ember');
+}
+function spellForm(r) {
+  return r.form==='blink' && isFireTornado(r) ? 'orb' : r.form;
 }
 
 function computeSpellStats(recipe) {
@@ -3246,7 +3255,7 @@ function computeSpellStats(recipe) {
   const el2Id = recipe.element2 && recipe.element2 !== 'none' && recipe.element2 !== recipe.element ? recipe.element2 : 'none';
   const el2 = el2Id !== 'none' ? byId(ELEMENTS, el2Id) : null;
   const fusion = detectFusion(el.id, el2Id);
-  const form = byId(FORMS, recipe.form);
+  const form = byId(FORMS, spellForm(recipe));
   const mod = byId(MODIFIERS, recipe.modifier);
   const cat = byId(CATALYSTS, recipe.catalyst);
   const movement = byId(MOVEMENTS, recipe.movement || 'default');
@@ -3284,6 +3293,7 @@ function computeSpellStats(recipe) {
   const _cd = +(cd * (_mb ? _mb.getCdMul() : 1.0)).toFixed(2);
   const _radius = +(radius * (_zb ? _zb.radMul : 1.0) * (_mb ? _mb.getRadMul() : 1.0)).toFixed(1);
   return {
+    fireTornado: isFireTornado(recipe),
     el, el2, fusion, form, mod, cat, movement, impact,
     size, speedMul, amount, density, duration, impulse, instability,
     dmg: _dmg, mana: _mana, cd: _cd, radius: _radius, speed: speed * (_mb ? _mb.getStyle().spdMul : 1), hex1, hex2, rgb, rgb2,
@@ -5435,6 +5445,163 @@ const progSky = createProg(SKY_VS, SKY_FS);
 const progWater = createProg(WATER_VS, WATER_FS);
 const progPart = createProg(PART_VS, PART_FS);
 const progVFX = createProg(VFX_VS, VFX_FS);
+// Fire Tornado. One immutable UV grid for the twisting sheet and one batch
+// for the open spirals, suction arcs and rising cinders. No per-frame uploads.
+const vortexProgram = createProg(`${FPREC}
+  attribute vec3 aPos;
+  uniform mat4 uVP;
+  uniform vec3 uBase;
+  uniform vec4 uPhase; // local time, seed, growth, dissipation
+  uniform vec2 uSize;
+  uniform vec2 uDrift;
+  varying vec3 vUV;
+  varying float vGlow;
+  const float TAU = 6.2831853;
+  void main() {
+    float t = uPhase.x;
+    float s = uPhase.y;
+    float g = uPhase.z;
+    float end = uPhase.w;
+    float id = aPos.z;
+    float u = aPos.x;
+    float h = aPos.y;
+    float side = u*2.0-1.0;
+    float a = TAU*u;
+    float expand = 1.0;
+    float y = 0.0;
+    vGlow = 1.0;
+    vUV = aPos;
+    if (id > 7.5) {
+      // Individual curved spark streaks with a narrow, tapered tail.
+      float seed = fract(id*0.618034);
+      float life = fract(t*(0.52+seed*0.57)+id*0.277);
+      h = life*0.94 + h*0.047;
+      a = id*2.4+t*3.1+h*4.5+side*0.035*(1.0-aPos.y*0.82);
+      expand = 1.08+seed*1.15;
+      vGlow = sin(life*3.14159);
+    } else if (id > 4.5) {
+      // Ground spiral broadens at ignition, then pulls inward.
+      a = (id-5.0)*TAU/3.0+t*4.2+h*3.8+s;
+      expand = 1.1+5.8*(1.0-h)+side*0.26;
+      y = 0.15+0.32*h*h+side*0.07;
+      h = 0.0;
+    } else if (id > 0.5) {
+      float span = sin(h*3.14159);
+      a = (id-1.0)*TAU/4.0+t*3.8-h*9.5+s+0.34*sin(9.0*h-t*3.0+id);
+      a += side*0.13*span;
+      expand = 1.15+0.16*sin(11.0*h+id-t*3.0)+0.14*side*span;
+      y = side*(0.06+0.16*span);
+    }
+    float spin = a + h*5.8 - t*3.1 + s;
+    float r = 0.59 + 2.86*h*h + 0.18*sin(3.14159*h)
+              + 0.62*exp(-16.0*h);
+    r *= 1.0 + 0.105*sin(spin*3.0) + 0.064*sin(spin*5.0-8.0*h+t*2.8);
+    float width = (0.44+0.56*g)*(1.0-0.78*end);
+    vec2 axis = vec2(sin(6.5*h-2.8*t+s),cos(7.0*h-2.4*t+s))*h*0.65;
+    axis -= uDrift*h*h*0.36;
+    vec2 radial = vec2(cos(a),sin(a))*r*expand;
+    vec2 xz = (axis + radial*width)*uSize.x;
+    float lip = 0.062*sin(4.0*spin)+0.042*cos(7.0*spin+3.0*t);
+    y += (h+lip*h*h*h)*uSize.y*(0.055+0.945*g)*(1.0-0.34*end);
+    y += end*end*1.8;
+    gl_Position = uVP*vec4(uBase + vec3(xz.x,y,xz.y),1.0);
+  }
+`, `${FPREC}
+  uniform sampler2D uTexNoise;
+  uniform vec4 uPhase;
+  uniform vec3 uFire;
+  uniform vec3 uGold;
+  varying vec3 vUV;
+  varying float vGlow;
+  void main() {
+    float t = uPhase.x;
+    float h = vUV.y;
+    float id = vUV.z;
+    float fade = (1.0-uPhase.w)*(0.32+0.68*uPhase.z);
+    float side = abs(vUV.x*2.0-1.0);
+    if (id > 0.5) {
+      float strand = 1.0-smoothstep(0.05,1.0,side);
+      float arc = sin(h*3.14159);
+      float pulse = 0.51+0.40*sin(h*16.0-t*5.1+id*3.0);
+      float energy = id > 7.5 ? (1.0-h)*vGlow*1.75 : arc*pulse;
+      vec3 col = mix(uFire,uGold,strand);
+      col = mix(col,vec3(1.0,0.96,0.74),strand*strand*0.74);
+      gl_FragColor = vec4(col,fade*strand*energy);
+      return;
+    }
+    // Wrap the horizontal coordinate at integral periods to hide the UV seam.
+    float a = vUV.x+uPhase.y*0.159155;
+    vec2 flow = vec2(a+h*0.89-t*0.46,h*1.26-t*0.74);
+    vec3 curl = texture2D(uTexNoise,flow).rgb-0.5;
+    vec3 n = texture2D(uTexNoise,flow*vec2(3.0,2.3)+curl.rb*0.32+vec2(0.0,t*0.19)).rgb-0.5;
+    float tongues = sin(18.84956*(a+h*0.94-t*0.54)+curl.r*6.5+n.r*3.2);
+    float heat = 0.62-0.48*h + tongues*0.19 + curl.r*0.89 + n.r*0.59 + n.b*0.41;
+    float crown = h - curl.r*0.40 - n.r*0.22 - tongues*0.062;
+    float coverage = (1.0-smoothstep(0.68,1.01,crown))*smoothstep(0.02,0.24,heat);
+    coverage *= smoothstep(0.0,0.08,h)*(1.0-smoothstep(0.90,1.0,h));
+    vec3 coal = vec3(0.13,0.025,0.035);
+    vec3 red = mix(vec3(0.86,0.048,0.012),uFire,0.24);
+    vec3 col = mix(coal,red,smoothstep(0.08,0.37,heat));
+    col = mix(col,uFire,smoothstep(0.34,0.62,heat));
+    col = mix(col,uGold,smoothstep(0.57,0.80,heat));
+    col = mix(col,vec3(1.0,0.98,0.80),smoothstep(0.76,1.0,heat));
+    gl_FragColor = vec4(col,fade*coverage*0.96);
+  }
+`);
+
+function makeVortexGrid(low) {
+  const data = [];
+  function sheet(layer, cols, rows) {
+    for (let r=0; r<rows; r++) for (let c=0; c<cols; c++) {
+      const l=c/cols, u=(c+1)/cols, b=r/rows, t=(r+1)/rows;
+      data.push(l,b,layer, l,t,layer, u,t,layer, l,b,layer, u,t,layer, u,b,layer);
+    }
+  }
+  sheet(0, low ? 18 : 32, low ? 15 : 26);
+  const body = data.length/3;
+  for (let i=1; i<=7; i++) {
+    if (low && (i===2 || i===4)) continue;
+    sheet(i,1,i>4 ? 16 : low ? 24 : 42);
+  }
+  for (let i=0; i<(low ? 30 : 84); i++) sheet(i+8,1,1);
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+  return {buffer,body,total:data.length/3};
+}
+const vortexGrids = [makeVortexGrid(false),makeVortexGrid(true)];
+function drawFireVortices() {
+  const u = vortexProgram.uniforms;
+  let bound = false;
+  const grid = vortexGrids[qualityLevel === 'low' || forceFields.length>3 ? 1 : 0];
+  for (const ff of forceFields) {
+    if (!ff.flame) continue;
+    if (!bound) {
+      gl.useProgram(vortexProgram.p);
+      gl.disableVertexAttribArray(1);
+      gl.bindBuffer(gl.ARRAY_BUFFER,grid.buffer);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+      gl.uniformMatrix4fv(u.uVP,false,vpMat);
+      gl.uniform1i(u.uTexNoise,6);
+      bound = true;
+    }
+    const age = ff.maxLife-ff.life;
+    const size = ff.flame.scale;
+    gl.uniform3f(u.uBase,ff.x,ff.y-0.09,ff.z);
+    gl.uniform4f(u.uPhase,age,ff.seed,ff.flame.grow,ff.flame.end);
+    gl.uniform2f(u.uSize,size,8.6*Math.sqrt(size));
+    gl.uniform2f(u.uDrift,ff.vx,ff.vz);
+    gl.uniform3fv(u.uFire,ff.rgb);
+    gl.uniform3fv(u.uGold,ff.rgb2);
+    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLES,0,grid.body);
+    gl.blendFunc(gl.SRC_ALPHA,gl.ONE);
+    gl.drawArrays(gl.TRIANGLES,grid.body,grid.total-grid.body);
+  }
+  if (bound) gl.useProgram(progVFX.p);
+}
+
 const progGPUPart = createProg(GPU_PART_VS, GPU_PART_FS);
 const progBlur = createProg(POST_VS, BLUR_FS);
 const progPost = createProg(POST_VS, POST_FS);
@@ -7810,7 +7977,93 @@ function shatterBody(b, hitVx = 0, hitVy = 4, hitVz = 0) {
   props.forEach(([k, x, z]) => spawnRigidBody(k, x, z));
 })();
 
-// Spawn a persistent 3D Force Field (Tornado, Black Hole, Blizzard, Eclipse, Collapsing Fireball!)
+// Collision and off-screen simulation use the same envelope as the shader.
+function updateFlameColumn(ff, dt) {
+  const f = ff.flame;
+  const age = ff.maxLife - ff.life;
+  f.grow = smoothStep01(age/0.48) + 0.10*Math.sin(Math.PI*smoothStep01((age-0.26)/0.46));
+  f.end = smoothStep01(1-ff.life/0.66);
+  const strength = Math.min(1,f.grow)*(1-f.end);
+
+  // Acquire once per short interval. Never use the caster's current yaw
+  // after release. Preserve the last heading if a target disappears.
+  f.seek -= dt;
+  if (f.seek <= 0) {
+    f.seek = 0.15;
+    f.target = null;
+    let best = 22;
+    for (const group of [AW_ULTRA.getBosses(),enemies]) {
+      for (const e of group) {
+        if (e.dead || e.state==='dying' || e.type==='dummy') continue;
+        const d = Math.hypot(e.x-ff.x,e.z-ff.z);
+        if (d < best) { best=d; f.target=e; }
+      }
+      if (f.target) break;
+    }
+  }
+  if (f.target && !f.target.dead && f.target.state!=='dying') {
+    const dx=f.target.x-ff.x, dz=f.target.z-ff.z;
+    const speed=2.8/Math.max(2.5,Math.hypot(dx,dz));
+    const steer=1-Math.exp(-dt*2.7);
+    ff.vx=lerp(ff.vx,dx*speed,steer);
+    ff.vz=lerp(ff.vz,dz*speed,steer);
+  }
+  ff.x=clamp(ff.x+ff.vx*dt*strength,-124,124);
+  ff.z=clamp(ff.z+ff.vz*dt*strength,-124,124);
+  ff.y=Math.max(getTerrainHeight(ff.x,ff.z),WATER_LEVEL)+0.09;
+  ff.heatT-=dt;
+  ff.sfxT-=dt;
+  ff.emberT-=dt;
+  if (ff.heatT<=0 && strength>0.25) {
+    ff.heatT=0.32;
+    addHeatZone(ff.x,ff.y+2.6,ff.z,3.6*f.scale,0.44*strength,0.38);
+  }
+  if (ff.sfxT<=0 && ff.life>0.6) {
+    ff.sfxT=1.12;
+    AW_MASTERY.playFireRoar(ff.x,ff.y+2,ff.z,0.62);
+  }
+  if (ff.emberT<=0 && strength>0.16) {
+    ff.emberT=qualityLevel==='low' ? 0.14 : 0.07;
+    const a=age*7.1+ff.seed, c=Math.cos(a), s=Math.sin(a);
+    spawnPoolParticle(glowPool,{
+      x:ff.x+c*f.scale, y:ff.y+0.28, z:ff.z+s*f.scale,
+      vx:-s*5, vy:5+rand()*3, vz:c*5,
+      c1:ff.rgb2,c2:ff.rgb,alpha:strength,size:25,growRate:-0.7,
+      life:0.49,grav:-2,drag:1.2,turb:2.4,kind:1
+    });
+    if (qualityLevel!=='low' && f.grow>0.8) {
+      spawnPoolParticle(smokePool,{
+        x:ff.x+c*2.2*f.scale-ff.vx*0.26, y:ff.y+6.55*Math.sqrt(f.scale)*f.grow, z:ff.z+s*2.2*f.scale-ff.vz*0.26,
+        vx:c*1.8-s,vy:2.2,vz:s*1.8+c,c1:[0.52,0.17,0.08],c2:[0.10,0.07,0.09],
+        alpha:0.42*strength,size:60,growRate:1.6,life:0.98,grav:-1.4,drag:1.5,turb:1.4,kind:3
+      });
+    }
+  }
+}
+
+// Wind the staff across the chest, drive the palm forward on release,
+// then let the wrist and coat settle after the torso.
+function flameCastPose(pose,t) {
+  const wind=smoothStep01(t/0.09)*(1-smoothStep01((t-0.09)/0.09));
+  const cast=smoothStep01((t-0.07)/0.105)*(1-smoothStep01((t-0.21)/0.59));
+  const follow=smoothStep01((t-0.18)/0.25)*(1-smoothStep01((t-0.43)/0.57));
+  pose.phase=t<0.12?'gather':t<0.32?'thrust':'recover';
+  pose.bodyTwist=-0.44*wind+0.56*cast-0.10*follow;
+  pose.crouch=0.12*wind+0.055*cast;
+  pose.lean=-0.08*wind+0.22*cast;
+  pose.gripR+=0.20*wind-0.41*cast+0.10*follow;
+  pose.gripU+=0.32*wind+0.36*cast+0.18*follow;
+  pose.gripF+=-0.24*wind+0.38*cast;
+  pose.staffPitch+=-0.36*wind+1.06*cast+0.57*follow;
+  pose.leftR+=0.24*wind+0.31*cast-0.27*follow;
+  pose.leftU+=0.36*wind+0.53*cast+0.15*follow;
+  pose.leftF+=0.19*wind+0.59*cast;
+  pose.clothLift=0.37*cast+0.23*follow;
+  pose.headPitch=-0.09*wind+0.07*cast;
+  pose.showSigil=t<0.39;
+  return pose;
+}
+
 function spawnForceField(type, x, y, z, radius, duration, rgb, el, dmgPerSec = 18, pullForce = 16, liftForce = 0, extra = null) {
   if (forceFields.length > 8) forceFields.shift();
   const gy = Math.max(y, getTerrainHeight(x, z) + 0.35);
@@ -7830,6 +8083,12 @@ function spawnForceField(type, x, y, z, radius, duration, rgb, el, dmgPerSec = 1
   };
   forceFields.push(ff);
   if (type === 'fire_tornado') {
+    if (el==='ember') {
+      ff.flame={grow:0,end:0,scale:clamp(radius/8.5,0.70,1.48),seek:0,target:null};
+      ff.y=Math.max(getTerrainHeight(x,z),WATER_LEVEL)+0.09;
+      ff.sfxT=1.05;
+      spawnGroundGlow(x,ff.y,z,radius*0.69,rgb,0.68);
+    }
     if (typeof AW_ULTRA !== 'undefined') {
       AW_ULTRA.spawnTerrainRing(x, z, Math.max(5.5, radius * 0.95), rgb, 0.72, 0, 1.0);
       AW_ULTRA.spawnTerrainRing(x, z, Math.max(3.8, radius * 0.62), rgb2, 0.56, 2, 1.0);
@@ -7993,6 +8252,7 @@ function sanitizeRecipe(r) {
     runePts: Array.isArray(r.runePts) && r.runePts.length >= 6 ? r.runePts.slice(0, 32).map(p => ({ x: +Number(p.x || 0).toFixed(3), y: +Number(p.y || 0).toFixed(3) })) : null,
     name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 24) : '',
   };
+  base.form = spellForm(base);
   if (!base.name) base.name = generateSpellName(byId(ELEMENTS, base.element), base.element2, byId(FORMS, base.form), byId(MODIFIERS, base.modifier));
   return base;
 }
@@ -8444,12 +8704,28 @@ function spawnDome(x, y, z, rgb, maxR, life = 0.55) {
 }
 
 function triggerFusionEffect(fusionId, x, y, z, radius, duration, dmg, imp) {
+  return resolveFusion(fusionId, x, y, z, radius, duration, dmg, imp, null);
+}
+
+function resolveFusion(fusionId, x, y, z, radius, duration, dmg, imp, source) {
   const fc = FUSION_COMBOS[fusionId];
   const rgb = fc ? fc.rgb : [1.0, 0.65, 0.25];
   const colHex = fc ? fc.color : '#ffd166';
   const dur = 4.2 * duration;
   const rad = Math.max(radius, 8.5);
   spawnFloat(x, y + 3.0, z, fc ? `${fc.icon} ${fc.name.toUpperCase()}!` : fusionId.toUpperCase(), colHex, 20);
+  if (fusionId==='fire_tornado') {
+    const fire=source?.rgb || rgb;
+    const gold=source?.rgb2 || [1,0.84,0.28];
+    const ground=Math.max(getTerrainHeight(x,z),WATER_LEVEL);
+    spawnForceField('fire_tornado',x,ground,z,rad,Math.max(4.4,dur*1.15),fire,'ember',dmg*0.52,26,19,{
+      dirX:source?.vx ?? Math.sin(player.yaw),dirZ:source?.vz ?? Math.cos(player.yaw),rgb2:gold
+    });
+    spawnShockwave(x,ground+0.22,z,gold,rad*0.78,0.36);
+    spawnGPUBurst(x,ground+0.4,z,fire,qualityLevel==='low'?12:26,7,28,0.51,-2,5,{c2:gold,kind:2});
+    spawnEnvPool('fire',x,z,rad*0.72,dur,fire);
+    return;
+  }
   triggerDistortion(x, y + 1.0, z, fusionId === 'steam_explosion' || fusionId === 'black_hole' ? 1.55 : 1.05);
   triggerHitStop(0.055, 0.55, 0.85, (rand()-0.5)*0.8, 0.55);
   audio.playExplosion(x, y, z, 1.2);
@@ -8457,11 +8733,7 @@ function triggerFusionEffect(fusionId, x, y, z, radius, duration, dmg, imp) {
   deformGroundCrater(x, z, clamp(rad * 0.62, 3.8, 7.6), fusionId === 'steam_explosion' || fusionId === 'lava' ? 0.82 : 0.62, crEl, rgb);
   spawnDome(x, y, z, rgb, rad * 1.15, 0.62);
 
-  if (fusionId === 'fire_tornado') {
-    spawnForceField('fire_tornado', x, y, z, rad, Math.max(4.4, dur * 1.15), rgb || [1.0, 0.42, 0.1], 'ember', dmg * 0.52, 26, 19, { dirX: Math.sin(player.yaw), dirZ: Math.cos(player.yaw) });
-    spawnGPUBurst(x, y + 1, z, rgb || [1.0, 0.45, 0.12], 65, 14, 58, 0.95, -4, 11);
-    spawnEnvPool('fire', x, z, rad * 0.72, dur * 1.0, [1.0, 0.38, 0.08]);
-  } else if (fusionId === 'electrocution') {
+  if (fusionId === 'electrocution') {
     spawnGPUBurst(x, y + 1, z, [0.25, 0.92, 1.0], 50, 15, 44, 0.6, 2, 2);
     spawnEnvPool('electrified', x, z, rad * 0.9, dur * 0.75, [0.22, 0.88, 1.0]);
     const hitList = enemies.filter(e => !e.dead && Math.hypot(e.x - x, e.z - z) < rad + 6);
@@ -8534,12 +8806,12 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
     player.castDur = castTotal;
     player.castTotal = castTotal;
     player.castElapsed = 0;
-    player.castType = st.form.id;
+    player.castType = st.fireTornado ? 'fire_tornado' : st.form.id;
     player.castRgb1 = st.rgb;
     player.castRgb2 = st.rgb2;
     player.castRunePts = st.runePts || null;
     if (st.cat.id === 'echo' && slotIdx >= 0) {
-      echoQueue.push({ timer: 0.34, slotIdx });
+      echoQueue.push({ timer: 0.34, slotIdx, fireRecipe: st.fireTornado ? {...recipe} : null });
     }
   }
 
@@ -8567,7 +8839,7 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
   }
 
   // Stage 1b: Rapid inward pull + short compression pause before explosive release
-  const compressDelay = chargeBoost > 0.08 ? 0.05 : 0.105;
+  const compressDelay = st.fireTornado ? 0.115 : chargeBoost > 0.08 ? 0.05 : 0.105;
   const pullCount = chargeBoost > 0.08 ? 10 : 18;
   if (st.el.id === 'ember') {
     spawnGPUPull(ox, oy, oz, ox, oy, oz, st.rgb, pullCount, (32 + st.size * 12) * (0.85 + rand() * 0.3), compressDelay + 0.06, {
@@ -8603,12 +8875,16 @@ function launchSpellPayload(ctx) {
   if (st.sweep) AW_MASTERY.reaverSweep(st.sweep.step, st.el, st.sweep.counter);
 
   // Casting Recoil impulse & directional camera shake!
-  const recoil = Math.min(10, imp * 0.14 + chargeBoost * 3.2) * (st.sweep ? 0.24 : 1);
-  player.vx -= aim.x * recoil;
-  player.vz -= aim.z * recoil;
-  recoilOffset = Math.min(0.65, recoil * 0.08);
-  screenShake = Math.max(screenShake, 0.10 + chargeBoost * 0.22 + (unstable ? 0.18 : 0));
-  shakeDirX -= aim.x * 0.42; shakeDirY -= 0.22;
+  if (st.fireTornado) {
+    screenShake = Math.max(screenShake,0.045);
+  } else {
+    const recoil = Math.min(10, imp * 0.14 + chargeBoost * 3.2) * (st.sweep ? 0.24 : 1);
+    player.vx -= aim.x * recoil;
+    player.vz -= aim.z * recoil;
+    recoilOffset = Math.min(0.65, recoil * 0.08);
+    screenShake = Math.max(screenShake, 0.10 + chargeBoost * 0.22 + (unstable ? 0.18 : 0));
+    shakeDirX -= aim.x * 0.42; shakeDirY -= 0.22;
+  }
 
   // Cloth & hair impulse from casting!
   for (let i = 1; i < capeChain.length; i++) {
@@ -8648,7 +8924,10 @@ function launchSpellPayload(ctx) {
   const moveMode = st.movement.id === 'default'
     ? (st.mod.id === 'homing' ? 'homing' : st.form.id === 'spiral' ? 'spiral' : st.mod.id === 'bounce' ? 'bounce' : 'straight')
     : st.movement.id;
-  const impactMode = st.impact.id;
+  // Cyclone as both modifier and impact must still produce one field.
+  const hasColumn = fusionId==='fire_tornado' ||
+    (st.fireTornado && !fusionId && st.mod.id==='tornado' && !['beam','meteor'].includes(st.form.id));
+  const impactMode = hasColumn && st.impact.id==='tornado' ? 'default' : st.impact.id;
   const count = st.amount;
   const bounceCount = (moveMode === 'bounce' || st.mod.id === 'bounce') ? 3 : 0;
 
@@ -8667,7 +8946,7 @@ function launchSpellPayload(ctx) {
         x: ox, y: oy, z: oz,
         vx: dx * spd, vy: baseVy, vz: dz * spd,
         baseDirX: dx, baseDirZ: dz, baseSpeed: spd,
-        moveMode, impactMode, age: 0,
+        moveMode, impactMode, age: 0, flameSeed:st.fireTornado,
         dmg, radius: st.form.id === 'orb' ? rad : rad * 0.88,
         impulse: imp, duration: st.duration, sizeMul: st.size * sizeJitter,
         fusionId, rgb: st.rgb, rgb2: st.rgb2,
@@ -8682,7 +8961,9 @@ function launchSpellPayload(ctx) {
         spiralPhase: i * (Math.PI * 2 / Math.max(1, count)) + (rand() - 0.5) * 0.3, spiralAge: 0,
         el: st.el, el2: st.el2, mod: st.mod, cat: st.cat,
         bounces: bounceCount,
-        life: (st.form.id === 'orb' ? 2.8 : 2.1) * (0.75 + st.duration * 0.42),
+        // Plant a missed fire seed within view even when aimed above the horizon.
+        life: st.fireTornado && moveMode==='straight' ? (aim.target ? clamp(Math.hypot(aim.target.x-ox,aim.target.z-oz)+1,4,36) : 14)/Math.max(1,spd)
+          : (st.form.id === 'orb' ? 2.8 : 2.1) * (0.75 + st.duration * 0.42),
         hitSet: new Set(),
         trail: [],
       });
@@ -8714,7 +8995,7 @@ function launchSpellPayload(ctx) {
     applyRadialImpulse(player.x, player.y, player.z, rad * 1.2, imp * 1.35, dmg, st.el.id, st.mod.id === 'tornado' ? 12 : 6.5);
     triggerDistortion(player.x, player.y + 1.0, player.z, 0.85 + chargeBoost * 0.55);
     triggerImpactEffect(impactMode, player.x + aim.x * 5, player.y, player.z + aim.z * 5, rad, st.duration, dmg, imp, st.el.id, st.rgb, st.rgb2);
-    if (fusionId) triggerFusionEffect(fusionId, player.x + aim.x * 5, player.y, player.z + aim.z * 5, rad, st.duration, dmg, imp);
+    if (fusionId) resolveFusion(fusionId, player.x + aim.x * 5, player.y, player.z + aim.z * 5, rad, st.duration, dmg, imp, st);
     else if (st.mod.id === 'tornado') spawnForceField('fire_tornado', player.x + aim.x * 6, player.y, player.z + aim.z * 6, Math.max(6.2, rad * 0.95), 4.2 * st.duration, st.rgb, st.el.id, dmg * 0.40, 24, 18, { rgb2: st.rgb2, dirX: aim.x, dirZ: aim.z });
     else if (st.mod.id === 'vortex') spawnForceField('black_hole', player.x + aim.x * 6, player.y + 1.8, player.z + aim.z * 6, rad * 0.95, 3.6 * st.duration, st.rgb, st.el.id, dmg * 0.4, 28, 4);
     for (const e of enemies) {
@@ -8757,7 +9038,7 @@ function launchSpellPayload(ctx) {
           if (st.el.id === 'ember') spawnFireVFX(e.x, e.y + 0.9, e.z, st.rgb, st.rgb2, 1.05 * st.size, true);
           else spawnGPUBurst(e.x, e.y + 0.8, e.z, st.rgb, 18, 9, 40 * st.size, 0.42, 4, 2, { c2: st.rgb2 });
           triggerImpactEffect(impactMode, e.x, e.y, e.z, rad, st.duration, dmg, imp, st.el.id, st.rgb, st.rgb2);
-          if (fusionId) triggerFusionEffect(fusionId, e.x, e.y, e.z, rad * 1.4, st.duration, dmg, imp);
+          if (fusionId) resolveFusion(fusionId, e.x, e.y, e.z, rad * 1.4, st.duration, dmg, imp, st);
         }
       }
       for (const b of rigidBodies) {
@@ -9157,9 +9438,10 @@ function update(dt) {
   for (let i = echoQueue.length - 1; i >= 0; i--) {
     echoQueue[i].timer -= dt;
     if (echoQueue[i].timer <= 0) {
-      const idx = echoQueue[i].slotIdx;
+      const {slotIdx,fireRecipe} = echoQueue[i];
       echoQueue.splice(i, 1);
-      castSpell(idx, true);
+      if (fireRecipe) castSpellRecipe(fireRecipe,0,true,slotIdx);
+      else castSpell(slotIdx,true);
     }
   }
 
@@ -9425,7 +9707,7 @@ function update(dt) {
     p.life -= dt;
     p.age = (p.age || 0) + dt;
     if (p.life <= 0) {
-      if (p.isOrb) explodeProjectile(p);
+      if (p.isOrb || p.flameSeed) explodeProjectile(p);
       retireProjectile(i); continue;
     }
     if (p.targetScale) {
@@ -9475,6 +9757,18 @@ function update(dt) {
     if (p.trail) {
       p.trail.push({ x: p.x, y: p.y, z: p.z });
       if (p.trail.length > (qualityLevel === 'low' ? 6 : 11)) p.trail.shift();
+    }
+    if (p.flameSeed && (p.coilT=(p.coilT||0)-dt)<=0) {
+      p.coilT=qualityLevel==='low' ? 0.05 : 0.026;
+      const yaw=Math.atan2(p.vx,p.vz);
+      for (const side of [-1,1]) {
+        const phase=p.age*23, r=side*p.scale*0.85;
+        spawnPoolParticle(glowPool,{
+          x:p.x+Math.cos(yaw)*Math.cos(phase)*r,y:p.y+Math.sin(phase)*r,z:p.z-Math.sin(yaw)*Math.cos(phase)*r,
+          vx:0,vy:0.45,vz:0,c1:side>0?p.rgb2:p.rgb,c2:p.rgb,
+          alpha:0.95,size:26,growRate:-1.6,life:0.24,drag:1.0,grav:0,turb:0.3,kind:2
+        });
+      }
     }
     // Stage 3: Distinct Elemental TRAVEL VFX!
     const elId = p.el ? p.el.id : 'ember';
@@ -9621,7 +9915,7 @@ function update(dt) {
         if (p.isOrb) {
           applyDamage(e, p.dmg * 0.55, p.el, p.mod, p.cat, p);
           spawnGPUBurst(p.x, p.y, p.z, p.rgb || p.el.rgb, 14, 7, 38, 0.35, 3, 1);
-          if (p.hitSet.size >= 4) { explodeProjectile(p); hitDone = true; break; }
+          if (p.flameSeed || p.hitSet.size >= 4) { explodeProjectile(p); hitDone = true; break; }
         } else if (p.bounces > 0) {
           applyDamage(e, p.dmg, p.el, p.mod, p.cat, p);
           p.bounces--;
@@ -9680,7 +9974,7 @@ function update(dt) {
       audio.playExplosion(m.tx, m.ty, m.tz, 1.2);
       spawnGroundGlow(m.tx, m.ty + 0.14, m.tz, m.radius * 1.1, c2, 1.1);
       triggerImpactEffect(m.impactMode || 'default', m.tx, m.ty, m.tz, m.radius, m.duration || 1.0, m.dmg, m.impulse || 30, m.el.id, c1, c2);
-      if (m.fusionId) triggerFusionEffect(m.fusionId, m.tx, m.ty, m.tz, m.radius, m.duration || 1.0, m.dmg, m.impulse || 30);
+      if (m.fusionId) resolveFusion(m.fusionId, m.tx, m.ty, m.tz, m.radius, m.duration || 1.0, m.dmg, m.impulse || 30, m);
       for (const e of enemies) {
         if (e.dead) continue;
         if (Math.hypot(e.x - m.tx, e.z - m.tz) <= m.radius + e.rad) {
@@ -9730,8 +10024,9 @@ function update(dt) {
       forceFields.splice(i, 1); continue;
     }
 
-    // Traveling Fire Tornado gently stalks nearest living enemy/boss & follows terrain!
-    if (ff.type === 'fire_tornado') {
+    if (ff.flame) {
+      updateFlameColumn(ff,dt);
+    } else if (ff.type === 'fire_tornado') {
       let _tgt = null, _best = 22;
       if (typeof AW_ULTRA !== 'undefined' && AW_ULTRA.getBosses) {
         for (const b of AW_ULTRA.getBosses()) {
@@ -9824,14 +10119,17 @@ function update(dt) {
       if (e.dead || e.type === 'dummy') continue;
       const dx = ff.x - e.x, dz = ff.z - e.z;
       const d = Math.hypot(dx, dz);
-      if (d < ff.radius && d > 0.6) {
-        const pull = ff.pullForce * (1.0 - d / ff.radius * 0.5);
-        e.vx += (dx/d * pull - dz/d * pull * 0.72) * dt;
-        e.vz += (dz/d * pull + dx/d * pull * 0.72) * dt;
-        if (ff.type === 'fire_tornado') {
-          e.airY = Math.min(5.2, (e.airY || 0) + dt * 5.2);
-          e.vy = Math.max(e.vy || 0, 2.8);
-          e.airSpin = (e.airSpin || 0) + dt * 8.5;
+      if (d < ff.radius && (ff.flame || d > 0.6)) {
+        const lift = ff.flame ? Math.min(1,ff.flame.grow)*(1-ff.flame.end) : 1;
+        const pull = ff.pullForce * (1.0 - d / ff.radius * 0.5)*lift;
+        const inv = 1/Math.max(0.6,d);
+        const spin = ff.flame ? -0.72 : 0.72;
+        e.vx += (dx - dz * spin)*inv*pull*dt;
+        e.vz += (dz + dx * spin)*inv*pull*dt;
+        if (ff.type === 'fire_tornado' && lift>0.12) {
+          e.airY = Math.min(5.2, (e.airY || 0) + dt * 5.2*lift);
+          e.vy = Math.max(e.vy || 0, 2.8*lift);
+          e.airSpin = (e.airSpin || 0) + dt * 8.5*lift;
         }
         if (doDmg) applyDamage(e, ff.dmgPerSec * 0.38, byId(ELEMENTS, ff.el), { id: 'none' }, { id: 'balanced' }, ff, false);
       }
@@ -10658,7 +10956,7 @@ function explodeProjectile(p) {
   }
   triggerImpactEffect(p.impactMode || 'default', p.x, p.y, p.z, p.radius, p.duration || 1.0, p.dmg, p.impulse || 16, p.el.id, rgb, rgb2);
   if (p.fusionId) {
-    triggerFusionEffect(p.fusionId, p.x, p.y, p.z, p.radius, p.duration || 1.0, p.dmg, p.impulse || 20);
+    resolveFusion(p.fusionId, p.x, p.y, p.z, p.radius, p.duration || 1.0, p.dmg, p.impulse || 20, p);
     return;
   }
   deformGroundCrater(p.x, p.z, clamp(p.radius * (heavy ? 0.56 : 0.36), heavy ? 2.6 : 1.7, 6.2), heavy ? 0.52 : 0.24, p.el.id, rgb);
@@ -10953,6 +11251,7 @@ function computeCastPose(t, cType, isCharging, chargeLv, runePts, timeNow) {
   if (t <= 0 && !isCharging) return pose;
   pose.active = true;
 
+  if (cType==='fire_tornado' && t>0) return flameCastPose(pose,t);
   if (t <= 0 && isCharging) {
     pose.phase = 'charge';
     const lv = clamp(chargeLv, 0, 1);
@@ -11106,10 +11405,11 @@ function drawPlayer(activeEl, _dp) {
   const stCast = charStudioOpen && studioPose === 'cast';
   const cType = stCast ? (activeSpell.form || 'orb') : (player.castType || activeSpell.form || 'bolt');
   const cTot = player.castTotal || player.castDur || 0.72;
-  const cNorm = stCast ? ((simTime * 0.65) % 1.0) : (player.castAnim > 0 ? clamp((player.castElapsed || 0) / cTot, 0, 1) : 0);
+  const specialPose = typeof AW_CINEMA !== 'undefined' ? AW_CINEMA.getFlamePose() : null;
+  const cNorm = stCast ? ((simTime * 0.65) % 1.0) : specialPose ?? (player.castAnim > 0 ? clamp((player.castElapsed || 0) / cTot, 0, 1) : 0);
   const cRune = stCast ? (activeSpell.runePts || null) : (player.castRunePts || activeSpell.runePts || null);
   const castPose = computeCastPose(cNorm, cType, charging || stCharge, stCharge ? (0.6 + Math.sin(simTime * 4) * 0.2) : chargeLevel, cRune, simTime);
-  if (typeof AW_MASTERY !== 'undefined') AW_MASTERY.getCastComboMod(castPose, cNorm);
+  if (cType!=='fire_tornado' && typeof AW_MASTERY !== 'undefined') AW_MASTERY.getCastComboMod(castPose, cNorm);
   const tuck = _dp?.kind === 'roll' ? _dp.legTuck : 0;
   const castRaise = castPose.active ? 0.85 : 0;
   const landSq = player.landSquash || 0;
@@ -11931,7 +12231,8 @@ function render() {
   for (let i = 0; i < forceFields.length; i++) {
     const ff = forceFields[i];
     const _isFT = ff.type === 'fire_tornado';
-    const _fStr = _isFT ? (3.1 + Math.sin(simTime * 22 + (ff.seed || 0)) * 0.55) : 2.75;
+    const flicker = 3.1 + Math.sin(simTime * 22 + (ff.seed || 0)) * 0.55;
+    const _fStr = ff.flame ? flicker*(0.36+0.64*ff.flame.grow)*(1-ff.flame.end) : _isFT ? flicker : 2.75;
     _pushDynLight(ff.x, ff.y + (_isFT ? 2.8 : 1.5), ff.z, _fStr, ff.rgb, _isFT ? 15 : 10);
   }
   for (let i = 0; i < envPools.length; i++) {
@@ -12605,8 +12906,10 @@ function render() {
     }
   }
 
+  drawFireVortices();
   // Animated Scrolling Fresnel Vortex Funnels & True Event-Horizon Black Holes / Eclipses!
   for (const ff of forceFields) {
+    if (ff.flame) continue;
     if (ff.type === 'fire_tornado') {
       const _sd = ff.seed || 0;
       const _lifeA = clamp(Math.min(1.0, ff.life / 0.65) * Math.min(1.0, (ff.maxLife - ff.life) / 0.28 + 0.25), 0, 1);
@@ -13359,7 +13662,12 @@ function renderGrimoire() {
       `;
       btn.addEventListener('click', () => {
         if (!unlocked) { showToast(`Attune ${SHRINES.find(s=>s.id===item.shrine)?.name} or tap Unlock All!`); return; }
+        if (field==='form' && item.id==='blink' && isFireTornado(draftRecipe)) {
+          showToast('Fire Tornado travels on its own. Choose another spell to use Warp.');
+          return;
+        }
         draftRecipe[field] = item.id;
+        draftRecipe.form = spellForm(draftRecipe);
         if (!customNameDirty && (field === 'element' || field === 'element2' || field === 'form' || field === 'modifier')) {
           draftRecipe.name = generateSpellName(byId(ELEMENTS, draftRecipe.element), draftRecipe.element2 || 'none', byId(FORMS, draftRecipe.form), byId(MODIFIERS, draftRecipe.modifier));
         }
@@ -21356,8 +21664,10 @@ const AW_MASTERY = (() => {
     if (state.dashAttackTimer > 0) {
       state.dashAttackTimer = 0;
       state.dashAtkBoostTimer = 0.72;
-      player.vx += aim.x * 10.5;
-      player.vz += aim.z * 10.5;
+      if (!st.fireTornado) {
+        player.vx += aim.x * 10.5;
+        player.vz += aim.z * 10.5;
+      }
       if (typeof AW_ULTRA !== 'undefined') {
         AW_ULTRA.spawnTerrainRing(player.x, player.z, 4.4, cs.col, 0.44, 0, 1.0);
         if (AW_ULTRA.registerComboAction) AW_ULTRA.registerComboAction('showcase', 1);
@@ -21867,7 +22177,8 @@ const AW_CINEMA = (() => {
 
   function emitStageBurst(phase) {
     const px = player.x, py = player.y, pz = player.z;
-    const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
+    const angle = st.isTornado ? st.baseYaw : player.yaw;
+    const fx = Math.sin(angle), fz = Math.cos(angle);
     if (phase === 'gather') {
       if (typeof AW_ULTRA !== 'undefined') {
         AW_ULTRA.spawnTerrainRing(px, pz, 6.4, st.col, 0.72, 2, 1.0);
@@ -21947,6 +22258,10 @@ const AW_CINEMA = (() => {
     st.col2 = opts.col2 || [0.46, 0.94, 1.0];
     st.elId = opts.elId || 'ember';
     st.isTornado = !!opts.isTornado;
+    if (st.isTornado) {
+      const aim=getAimDirection();
+      player.yaw=Math.atan2(aim.x,aim.z);
+    }
     st.baseYaw = player.yaw;
     st.fxFired = false;
     st.onRelease = typeof opts.onRelease === 'function' ? opts.onRelease : null;
@@ -21956,7 +22271,7 @@ const AW_CINEMA = (() => {
     player.castDur = st.duration * 0.88;
     player.castTotal = st.duration * 0.88;
     player.castElapsed = 0;
-    player.castType = st.elId === 'tempest' ? 'beam' : st.elId === 'frost' ? 'nova' : 'meteor';
+    player.castType = st.isTornado ? 'fire_tornado' : st.elId === 'tempest' ? 'beam' : st.elId === 'frost' ? 'nova' : 'meteor';
     player.castRgb1 = st.col;
     player.castRgb2 = st.col2;
     showUI(true);
@@ -21974,8 +22289,8 @@ const AW_CINEMA = (() => {
       crest: (sp && sp.el && sp.el.icon) || cs.icon || '✦',
       col: (sp && sp.rgb) || cs.col,
       col2: (sp && sp.rgb2) || cs.col2,
-      elId: (sp && sp.el && sp.el.id) || 'ember',
-      isTornado: !!(sp && ((sp.fusion && sp.fusion.id === 'fire_tornado') || (sp.mod && sp.mod.id === 'tornado' && sp.el && sp.el.id === 'ember'))),
+      elId: sp?.fireTornado ? 'ember' : (sp && sp.el && sp.el.id) || 'ember',
+      isTornado: !!sp?.fireTornado,
       duration: 1.95,
       kind: 'special',
     });
@@ -22000,6 +22315,7 @@ const AW_CINEMA = (() => {
   function skip() {
     if (!st.active) return;
     releaseCast();
+    if (st.isTornado && player.castType==='fire_tornado') player.castAnim=0;
     st.active = false;
     st.dimAmt = 0;
     st.heroFloat = 0;
@@ -22031,7 +22347,7 @@ const AW_CINEMA = (() => {
     st.dimAmt = targetDim;
 
     // Weightless levitation rise during Act 1 & 2, crisp drop on release!
-    st.heroFloat = u < 0.62 ? Math.sin((u / 0.62) * Math.PI * 0.5) * 0.58 : (1.0 - smoothStep01((u - 0.62) / 0.22)) * 0.58;
+    st.heroFloat = st.isTornado ? 0 : u < 0.62 ? Math.sin((u / 0.62) * Math.PI * 0.5) * 0.58 : (1.0 - smoothStep01((u - 0.62) / 0.22)) * 0.58;
 
     // Fire Act 3 detonation right at release mark!
     if (u >= 0.64) releaseCast();
@@ -22047,6 +22363,12 @@ const AW_CINEMA = (() => {
     const px = player.x, py = player.y, pz = player.z;
     const y0 = st.baseYaw;
 
+    // Stay on the same shoulder during this spell. Both endpoints match
+    // the live camera, so returning to play has no position or FOV cut.
+    if (st.isTornado) {
+      const open = smoothStep01(u/0.60)*(1-smoothStep01((u-0.70)/0.30));
+      return {ex:baseEX,ey:baseEY,ez:baseEZ,tx:baseTX,ty:baseTY+0.55*open,tz:baseTZ,fov:baseFov+5*open};
+    }
     // 3-Act Camera Choreography:
     // Act 1 (0..0.34): Low-angle dramatic front push-in toward hero's glowing eyes & raised staff
     // Act 2 (0.34..0.64): Side sweeping arc catching mid-air rune cast & billowing cape
@@ -22139,6 +22461,15 @@ const AW_CINEMA = (() => {
     canAutoTriggerFusion: () => st.fusionCineCd <= 0,
     markAutoFusionPlayed: () => { st.fusionCineCd = 16.0; },
     getDimAmt: () => st.dimAmt,
+    // Map the special's real-time release cue to the same staff thrust
+    // as a normal cast, even while the simulation is in slow motion.
+    getFlamePose: () => {
+      if (!st.active || !st.isTornado) return null;
+      const u=st.elapsed/st.duration;
+      if (u<0.56) return 0.09*smoothStep01(u/0.56);
+      if (u<0.64) return 0.09+0.085*(u-0.56)/0.08;
+      return 0.175+0.825*(u-0.64)/0.36;
+    },
     getHeroCastFloat: () => st.heroFloat,
     getTimeScale,
     getCameraOverride,
