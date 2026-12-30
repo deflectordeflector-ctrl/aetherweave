@@ -3243,8 +3243,9 @@ function getDefaultColors(el, el2, fusion) {
 
 // A saved fusion may still carry Warp, even with a custom Orb name.
 function isFireTornado(r) {
-  return (r.element==='ember' && (r.element2==='wind' || r.modifier==='tornado' || r.impact==='tornado')) ||
-         (r.element==='wind' && r.element2==='ember');
+  const pair=detectFusion(r.element,r.element2);
+  if (pair) return pair.id==='fire_tornado';
+  return r.element==='ember' && (r.modifier==='tornado' || r.impact==='tornado');
 }
 function spellForm(r) {
   return r.form==='blink' && isFireTornado(r) ? 'orb' : r.form;
@@ -5447,10 +5448,12 @@ const progPart = createProg(PART_VS, PART_FS);
 const progVFX = createProg(VFX_VS, VFX_FS);
 // Fire Tornado. One immutable UV grid for the twisting sheet and one batch
 // for the open spirals, suction arcs and rising cinders. No per-frame uploads.
-const vortexProgram = createProg(`${FPREC}
+function buildVortexProgram() {
+  return createProg(`${FPREC}
   attribute vec3 aPos;
   uniform mat4 uVP;
   uniform vec3 uBase;
+  uniform vec4 uOrigin;
   uniform vec4 uPhase; // local time, seed, growth, dissipation
   uniform vec2 uSize;
   uniform vec2 uDrift;
@@ -5471,6 +5474,23 @@ const vortexProgram = createProg(`${FPREC}
     float y = 0.0;
     vGlow = 1.0;
     vUV = aPos;
+    // Three interleaved streams bridge the staff and the ignition point.
+    // Negative layers are separate from sparks and don't need extra draws.
+    if (id < -0.5) {
+      float travel = clamp(t/0.18,0.0,1.0);
+      float along = mix(smoothstep(0.07,0.35,t),travel,h);
+      float arc = sin(along*3.141593);
+      vec2 dir = uBase.xz-uOrigin.xz;
+      vec2 across = vec2(-dir.y,dir.x)/max(length(dir),0.001);
+      float angle = id*TAU/3.0 + 10.7*along - 14.0*t;
+      float width = (0.12 + 0.60*arc) + side*(0.11+0.17*arc);
+      vec3 p = mix(uOrigin.xyz,uBase+vec3(0.,0.48,0.),along);
+      p.xz += across*cos(angle)*width;
+      p.y += arc*1.38 + sin(angle)*width;
+      vGlow = uOrigin.w*(1.0-smoothstep(0.16,0.35,t));
+      gl_Position = uVP*vec4(p,1.0);
+      return;
+    }
     if (id > 7.5) {
       // Individual curved spark streaks with a narrow, tapered tail.
       float seed = fract(id*0.618034);
@@ -5496,14 +5516,21 @@ const vortexProgram = createProg(`${FPREC}
     float r = 0.59 + 2.86*h*h + 0.18*sin(3.14159*h)
               + 0.62*exp(-16.0*h);
     r *= 1.0 + 0.105*sin(spin*3.0) + 0.064*sin(spin*5.0-8.0*h+t*2.8);
-    float width = (0.44+0.56*g)*(1.0-0.78*end);
+    // Expand at the base first. Send a travelling crest up the neck,
+    // then unwind the crown outward as the column breaks apart.
+    float wave = h - (t-0.11)*1.88;
+    float crest = exp(-wave*wave*19.0);
+    float width = (0.44+0.56*g)*(1.0-0.78*end) + crest*0.22;
+    width += h*h*end*0.78;
+    vGlow += 0.38*crest;
     vec2 axis = vec2(sin(6.5*h-2.8*t+s),cos(7.0*h-2.4*t+s))*h*0.65;
     axis -= uDrift*h*h*0.36;
     vec2 radial = vec2(cos(a),sin(a))*r*expand;
     vec2 xz = (axis + radial*width)*uSize.x;
     float lip = 0.062*sin(4.0*spin)+0.042*cos(7.0*spin+3.0*t);
     y += (h+lip*h*h*h)*uSize.y*(0.055+0.945*g)*(1.0-0.34*end);
-    y += end*end*1.8;
+    y += end*end*(1.8+3.6*h);
+    y += 0.29*crest;
     gl_Position = uVP*vec4(uBase + vec3(xz.x,y,xz.y),1.0);
   }
 `, `${FPREC}
@@ -5519,6 +5546,13 @@ const vortexProgram = createProg(`${FPREC}
     float id = vUV.z;
     float fade = (1.0-uPhase.w)*(0.32+0.68*uPhase.z);
     float side = abs(vUV.x*2.0-1.0);
+    if (id < -0.5) {
+      float core = 1.0-smoothstep(0.0,1.0,side);
+      float trail = smoothstep(0.0,0.56,h);
+      vec3 col = mix(uFire,vec3(1.0,0.95,0.71),core*core);
+      gl_FragColor = vec4(col,vGlow*core*trail);
+      return;
+    }
     if (id > 0.5) {
       float strand = 1.0-smoothstep(0.05,1.0,side);
       float arc = sin(h*3.14159);
@@ -5530,12 +5564,12 @@ const vortexProgram = createProg(`${FPREC}
       return;
     }
     // Wrap the horizontal coordinate at integral periods to hide the UV seam.
-    float a = vUV.x+uPhase.y*0.159155;
+    float a = vUV.x+uPhase.y*0.159155+uPhase.w*h*0.50;
     vec2 flow = vec2(a+h*0.89-t*0.46,h*1.26-t*0.74);
     vec3 curl = texture2D(uTexNoise,flow).rgb-0.5;
     vec3 n = texture2D(uTexNoise,flow*vec2(3.0,2.3)+curl.rb*0.32+vec2(0.0,t*0.19)).rgb-0.5;
     float tongues = sin(18.84956*(a+h*0.94-t*0.54)+curl.r*6.5+n.r*3.2);
-    float heat = 0.62-0.48*h + tongues*0.19 + curl.r*0.89 + n.r*0.59 + n.b*0.41;
+    float heat = 0.62+0.38*(vGlow-1.0)-0.48*h + tongues*0.19 + curl.r*0.89 + n.r*0.59 + n.b*0.41;
     float crown = h - curl.r*0.40 - n.r*0.22 - tongues*0.062;
     float coverage = (1.0-smoothstep(0.68,1.01,crown))*smoothstep(0.02,0.24,heat);
     coverage *= smoothstep(0.0,0.08,h)*(1.0-smoothstep(0.90,1.0,h));
@@ -5549,6 +5583,10 @@ const vortexProgram = createProg(`${FPREC}
   }
 `);
 
+}
+let vortexProgram;
+try { vortexProgram=buildVortexProgram(); }
+catch (err) { console.warn('Using mesh vortex fallback',err); }
 function makeVortexGrid(low) {
   const data = [];
   function sheet(layer, cols, rows) {
@@ -5566,11 +5604,14 @@ function makeVortexGrid(low) {
   for (let i=0; i<(low ? 30 : 84); i++) sheet(i+8,1,1);
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+  const streams=data.length/3;
+  for (let i=1;i<=3;i++) sheet(-i,1,low?16:30);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
-  return {buffer,body,total:data.length/3};
+  return {buffer,body,streams,total:data.length/3};
 }
 const vortexGrids = [makeVortexGrid(false),makeVortexGrid(true)];
 function drawFireVortices() {
+  if (!vortexProgram) return;
   const u = vortexProgram.uniforms;
   let bound = false;
   const grid = vortexGrids[qualityLevel === 'low' || forceFields.length>3 ? 1 : 0];
@@ -5589,6 +5630,8 @@ function drawFireVortices() {
     const age = ff.maxLife-ff.life;
     const size = ff.flame.scale;
     gl.uniform3f(u.uBase,ff.x,ff.y-0.09,ff.z);
+    const link=ff.flame.origin;
+    if (link && age<0.35) gl.uniform4f(u.uOrigin,link[0],link[1],link[2],1);
     gl.uniform4f(u.uPhase,age,ff.seed,ff.flame.grow,ff.flame.end);
     gl.uniform2f(u.uSize,size,8.6*Math.sqrt(size));
     gl.uniform2f(u.uDrift,ff.vx,ff.vz);
@@ -5597,7 +5640,8 @@ function drawFireVortices() {
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArrays(gl.TRIANGLES,0,grid.body);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE);
-    gl.drawArrays(gl.TRIANGLES,grid.body,grid.total-grid.body);
+    const end = link && age<0.35 ? grid.total : grid.streams;
+    gl.drawArrays(gl.TRIANGLES,grid.body,end-grid.body);
   }
   if (bound) gl.useProgram(progVFX.p);
 }
@@ -7264,6 +7308,8 @@ let spellSlots = [
   { element: 'tempest', element2: 'water',   form: 'beam',  modifier: 'chain',   catalyst: 'swift',    density: 1.1, duration: 1.0, size: 1.0, speed: 1.0, amount: 1, movement: 'default', impact: 'chain',   color1: '#38e8ff', color2: '#fff7b0', name: 'Electrocution Beam' },
   { element: 'ember',   element2: 'water',   form: 'nova',  modifier: 'repel',   catalyst: 'balanced', density: 1.3, duration: 1.0, size: 1.0, speed: 1.0, amount: 1, movement: 'default', impact: 'shockwave', color1: '#ff7a33', color2: '#e2e8f0', name: 'Steam Explosion' },
 ];
+const starterTornado = Object.freeze({...spellSlots[0]});
+let temporaryTornado = null;
 let customSpells = [];
 let customNameDirty = false;
 let customColorsDirty = false;
@@ -7981,7 +8027,9 @@ function shatterBody(b, hitVx = 0, hitVy = 4, hitVz = 0) {
 function updateFlameColumn(ff, dt) {
   const f = ff.flame;
   const age = ff.maxLife - ff.life;
-  f.grow = smoothStep01(age/0.48) + 0.10*Math.sin(Math.PI*smoothStep01((age-0.26)/0.46));
+  if (f.ignite && age>=0.16) igniteFireTornado(ff);
+  const rise = age - (f.origin ? 0.12 : 0);
+  f.grow = smoothStep01(rise/0.42) + 0.12*Math.sin(Math.PI*smoothStep01((rise-0.21)/0.48));
   f.end = smoothStep01(1-ff.life/0.66);
   const strength = Math.min(1,f.grow)*(1-f.end);
 
@@ -8003,7 +8051,7 @@ function updateFlameColumn(ff, dt) {
   }
   if (f.target && !f.target.dead && f.target.state!=='dying') {
     const dx=f.target.x-ff.x, dz=f.target.z-ff.z;
-    const speed=2.8/Math.max(2.5,Math.hypot(dx,dz));
+    const speed=2.8*(f.speed||1)/Math.max(2.5,Math.hypot(dx,dz));
     const steer=1-Math.exp(-dt*2.7);
     ff.vx=lerp(ff.vx,dx*speed,steer);
     ff.vz=lerp(ff.vz,dz*speed,steer);
@@ -8052,13 +8100,15 @@ function flameCastPose(pose,t) {
   pose.crouch=0.12*wind+0.055*cast;
   pose.lean=-0.08*wind+0.22*cast;
   pose.gripR+=0.20*wind-0.41*cast+0.10*follow;
-  pose.gripU+=0.32*wind+0.36*cast+0.18*follow;
+  const arc = Math.sin(Math.PI*smoothStep01((t-0.09)/0.26));
+  pose.gripU+=0.36*wind+0.32*cast+0.26*follow+0.10*arc;
+  pose.gripR-=0.14*arc;
   pose.gripF+=-0.24*wind+0.38*cast;
   pose.staffPitch+=-0.36*wind+1.06*cast+0.57*follow;
-  pose.leftR+=0.24*wind+0.31*cast-0.27*follow;
-  pose.leftU+=0.36*wind+0.53*cast+0.15*follow;
+  pose.leftR+=0.24*wind+0.31*cast-0.27*follow-0.26*arc;
+  pose.leftU+=0.36*wind+0.53*cast+0.15*follow+0.26*arc;
   pose.leftF+=0.19*wind+0.59*cast;
-  pose.clothLift=0.37*cast+0.23*follow;
+  pose.clothLift=0.31*cast+0.28*follow+0.10*arc;
   pose.headPitch=-0.09*wind+0.07*cast;
   pose.showSigil=t<0.39;
   return pose;
@@ -8257,15 +8307,31 @@ function sanitizeRecipe(r) {
   return base;
 }
 
+const stockTornadoName = name => /^fire[ -]?tornado(?: (?:orb|bolt|nova|beam|warp|meteor|spiral))?$/i.test((name||'').trim());
+function restoreSpell(raw) {
+  const spell=sanitizeRecipe(raw);
+  if (!spell || !stockTornadoName(spell.name) || isFireTornado(spell)) return spell;
+  // Old versions kept the starter name even after the runes changed.
+  // Preserve the prior recipe in a separate local backup before repairing.
+  const key='aetherweave_before_tornado_repair';
+  try {
+    if (localStorage.getItem(key)===null) localStorage.setItem(key,localStorage.getItem('aetherweave_v1'));
+  } catch (_) {
+    // Never discard a loadout or silently overwrite an unbacked recipe.
+    return spell;
+  }
+  return {...starterTornado,name:spell.name,runePts:spell.runePts};
+}
+
 // Load saved spells & progress
 try {
   const saved = JSON.parse(localStorage.getItem('aetherweave_v1') || 'null');
   if (saved) {
     if (Array.isArray(saved.slots) && saved.slots.length === 4) {
-      spellSlots = saved.slots.map((s, idx) => sanitizeRecipe(s) || spellSlots[idx]);
+      spellSlots = saved.slots.map((s, idx) => restoreSpell(s) || spellSlots[idx]);
     }
     if (Array.isArray(saved.customSpells)) {
-      customSpells = saved.customSpells.map(sanitizeRecipe).filter(Boolean).slice(0, 24);
+      customSpells = saved.customSpells.map(restoreSpell).filter(Boolean).slice(0, 24);
     }
     if (saved.unlockAll) unlockAllMode = true;
     if (saved.outfit && OUTFITS.some(o => o.id === saved.outfit)) heroOutfitId = saved.outfit;
@@ -8282,10 +8348,17 @@ try {
   }
 } catch (_) {}
 
+// A direct play link can try the stock spell without replacing any loadout.
+if (new URLSearchParams(location.search).get('spell')==='fire_tornado') {
+  temporaryTornado=spellSlots[0];
+  spellSlots[0]={...starterTornado};
+  player.activeSlot=0;
+}
+
 function saveProgress() {
   try {
     localStorage.setItem('aetherweave_v1', JSON.stringify({
-      slots: spellSlots,
+      slots: temporaryTornado ? [temporaryTornado,...spellSlots.slice(1)] : spellSlots,
       customSpells,
       shrines: [...attunedShrines],
       unlockAll: unlockAllMode,
@@ -8830,7 +8903,7 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
   const oz = player.z + Math.cos(player.yaw) * 0.95;
   if (!isEcho) AW_MASTERY.onCastStarted(st, ox, oy, oz, aim);
 
-  const ctx = { recipe, st, dmg, imp, rad, chargeBoost, isEcho, unstable };
+  const ctx = { recipe, st, dmg, imp, rad, chargeBoost, isEcho, unstable, aim };
 
   // Echo casts fire immediately (already delayed 0.34s); primary casts pull energy in + short compression pause!
   if (isEcho) {
@@ -8862,8 +8935,68 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
   });
 }
 
+// Fire Tornado has a ground target, independent of generic projectile hits,
+// Warp, or the player's direction after the casting gesture has started.
+function summonFireTornado(st, aim, damage, radius, impulse, echo, boost) {
+  const yaw = Math.hypot(aim.x,aim.z)>0.001 ? Math.atan2(aim.x,aim.z) : player.yaw;
+  const reach = aim.target && !aim.target.dead
+    ? clamp(Math.hypot(aim.target.x-player.x,aim.target.z-player.z),5.0,18)
+    : clamp(8.4 + 2*boost - Math.max(0,cam.pitch-0.48)*6,5.0,11);
+  const count = st.amount;
+  const size = Math.max(6.8,radius) * (echo ? 0.82 : 1);
+  const duration = clamp(st.duration*4.6,3.6,8.4);
+  const speed = clamp(st.speedMul*st.movement.spdMul,0.5,2);
+  const ox=player.x+Math.sin(yaw)*0.92, oy=player.y+1.56, oz=player.z+Math.cos(yaw)*0.92;
+  const impact = st.impact.id === 'tornado' ? 'default' : st.impact.id;
+  for (let i=0;i<count;i++) {
+    const a=yaw+(i-(count-1)/2)*0.34;
+    const fx=Math.sin(a), fz=Math.cos(a);
+    const x=player.x+fx*reach, z=player.z+fz*reach;
+    const y=Math.max(getTerrainHeight(x,z),WATER_LEVEL);
+    const ff=spawnForceField('fire_tornado',x,y,z,size,duration,st.rgb,'ember',
+      damage*0.52,26,19,{dirX:fx,dirZ:fz,rgb2:st.rgb2});
+    ff.vx*=speed; ff.vz*=speed;
+    ff.flame.origin=[ox,oy,oz];
+    ff.flame.speed=speed;
+    ff.flame.scale=clamp(st.size*(echo?0.78:1)*(1+boost*0.18),0.72,1.48);
+    ff.flame.ignite={damage,impulse,impact,mod:st.mod,cat:st.cat};
+    ff.tick=0.48;
+  }
+  // This is deliberately after creation. Effects never control spell delivery.
+  spawnMuzzleFlash(ox,oy,oz,1.6+boost,st.rgb,st.rgb2,0.18);
+  AW_ULTRA.onSpellCast(st,ox,oy,oz,aim);
+  audio.playCast('ember','orb',ox,oy,oz,boost);
+}
+
+// Trigger once when the spiral reaches the ground. Damage the core on
+// ignition, then leave sustained damage and pull to the shared field loop.
+function igniteFireTornado(ff) {
+  const {x,y,z,rgb,rgb2,radius,flame}=ff;
+  const {damage,impulse,impact,mod,cat}=flame.ignite;
+  flame.ignite=null;
+  const core=radius*0.55;
+  const ember=byId(ELEMENTS,'ember');
+  for (const e of enemies) {
+    if (!e.dead && Math.hypot(e.x-x,e.z-z)<=core+e.rad) {
+      applyDamage(e,damage*0.65,ember,mod,cat,ff,false);
+    }
+  }
+  applyRadialImpulse(x,y,z,core,impulse*0.36,damage*0.68,'ember',4);
+  if (impact!=='default') triggerImpactEffect(impact,x,y,z,radius,ff.maxLife/4.6,damage,impulse,'ember',rgb,rgb2);
+  spawnEnvPool('fire',x,z,radius*0.64,ff.maxLife*0.85,rgb);
+  spawnShockwave(x,y+0.12,z,rgb2,radius*0.82,0.43);
+  spawnGPUBurst(x,y+0.36,z,rgb,qualityLevel==='low'?14:32,6,26,0.56,-2,5,{c2:rgb2,kind:2});
+  AW_ULTRA.spawnTerrainRing(x,z,radius*0.66,rgb2,0.57,2,1);
+  audio.playElementImpact('ember',x,y,z,0.8);
+}
+
 function launchSpellPayload(ctx) {
   const { st, dmg, imp, rad, chargeBoost, isEcho, unstable } = ctx;
+  if (st.fireTornado) {
+    summonFireTornado(st,ctx.aim || getAimDirection(),dmg,rad,imp,isEcho,chargeBoost);
+    if (st.sweep) AW_MASTERY.reaverSweep(st.sweep.step,st.el,st.sweep.counter);
+    return;
+  }
   audio.playCast(st.el.id, st.form.id, player.x, player.y, player.z, chargeBoost);
 
   const aim = getAimDirection();
@@ -8875,16 +9008,12 @@ function launchSpellPayload(ctx) {
   if (st.sweep) AW_MASTERY.reaverSweep(st.sweep.step, st.el, st.sweep.counter);
 
   // Casting Recoil impulse & directional camera shake!
-  if (st.fireTornado) {
-    screenShake = Math.max(screenShake,0.045);
-  } else {
-    const recoil = Math.min(10, imp * 0.14 + chargeBoost * 3.2) * (st.sweep ? 0.24 : 1);
-    player.vx -= aim.x * recoil;
-    player.vz -= aim.z * recoil;
-    recoilOffset = Math.min(0.65, recoil * 0.08);
-    screenShake = Math.max(screenShake, 0.10 + chargeBoost * 0.22 + (unstable ? 0.18 : 0));
-    shakeDirX -= aim.x * 0.42; shakeDirY -= 0.22;
-  }
+  const recoil = Math.min(10, imp * 0.14 + chargeBoost * 3.2) * (st.sweep ? 0.24 : 1);
+  player.vx -= aim.x * recoil;
+  player.vz -= aim.z * recoil;
+  recoilOffset = Math.min(0.65, recoil * 0.08);
+  screenShake = Math.max(screenShake, 0.10 + chargeBoost * 0.22 + (unstable ? 0.18 : 0));
+  shakeDirX -= aim.x * 0.42; shakeDirY -= 0.22;
 
   // Cloth & hair impulse from casting!
   for (let i = 1; i < capeChain.length; i++) {
@@ -8924,10 +9053,7 @@ function launchSpellPayload(ctx) {
   const moveMode = st.movement.id === 'default'
     ? (st.mod.id === 'homing' ? 'homing' : st.form.id === 'spiral' ? 'spiral' : st.mod.id === 'bounce' ? 'bounce' : 'straight')
     : st.movement.id;
-  // Cyclone as both modifier and impact must still produce one field.
-  const hasColumn = fusionId==='fire_tornado' ||
-    (st.fireTornado && !fusionId && st.mod.id==='tornado' && !['beam','meteor'].includes(st.form.id));
-  const impactMode = hasColumn && st.impact.id==='tornado' ? 'default' : st.impact.id;
+  const impactMode = st.impact.id;
   const count = st.amount;
   const bounceCount = (moveMode === 'bounce' || st.mod.id === 'bounce') ? 3 : 0;
 
@@ -8946,7 +9072,7 @@ function launchSpellPayload(ctx) {
         x: ox, y: oy, z: oz,
         vx: dx * spd, vy: baseVy, vz: dz * spd,
         baseDirX: dx, baseDirZ: dz, baseSpeed: spd,
-        moveMode, impactMode, age: 0, flameSeed:st.fireTornado,
+        moveMode, impactMode, age: 0,
         dmg, radius: st.form.id === 'orb' ? rad : rad * 0.88,
         impulse: imp, duration: st.duration, sizeMul: st.size * sizeJitter,
         fusionId, rgb: st.rgb, rgb2: st.rgb2,
@@ -8961,9 +9087,7 @@ function launchSpellPayload(ctx) {
         spiralPhase: i * (Math.PI * 2 / Math.max(1, count)) + (rand() - 0.5) * 0.3, spiralAge: 0,
         el: st.el, el2: st.el2, mod: st.mod, cat: st.cat,
         bounces: bounceCount,
-        // Plant a missed fire seed within view even when aimed above the horizon.
-        life: st.fireTornado && moveMode==='straight' ? (aim.target ? clamp(Math.hypot(aim.target.x-ox,aim.target.z-oz)+1,4,36) : 14)/Math.max(1,spd)
-          : (st.form.id === 'orb' ? 2.8 : 2.1) * (0.75 + st.duration * 0.42),
+        life: (st.form.id === 'orb' ? 2.8 : 2.1) * (0.75 + st.duration * 0.42),
         hitSet: new Set(),
         trail: [],
       });
@@ -9337,17 +9461,25 @@ joyZone.addEventListener('lostpointercapture', endJoy);
 let touchJumpHeld = false, touchCastHeld = false;
 const bindTouchBtn = (id, onDown, onUp) => {
   const el = document.getElementById(id);
-  el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); audio.unlock(); el.classList.add('pressed'); onDown(); });
+  let owner = null;
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    if (el.classList.contains('pressed') || AW_CINEMA.isActive()) return;
+    owner=e.pointerId;
+    if (owner!=null && el.setPointerCapture) el.setPointerCapture(owner);
+    audio.unlock(); el.classList.add('pressed'); onDown();
+  });
   const rel = e => {
-    if (!el.classList.contains('pressed')) return;
+    if (!el.classList.contains('pressed') || e.pointerId!==owner) return;
+    owner=null;
     el.classList.remove('pressed');
-    if (id === 'btn-cast' && e.type === 'pointercancel') {
+    if (id === 'btn-cast' && e.type !== 'pointerup') {
       charging = false; chargeLevel = 0; audio.updateCharge(0);
     } else if (onUp) onUp();
   };
   el.addEventListener('pointerup', rel);
   el.addEventListener('pointercancel', rel);
-  el.addEventListener('pointerleave', rel);
+  el.addEventListener('lostpointercapture', rel);
 };
 bindTouchBtn('btn-cast', () => {
   touchCastHeld = false;
@@ -9707,7 +9839,7 @@ function update(dt) {
     p.life -= dt;
     p.age = (p.age || 0) + dt;
     if (p.life <= 0) {
-      if (p.isOrb || p.flameSeed) explodeProjectile(p);
+      if (p.isOrb) explodeProjectile(p);
       retireProjectile(i); continue;
     }
     if (p.targetScale) {
@@ -9757,18 +9889,6 @@ function update(dt) {
     if (p.trail) {
       p.trail.push({ x: p.x, y: p.y, z: p.z });
       if (p.trail.length > (qualityLevel === 'low' ? 6 : 11)) p.trail.shift();
-    }
-    if (p.flameSeed && (p.coilT=(p.coilT||0)-dt)<=0) {
-      p.coilT=qualityLevel==='low' ? 0.05 : 0.026;
-      const yaw=Math.atan2(p.vx,p.vz);
-      for (const side of [-1,1]) {
-        const phase=p.age*23, r=side*p.scale*0.85;
-        spawnPoolParticle(glowPool,{
-          x:p.x+Math.cos(yaw)*Math.cos(phase)*r,y:p.y+Math.sin(phase)*r,z:p.z-Math.sin(yaw)*Math.cos(phase)*r,
-          vx:0,vy:0.45,vz:0,c1:side>0?p.rgb2:p.rgb,c2:p.rgb,
-          alpha:0.95,size:26,growRate:-1.6,life:0.24,drag:1.0,grav:0,turb:0.3,kind:2
-        });
-      }
     }
     // Stage 3: Distinct Elemental TRAVEL VFX!
     const elId = p.el ? p.el.id : 'ember';
@@ -9915,7 +10035,7 @@ function update(dt) {
         if (p.isOrb) {
           applyDamage(e, p.dmg * 0.55, p.el, p.mod, p.cat, p);
           spawnGPUBurst(p.x, p.y, p.z, p.rgb || p.el.rgb, 14, 7, 38, 0.35, 3, 1);
-          if (p.flameSeed || p.hitSet.size >= 4) { explodeProjectile(p); hitDone = true; break; }
+          if (p.hitSet.size >= 4) { explodeProjectile(p); hitDone = true; break; }
         } else if (p.bounces > 0) {
           applyDamage(e, p.dmg, p.el, p.mod, p.cat, p);
           p.bounces--;
@@ -12909,7 +13029,7 @@ function render() {
   drawFireVortices();
   // Animated Scrolling Fresnel Vortex Funnels & True Event-Horizon Black Holes / Eclipses!
   for (const ff of forceFields) {
-    if (ff.flame) continue;
+    if (ff.flame && vortexProgram) continue;
     if (ff.type === 'fire_tornado') {
       const _sd = ff.seed || 0;
       const _lifeA = clamp(Math.min(1.0, ff.life / 0.65) * Math.min(1.0, (ff.maxLife - ff.life) / 0.28 + 0.25), 0, 1);
@@ -13356,6 +13476,10 @@ function render() {
 // ============================================================
 const spellBar = document.getElementById('spell-bar');
 function updateSpellBar() {
+  const cast = document.getElementById('btn-cast');
+  const active = spellSlots[player.activeSlot];
+  cast.textContent = isFireTornado(active) ? '🌪 CAST' : 'CAST';
+  cast.setAttribute('aria-label','Cast '+active.name);
   spellBar.innerHTML = '';
   for (let i = 0; i < spellSlots.length; i++) delete _hudPrev[`cd${i}`];
   spellSlots.forEach((rec, i) => {
@@ -13630,6 +13754,8 @@ function renderRunePad() {
 }
 
 function renderGrimoire() {
+  // A preset name is automatic until the player actually types a custom name.
+  if (stockTornadoName(draftRecipe.name)) customNameDirty=false;
   const buildRow = (id, items, field, allowNone = false) => {
     const row = document.getElementById(id);
     if (!row) return;
@@ -14008,7 +14134,9 @@ function buildFinalDraftRecipe() {
     color1: st.hex1,
     color2: st.hex2,
     runePts: Array.isArray(draftRecipe.runePts) ? draftRecipe.runePts.map(p => ({ x: p.x, y: p.y })) : null,
-    name: (document.getElementById('spell-name-input').value.trim() || st.name).slice(0, 24),
+    name: (!st.name.trim() || (stockTornadoName(st.name) && !st.fireTornado))
+      ? generateSpellName(st.el,st.el2?.id || 'none',st.form,st.mod)
+      : st.name.trim().slice(0,24),
   };
 }
 
@@ -14110,6 +14238,13 @@ document.getElementById('btn-rune-spiral').addEventListener('click', () => {
 
 document.querySelectorAll('.fusion-btn').forEach(btn => {
   btn.addEventListener('click', () => {
+    if (btn.dataset.fuse==='fire_tornado') {
+      draftRecipe={...starterTornado, name:'Fire Tornado'};
+      customColorsDirty=customNameDirty=false;
+      renderGrimoire();
+      showToast('Fire Tornado ready · Tap Weave & Equip');
+      return;
+    }
     const fc = FUSION_COMBOS[btn.dataset.fuse];
     if (!fc) return;
     unlockAllMode = true;
@@ -14162,6 +14297,7 @@ document.getElementById('btn-save-spell').addEventListener('click', () => {
 document.getElementById('btn-weave').addEventListener('click', () => {
   const rec = buildFinalDraftRecipe();
   const st = computeSpellStats(rec);
+  if (equipTargetSlot===0) temporaryTornado=null;
   spellSlots[equipTargetSlot] = rec;
   player.activeSlot = equipTargetSlot;
   saveProgress();
@@ -14493,7 +14629,7 @@ function closeCharStudio() {
   cam.targetDist = 12.5;
   audio.playChime([392, 523, 659]);
   showToast(firstEntry
-    ? `Welcome, ${heroName}! Hold F/Click to charge · R Draw · G Craft · C Hero`
+    ? (temporaryTornado ? 'Fire Tornado ready · Tap 🌪 CAST or press 1' : `Welcome, ${heroName}! Hold F/Click to charge · R Draw · G Craft · C Hero`)
     : `${heroName}'s look saved!`);
 }
 
@@ -22228,9 +22364,8 @@ const AW_CINEMA = (() => {
         } else if (st.elId === 'light') {
           AW_ULTRA.emitRadiantSupernova(tx, ty + 1.6, tz, 1.25);
         } else if (st.isTornado) {
-          if (typeof spawnForceField === 'function') {
-            spawnForceField('fire_tornado', tx, ty, tz, 10.5, 5.2, st.col, st.elId, 28, 28, 20, { rgb2: st.col2, dirX: fx, dirZ: fz });
-          }
+          const column=spawnForceField('fire_tornado',tx,ty,tz,10.5,5.2,st.col,'ember',28,28,20,{rgb2:st.col2,dirX:fx,dirZ:fz});
+          column.flame.origin=[px+fx*0.92,py+1.56,pz+fz*0.92];
           if (typeof spawnEnvPool === 'function') spawnEnvPool('fire', tx, tz, 6.8, 4.6, st.col);
           AW_ULTRA.emitFireStorm(tx, ty + 0.8, tz, 1.35, st.col, st.col2);
         } else {
