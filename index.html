@@ -1236,6 +1236,38 @@
     #btn-quality { padding: 5px 7px !important; font-size: 10px !important; }
   }
 
+  .book-switch {display:flex;gap:6px;padding:7px 14px;background:#e9e3d7}
+  .book-switch button {flex:1;padding:8px;border:0;border-radius:9px;background:transparent;font-family:inherit;font-size:13px;font-weight:700;color:#504b47;cursor:pointer}
+  .book-switch [aria-pressed=true] {background:#26233e;color:#fff;box-shadow:0 2px 5px #281b4236}
+  #tech-book {display:none;background:#111226;color:white;overflow-y:auto;padding:12px 15px;touch-action:pan-y}
+  #grimoire.show-arts #tech-book {display:block}
+  #grimoire.show-arts .grim-body,#grimoire.show-arts #btn-save-spell,#grimoire.show-arts #btn-unlock-all {display:none}
+  #tech-book p {font-size:12px;color:#cccae5;margin:0 0 10px}
+  #tech-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .tech-card {position:relative;display:grid;grid-template-columns:48px 1fr;align-items:center;gap:10px;
+    padding:12px;border-radius:14px;text-align:left;color:#fff;background:linear-gradient(122deg,var(--tint),#1b1b33 68%);
+    border:1.5px solid #ffffff26;cursor:pointer;font-family:inherit}
+  .tech-card svg {width:100%;color:var(--tone);filter:drop-shadow(0 0 6px var(--tone))}
+  .tech-card strong {display:block;font-size:15px}
+  .tech-card small {display:block;font-size:11px;line-height:1.4;color:#deddf2;margin:4px 0}
+  .tech-card b {color:var(--tone);font-size:11px}
+  .tech-card[aria-pressed=true] {border-color:var(--tone);box-shadow:inset 0 0 21px var(--tint)}
+  .tech-card[aria-pressed=true] strong::after {content:' ✓';color:var(--tone)}
+  @media(max-width:540px){
+    #tech-grid{grid-template-columns:1fr}
+    .tech-card {padding:9px}
+    .grim-head{padding:8px 12px}
+    .grim-title h2 {font-size:14px}
+    .grim-title span {display:none}
+    .grim-foot{padding:8px 10px}
+    .equip-slot-btn {padding:7px}
+  }
+  @media(max-height:480px){
+    .grim-panel {max-height:99dvh}
+    .grim-head,.grim-foot,.book-switch {padding:4px 10px}
+    #tech-book {padding:8px}
+  }
+
   /* Gesture-Based Casting Overlay */
   #gesture-canvas {
     position: fixed;
@@ -2860,6 +2892,14 @@
         <button class="close-btn" id="btn-close-grim" aria-label="Close">&times;</button>
       </div>
     </div>
+    <div class="book-switch" role="group" aria-label="Spell book">
+      <button id="book-craft" aria-pressed="true">Rune Workshop</button>
+      <button id="book-arts" aria-pressed="false">✧ Anime Arts</button>
+    </div>
+    <div id="tech-book">
+      <p>Pick an art and a slot, then tap Equip Art. All eight are ready to cast.</p>
+      <div id="tech-grid"></div>
+    </div>
     <div class="grim-body">
       <div class="grim-preview">
         <div class="preview-stage-wrap">
@@ -3251,7 +3291,147 @@ function spellForm(r) {
   return r.form==='blink' && isFireTornado(r) ? 'orb' : r.form;
 }
 
+// Anime Arts are fixed techniques. The element supplies damage affinity,
+// while the form supplies base rig timing only. No fusion recipe is involved.
+const TECHNIQUES = {
+  moon_sever: {name:'Moon Sever', icon:'☾', el:'space', form:'bolt', color:'#75baff', glow:'#eeeaff',
+    mana:15, cd:.82, damage:47, radius:3, life:.64, cue:.16, desc:'Send a piercing crescent through an entire line of enemies.',
+    path:'M36 5A20 20 0 1 0 43 34Q21 42 15 26Q13 12 36 5Z M4 39L43 11'},
+  petal_blades: {name:'Petal Blades', icon:'❀', el:'wind', form:'spiral', color:'#ff74b1', glow:'#ffe8fa',
+    mana:23, cd:2.4, damage:72, radius:6, life:1.25, cue:.22, desc:'Orbit yourself with three waves of cutting petals.',
+    path:'M24 24Q6 3 24 4Q42 3 24 24Q45 6 44 24Q45 42 24 24Q42 45 24 44Q6 45 24 24Q3 42 4 24Q3 6 24 24Z'},
+  sky_lances: {name:'Sky Lances', icon:'♢', el:'light', form:'meteor', color:'#ffcc54', glow:'#fff8d7',
+    mana:26, cd:2.8, damage:93, radius:4, life:1.16, cue:.27, desc:'Mark a target for three falling spears of sunlight.',
+    path:'M24 4L20 31L24 44L28 31Z M4 12L13 36L14 24Z M44 12L35 36L34 24Z'},
+  still_hour: {name:'Still Hour', icon:'◷', el:'frost', form:'orb', color:'#53ebd4', glow:'#cbfff8',
+    mana:28, cd:4, damage:62, radius:6, life:1.85, cue:.23, desc:'Stop nearby mobs inside a distant clock, then shatter it.',
+    path:'M24 4A20 20 0 1 0 24.01 4M24 11V24L36 30M7 24H12M36 24H41M24 36V41'},
+  phoenix: {name:'Phoenix Wake', icon:'♨', el:'ember', form:'nova', color:'#ff7752', glow:'#ffdf74',
+    mana:32, cd:6, damage:58, radius:7, life:.96, cue:.25, desc:'Unfurl fire wings, blast enemies back and recover 18 HP.',
+    path:'M24 43L18 27L7 23L3 6L19 15L24 23L29 15L45 6L41 23L30 27ZM8 16L18 22M40 16L30 22'},
+  thunder_thread: {name:'Thunder Thread', icon:'ϟ', el:'tempest', form:'beam', color:'#b797ff', glow:'#fdf0ff',
+    mana:20, cd:1.9, damage:42, radius:3, life:.92, cue:.13, desc:'Arc to the nearest foe ahead and chain to three more.',
+    path:'M29 3L8 27H22L17 45L40 19H26ZM6 17L15 7M33 41L42 31'},
+  night_cross: {name:'Night Cross', icon:'✧', el:'darkness', form:'bolt', color:'#ef59e1', glow:'#d2b1ff',
+    mana:18, cd:1.45, damage:76, radius:4, life:.85, cue:.18, desc:'Carve two delayed diagonal cuts into the same target.',
+    path:'M4 4L28 20L44 44L20 28ZM4 44L20 20L44 4L28 28Z'},
+  wyrm: {name:'Jade Wyrm', icon:'♆', el:'water', form:'beam', color:'#46ef97', glow:'#d5ff85',
+    mana:24, cd:2.45, damage:62, radius:3.6, life:1.02, cue:.24, desc:'Launch a serpentine spirit that lifts foes along its path.',
+    path:'M6 42Q44 39 22 25T32 9L42 5L39 17L28 19L32 13Q9 11 28 24T6 42Z'}
+};
+function techniqueFor(id) {
+  return Object.prototype.hasOwnProperty.call(TECHNIQUES,id) ? TECHNIQUES[id] : null;
+}
+function techniqueRecipe(id) {
+  const a=techniqueFor(id);
+  return {technique:id, name:a.name, element:a.el, form:a.form, color1:a.color, color2:a.glow,
+    element2:'none', modifier:'none', catalyst:'balanced', movement:'default', impact:'default',
+    amount:1, speed:1, size:1, density:1, duration:1, runePts:null};
+}
+
+const liveTechniques=[];
+function releaseTechnique(st,aim,dmg,radius) {
+  const id=st.technique, def=TECHNIQUES[id];
+  const yaw=Math.atan2(aim.x,aim.z), dx=Math.sin(yaw), dz=Math.cos(yaw);
+  const ox=player.x, oz=player.z;
+  let target=aim.target && !aim.target.dead ? aim.target : null;
+  const foes=enemies.concat(AW_ULTRA.getBosses());
+  if(!target) {
+    let score=Infinity;
+    for(const e of foes){
+      const x=e.x-ox,z=e.z-oz,d=x*dx+z*dz,side=Math.abs(x*dz-z*dx);
+      if(e.dead || e.state==='dying' || d<0 || d>28 || side>2+d*.32)continue;
+      if(side*3+d<score){target=e; score=side*3+d}
+    }
+  }
+  const self=id==='phoenix'||id==='petal_blades';
+  const lane=id==='moon_sever'||id==='wyrm';
+  const dist=self||lane ? 0 : target ? Math.min(32,Math.hypot(target.x-ox,target.z-oz)) : 12;
+  const angle=target && !lane ? Math.atan2(target.x-ox,target.z-oz) : yaw;
+  const x=ox+Math.sin(angle)*dist,z=oz+Math.cos(angle)*dist;
+  const y=Math.max(getTerrainHeight(x,z),WATER_LEVEL)+1;
+  liveTechniques.push({id,st,dmg,radius,dx,dz,yaw,x,y,z,ox,oz,age:0,beat:0,life:def.life,
+    struck:new Set(),lastX:ox,lastY:player.y+1.4,lastZ:oz});
+  audio.playCast(st.el.id,st.form.id,ox,player.y,oz,.6);
+  AW_ULTRA.onSpellCast(st,ox,player.y+1.3,oz,aim);
+  spawnMuzzleFlash(ox,player.y+1.3,oz,2,st.rgb,st.rgb2,.19);
+  if(!self && !lane) AW_ULTRA.spawnTerrainRing(x,z,radius,st.rgb,def.life,2,.8);
+  if(id==='phoenix'){
+    const heal=Math.min(18,player.maxHp-player.hp);
+    player.hp+=heal;
+    if(heal>=1)spawnFloat(ox,player.y+2.6,oz,'+'+Math.floor(heal)+' HP','#97ffbc',16);
+  }
+}
+function techniqueHit(a,e,amount) {
+  if(e.def) AW_ULTRA.damageBoss(e,amount,a.st.el.id,a.ox,a.oz);
+  else applyDamage(e,amount,a.st.el,a.st.mod,a.st.cat,null,false);
+  spawnGPUBurst(e.x,e.y+1,e.z,a.st.rgb,9,6,24,.24,2,1,{c2:a.st.rgb2});
+}
+function techniquePulse(a,scale,push=0) {
+  const {x,y,z,radius,st}=a;
+  AW_MASTERY.masteryBlast(x,y,z,radius,push,Math.round(a.dmg*scale),st.el.id,push*.28);
+  spawnShockwave(x,y-.58,z,st.rgb,radius,.32);
+  spawnGPUBurst(x,y,z,st.rgb,18,9,32,.35,3,1,{c2:st.rgb2});
+  screenShake=Math.max(screenShake,reduceCastMotion.matches ? 0 : .11);
+}
+function updateTechniques(dt) {
+  for(let i=liveTechniques.length-1;i>=0;i--){
+    const a=liveTechniques[i], {id,dx,dz,ox,oz,radius,st}=a;
+    const prev=a.age;
+    a.age=Math.min(a.life,a.age+dt);
+    const u=a.age/a.life;
+    if(id==='moon_sever'||id==='wyrm') {
+      // Sweep the full path between simulation ticks, even on slow phones.
+      const reach=id==='wyrm'?27:34, dist=reach*u;
+      a.x=ox+dx*dist; a.z=oz+dz*dist;
+      a.y=Math.max(getTerrainHeight(a.x,a.z),WATER_LEVEL)+1.24;
+      for(const e of enemies.concat(AW_ULTRA.getBosses())){
+        if(e.dead||a.struck.has(e))continue;
+        const x=e.x-ox,z=e.z-oz,d=x*dx+z*dz;
+        if(d<Math.max(0,prev/a.life*reach-1)||d>dist+1||Math.abs(x*dz-z*dx)>radius+(e.rad||1))continue;
+        if(Math.abs(e.y-a.y)>5+(e.def?.scale||0))continue;
+        a.struck.add(e);techniqueHit(a,e,a.dmg);
+        if(id==='wyrm'&&!e.def&&e.type!=='dummy'){e.airY=.1;e.vy=10}
+      }
+    } else if(id==='still_hour'){
+      if(u<.83){
+        for(const e of enemies)if(!e.dead&&Math.hypot(e.x-a.x,e.z-a.z)<=radius){
+          e.stunTimer=Math.max(e.stunTimer,.14);e.vx=e.vz=0;
+        }
+      } else if(!a.beat){a.beat++;techniquePulse(a,1,15);AW_ULTRA.emitIceShatter(a.x,a.y,a.z,1,st.rgb,st.rgb2)}
+    } else if(id==='thunder_thread'){
+      while(a.beat<4 && a.age>=a.beat*.18){
+        let next=null,best=a.beat===0 ? radius+1 : 10;
+        for(const e of enemies.concat(AW_ULTRA.getBosses())){
+          if(e.dead||e.state==='dying'||a.struck.has(e))continue;
+          const d=Math.hypot(e.x-a.x,e.y+1-a.y,e.z-a.z);
+          if(d<best){next=e;best=d}
+        }
+        if(!next && a.beat){a.beat=4;break}
+        if(next){a.x=next.x;a.y=next.y+1;a.z=next.z;a.struck.add(next);techniqueHit(a,next,a.dmg)}
+        spawnLightning(a.lastX,a.lastY,a.lastZ,a.x,a.y,a.z,st.rgb,.32,.69);
+        a.lastX=a.x;a.lastY=a.y;a.lastZ=a.z;a.beat++;
+        if(!next)a.beat=4;
+      }
+    } else {
+      if(id==='petal_blades'){a.x=player.x;a.y=player.y+1;a.z=player.z}
+      const count=id==='phoenix'?1:id==='night_cross'?2:3;
+      while(a.beat<count && u>=.15+a.beat*(.75/count)){
+        if(id==='sky_lances'){
+          const side=(a.beat-1)*radius*.38,x=a.x+dz*side,z=a.z-dx*side;
+          spawnLightning(x,a.y+17,z,x,a.y,z,st.rgb2,.26,.04);
+        }
+        a.beat++;
+        techniquePulse(a,1/count,a.beat<count?0:id==='phoenix'?29:9);
+      }
+    }
+    if(a.age>=a.life)liveTechniques.splice(i,1);
+  }
+}
+
 function computeSpellStats(recipe) {
+  const tech=techniqueFor(recipe.technique);
+  if(tech)recipe=techniqueRecipe(recipe.technique);
   const el = byId(ELEMENTS, recipe.element);
   const el2Id = recipe.element2 && recipe.element2 !== 'none' && recipe.element2 !== recipe.element ? recipe.element2 : 'none';
   const el2 = el2Id !== 'none' ? byId(ELEMENTS, el2Id) : null;
@@ -3280,7 +3460,7 @@ function computeSpellStats(recipe) {
   const cd = +(form.baseCd * mod.cdMul * cat.cdMul * (0.82 + density * 0.16) * (0.88 + (amount - 1) * 0.08)).toFixed(2);
   const radius = +(form.radius * cat.radMul * impact.radMul * size * (mod.id === 'vortex' || mod.id === 'tornado' ? 1.25 : 1) * (fusion ? 1.18 : 1) * (1.12 - density * 0.10)).toFixed(1);
   const impulse = Math.round(form.imp * el.impMul * impact.impMul * (0.55 + density * 0.7) * (0.65 + size * 0.42) * (mod.id === 'repel' ? 1.75 : 1.0) * (fusion ? 1.32 : 1.0));
-  const instability = clamp(Math.round((density - 0.5) * 28 + (duration - 0.5) * 12 + (size - 0.5) * 14 + (speedMul - 0.5) * 10 + (amount - 1) * 8 + (mod.instab || 0) + (cat.instab || 0) + (fusion ? 22 : el2 ? 12 : 0)), 0, 100);
+  const instability = tech ? 0 : clamp(Math.round((density - 0.5) * 28 + (duration - 0.5) * 12 + (size - 0.5) * 14 + (speedMul - 0.5) * 10 + (amount - 1) * 8 + (mod.instab || 0) + (cat.instab || 0) + (fusion ? 22 : el2 ? 12 : 0)), 0, 100);
   const speed = Math.round((form.speed || 24) * movement.spdMul * speedMul * (0.82 + density * 0.18));
   const defCols = getDefaultColors(el, el2, fusion);
   const hex1 = /^#[0-9a-fA-F]{6}$/.test(recipe.color1 || '') ? recipe.color1 : defCols.hex1;
@@ -3289,11 +3469,12 @@ function computeSpellStats(recipe) {
   const rgb2 = hexToRgb(hex2, hexToRgb(el.accent, [1, 0.95, 0.78]));
   const _zb = (typeof AW_ZENITH !== 'undefined') ? AW_ZENITH.getBonuses() : null;
   const _mb = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY : null;
-  const _dmg = Math.round(dmg * (_zb ? _zb.dmgMul * (fusion ? _zb.fusionMul : 1.0) : 1.0) * (_mb ? _mb.getDmgMul() : 1.0));
-  const _mana = _zb ? Math.max(4, Math.round(mana * _zb.mpCostMul)) : mana;
-  const _cd = +(cd * (_mb ? _mb.getCdMul() : 1.0)).toFixed(2);
-  const _radius = +(radius * (_zb ? _zb.radMul : 1.0) * (_mb ? _mb.getRadMul() : 1.0)).toFixed(1);
+  const _dmg = Math.round((tech?.damage ?? dmg) * (_zb ? _zb.dmgMul * (fusion ? _zb.fusionMul : 1.0) : 1.0) * (_mb ? _mb.getDmgMul() : 1.0));
+  const _mana = Math.max(4,Math.round((tech?.mana ?? mana)*(_zb?.mpCostMul ?? 1)));
+  const _cd = +((tech?.cd ?? cd) * (_mb ? _mb.getCdMul() : 1.0)).toFixed(2);
+  const _radius = +((tech?.radius ?? radius) * (_zb ? _zb.radMul : 1.0) * (_mb ? _mb.getRadMul() : 1.0)).toFixed(1);
   return {
+    technique:tech ? recipe.technique : null,
     fireTornado: isFireTornado(recipe),
     el, el2, fusion, form, mod, cat, movement, impact,
     size, speedMul, amount, density, duration, impulse, instability,
@@ -7381,7 +7562,7 @@ let spellSlots = [
   { element: 'ember',   element2: 'water',   form: 'nova',  modifier: 'repel',   catalyst: 'balanced', density: 1.3, duration: 1.0, size: 1.0, speed: 1.0, amount: 1, movement: 'default', impact: 'shockwave', color1: '#ff7a33', color2: '#e2e8f0', name: 'Steam Explosion' },
 ];
 const starterTornado = Object.freeze({...spellSlots[0]});
-let temporaryTornado = null;
+let originalPreviewSlot = null;
 let customSpells = [];
 let customNameDirty = false;
 let customColorsDirty = false;
@@ -8285,7 +8466,7 @@ function hurtPlayer(raw) {
   player.grounded = true; player.gliding = false;
   player.respawnGuard = 2;
   lockedEnemy = null;
-  pendingCasts.length = echoQueue.length = 0;
+  pendingCasts.length = echoQueue.length = liveTechniques.length = 0;
   clearAllInputs();
   AW_MASTERY.clearBanners();
   showToast('Returned safely to Sunmeadow Sanctuary');
@@ -8356,6 +8537,7 @@ function sanitizeRecipe(r) {
 
 const stockTornadoName = name => /^fire[ -]?tornado(?: (?:orb|bolt|nova|beam|warp|meteor|spiral))?$/i.test((name||'').trim());
 function restoreSpell(raw) {
+  if(techniqueFor(raw?.technique))return techniqueRecipe(raw.technique);
   const spell=sanitizeRecipe(raw);
   if (!spell || !stockTornadoName(spell.name) || isFireTornado(spell)) return spell;
   // Old versions kept the starter name even after the runes changed.
@@ -8396,16 +8578,17 @@ try {
 } catch (_) {}
 
 // A direct play link can try the stock spell without replacing any loadout.
-if (new URLSearchParams(location.search).get('spell')==='fire_tornado') {
-  temporaryTornado=spellSlots[0];
-  spellSlots[0]={...starterTornado};
+const previewSpell=new URLSearchParams(location.search).get('spell');
+if (previewSpell==='fire_tornado' || techniqueFor(previewSpell)) {
+  originalPreviewSlot=spellSlots[0];
+  spellSlots[0]=techniqueFor(previewSpell) ? techniqueRecipe(previewSpell) : {...starterTornado};
   player.activeSlot=0;
 }
 
 function saveProgress() {
   try {
     localStorage.setItem('aetherweave_v1', JSON.stringify({
-      slots: temporaryTornado ? [temporaryTornado,...spellSlots.slice(1)] : spellSlots,
+      slots: originalPreviewSlot ? [originalPreviewSlot,...spellSlots.slice(1)] : spellSlots,
       customSpells,
       shrines: [...attunedShrines],
       unlockAll: unlockAllMode,
@@ -8922,10 +9105,11 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
     player.mp -= cost;
     if (slotIdx >= 0) player.castCd[slotIdx] = player.castCdTotal[slotIdx] = st.cd;
     const type = st.fireTornado ? 'fire_tornado' : st.form.id;
-    const [windup, duration] = CAST_BEATS[type];
+    const tech=techniqueFor(st.technique);
+    const [windup, duration] = tech ? [tech.cue,Math.max(.78,CAST_BEATS[type][1])] : CAST_BEATS[type];
     // Count time already spent holding the button toward anticipation.
     const release = Math.max(.09,windup-Math.max(0,chargeBoost-.055));
-    startCastMotion(type, st.el.id, st.el2?.id, chargeBoost, release, duration, st.runePts);
+    startCastMotion(type, st.el.id, st.el2?.id, chargeBoost, release, duration, st.runePts,st.technique);
     player.castRgb1 = st.rgb;
     player.castRgb2 = st.rgb2;
     if (st.cat.id === 'echo' && slotIdx >= 0) {
@@ -9041,6 +9225,11 @@ function launchSpellPayload(ctx) {
     const finish = st.finishCombo;
     st.finishCombo = null;
     finish();
+  }
+  if(st.technique){
+    if(st.sweep)AW_MASTERY.reaverSweep(st.sweep.step,st.el,st.sweep.counter);
+    releaseTechnique(st,ctx.aim,dmg,rad);
+    return;
   }
   if (st.fireTornado) {
     summonFireTornado(st,ctx.aim || getAimDirection(),dmg,rad,imp,isEcho,chargeBoost);
@@ -9615,6 +9804,7 @@ function update(dt) {
     }
   }
 
+  updateTechniques(dt);
   // Charge compression -> fast release queue
   for (let i = pendingCasts.length - 1; i >= 0; i--) {
     const pc = pendingCasts[i];
@@ -11485,6 +11675,36 @@ function shapeGesture(p) {
   // The stance is applied locally, so the hand animation cannot move a hitbox.
   p.step=0; p.side=0; p.knee=0;
   switch(p.art) {
+    case 'moon_sever': // draw low at the hip, then cut across the horizon
+      p.staffRoll+=1.42*load-1.63*release; p.turn+=.8*load-.65*release;
+      p.gripU-=.57*load; p.gripR-=.54*release; p.step=.25*release;
+      p.crouch+=.22*load; p.bank-=.21*release; break;
+    case 'petal_blades':
+      p.gripR+=.28*wave*load; p.leftU+=.49*d; p.staffRoll+=.74*w;
+      p.knee=p.rise; p.lift+=.23*floating*load; p.bank-=.24*release;break;
+    case 'sky_lances':
+      p.leftU+=.81*load; p.staffPitch-=.72*load; p.lift+=.42*floating*w;
+      p.staffRoll-=.61*release; p.gripU-=.44*d; p.lean+=.26*release;break;
+    case 'still_hour':
+      p.turn-=.54*w; p.leftU+=.63*load; p.gripR+=.37*load;
+      p.staffRoll=lerp(p.staffRoll,1.57*d,w); p.staffPitch*=1-w;
+      p.lean-=.22*w;break;
+    case 'phoenix':
+      p.leftU+=.74*d;p.gripU+=.63*d;p.staffRoll+=1.25*release;
+      p.headPitch-=.24*w; p.lift+=.53*release*floating; p.bank+=.18*load; break;
+    case 'thunder_thread':
+      p.gripF-=.57*d; p.leftF+=.54*d; p.bank-=.31*release; p.knee=load;
+      p.staffRoll-=1.53*release; p.turn+=.64*release; break;
+    case 'night_cross': {
+      const secondCut=smoothStep01((t-.17)/.24);
+      p.staffRoll+=1.28*load+(-.81+2.18*secondCut)*release;
+      p.gripU+=.39*load+.54*d*secondCut;
+      p.turn+=.56*load+(-.55+1.17*secondCut)*release; p.step=.26*w;break;
+    }
+    case 'wyrm':
+      p.gripU+=.42*round*load; p.leftU-=.38*wave*load; p.turn-=.64*load;
+      p.lean+=.44*release; p.step=.29*release; p.crouch+=.19*load;break;
+
     case 'ember': // cock the shoulder, hook up from below the hip
       p.gripU-=.23*(1-d); p.gripU+=.32*sweep;
       p.staffRoll+=.54*load-.6*release;
@@ -11635,9 +11855,9 @@ const CAST_BEATS = {
   spiral:[.23,1.02], nova:[.24,.96], meteor:[.29,1.14], fire_tornado:[.24,1.12]
 };
 const castRig = { tip:null, palm:null, pose:null, trail:null, lastSpark:0 };
-function startCastMotion(type, element, secondary, boost, release, duration, rune) {
+function startCastMotion(type, element, secondary, boost, release, duration, rune, technique=null) {
   Object.assign(player, {
-    castType:type, castElement:element, castSecondary:secondary, castBoost:boost,
+    castTechnique:technique, castType:type, castElement:element, castSecondary:secondary, castBoost:boost,
     castRelease:release, castAnim:duration, castTotal:duration, castDur:duration,
     castElapsed:0, castRunePts:rune, castSequence:(player.castSequence || 0)+1
   });
@@ -11655,8 +11875,8 @@ function computeCastPose(spell, studioCast, studioCharge) {
   const element = type === 'fire_tornado' ? type : live ? player.castElement : stats.el.id;
   const second = live ? player.castSecondary : stats.el2?.id;
   const fusion = detectFusion(element,second);
-  const art = fusion?.id || element;
-  const [attack, sustain] = CAST_ART[art] || CAST_ART.ember;
+  const art = (live ? player.castTechnique : stats.technique) || fusion?.id || element;
+  const [attack, sustain] = CAST_ART[art] || CAST_ART[element] || CAST_ART.ember;
   const [load, strike] = CAST_MOVES[fusion?.pair[0] || element] || CAST_MOVES.ember;
   const other = type !== 'fire_tornado' && CAST_MOVES[fusion?.pair[1] || second];
   const boost = held ? (studioCharge ? .78 : chargeLevel) : live ? player.castBoost : 0;
@@ -11861,7 +12081,7 @@ function drawArts(right,up) {
   }
   function pattern(id,time,open,compact=false) {
     const n=compact ? 8 : low ? 12 : 24;
-    const count=compact ? 2 : id==='light' ? (low ? 4 : 6) : low ? 3 : 5;
+    const count=compact ? 2 : id==='still_hour' ? 8 : id==='wyrm' ? (low ? 5 : 7) : id==='phoenix' || id==='light' ? (low ? 4 : 6) : low ? 3 : 5;
     for(let j=0;j<count;j++){
       if(artCount+16*(n+2)>artVerts.length)return;
       const sign=j%2 ? -1 : 1, offset=TAU*j/count, q=j/(count-1)-.5;
@@ -11871,6 +12091,42 @@ function drawArts(right,up) {
         const a=offset+time*3+t*4;
         let r,h,f,w=.135;
         switch(id){
+          case 'moon_sever':
+            r=v; h=v*.39+q*.23+.16*(1-v*v); f=.77-v*v+.08*q;w=.15;break;
+          case 'petal_blades': {
+            const b=offset+time*5+t*1.5;
+            r=cos(b);h=q*.9+.34*sin(b*2);f=sin(b);w=.14*(.58+.42*cos(t*18));break;
+          }
+          case 'sky_lances':
+            r=q*1.55; h=.1+1.76*t-.95*open; f=.18*cos(offset)+.28*t;
+            w=.12+.14*(1-smoothStep01(t/.31));break;
+          case 'still_hour': {
+            const b=TAU*(j-2+t)/(count-2);
+            r=cos(b);h=sin(b);f=0;
+            if(j===0||j===1){const hand=j===0?open*TAU:2.33;const l=j===0?.9:.58;r=l*t*sin(hand);h=l*t*cos(hand)}
+            w=.067;break;
+          }
+          case 'phoenix':
+            r=sign*(.05+t*(1.25-.11*j)); h=.12-.36*t+j*.045+t*t*(1.26-.31*j+.25*sin(time*6));
+            f=-.51*t;w=.121;break;
+          case 'thunder_thread':
+            r=q*1.62+.17*sin(35*i+Math.floor(time*9)); h=v*(1-.27*Math.abs(q));f=.55*sin(a);w=.076;break;
+          case 'night_cross':
+            r=v;h=v*sign+.082*q;f=-v*v*.34;w=.125;
+            if(sign<0 && open<.32)w=0;break;
+          case 'wyrm': {
+            const head=.3*sin(time*5), lift=.28+.16*sin(time*6);
+            if(j<2){ // Antlers sweep away from the brow.
+              r=head+sign*(.11+.41*t);h=lift+.09+.46*t;f=.26-.52*t;w=.108;
+            } else if(j<4){
+              r=head+sign*(.09+.19*sin(Math.PI*t));h=lift+.13*sin(TAU*t);f=.61-.51*t;w=.18;
+            } else {
+              r=.3*sin(9*t+time*5); h=.28+.16*sin(11*t+time*6)+(j-5)*.093; f=.18-2.55*t;
+              w=.29*(1-t*.78);
+            }
+            break;
+          }
+
           case 'ember': { // twisting jets fan up from the feet
             const b=offset+time*4+t*2.6;
             r=cos(b)*(.44+t*.62); h=-.69+t*(1.5+.26*sin(3*b)); f=sin(b)*.74;
@@ -11959,6 +12215,13 @@ function drawArts(right,up) {
       size*=.73; alpha*=.76; primary=p.rgb2 || p.rgb;
       pattern(p.secondary,-time,burst,true);
     }
+  }
+  for(const a of liveTechniques){
+    const u=a.age/a.life, fade=1-smoothStep01((u-.72)/.28);
+    const r=a.id==='phoenix' ? a.radius*(.35+.65*smoothStep01(u/.56)) : a.radius;
+    const cy=a.id==='still_hour' ? a.y+.42*r : a.y;
+    anchor(a.x,cy,a.z,a.yaw,r,.74*fade,a.st.rgb,a.st.rgb2);
+    pattern(a.id,clock,u);
   }
   let budget=low ? 4 : 12;
   for(const m of projectiles) {
@@ -14133,7 +14396,7 @@ function updateSpellBar() {
     btn.innerHTML = `
       <span class="slot-key">${i+1}</span>
       <span class="slot-mana">${st.mana}</span>
-      <div class="slot-orb" style="background:linear-gradient(145deg, ${st.hex2}, ${st.hex1})">${st.el.icon}</div>
+      <div class="slot-orb" style="background:linear-gradient(145deg, ${st.hex2}, ${st.hex1})">${techniqueFor(st.technique)?.icon || st.el.icon}</div>
       ${runeBadge}
       <div class="slot-name">${st.name}</div>
       <div class="slot-cd" id="slot-cd-${i}"></div>
@@ -14310,6 +14573,36 @@ function updateHud() {
 const grim = document.getElementById('grimoire');
 const sigilCtx = document.getElementById('sigil-canvas').getContext('2d');
 let sigilAnimT = 0;
+
+let artBook=false, selectedTechnique='moon_sever';
+function showArtBook(on){
+  artBook=on;
+  grim.classList.toggle('show-arts',on);
+  document.getElementById('book-arts').setAttribute('aria-pressed',String(on));
+  document.getElementById('book-craft').setAttribute('aria-pressed',String(!on));
+  document.getElementById('btn-weave').textContent=on?'Equip Art ✧':'Weave & Equip ✧';
+  if(on){
+    const grid=document.getElementById('tech-grid');
+    grid.innerHTML='';
+    for(const [id,a] of Object.entries(TECHNIQUES)){
+      const card=document.createElement('button'), stats=computeSpellStats(techniqueRecipe(id));
+      card.className='tech-card';
+      card.style.setProperty('--tone',a.color);
+      card.style.setProperty('--tint',a.color+'39');
+      card.setAttribute('aria-pressed',String(id===selectedTechnique));
+      card.innerHTML=`<svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="${a.path}"/></svg>
+      <span><strong>${a.name}</strong><small>${a.desc}</small><b>${stats.mana} MP · ${stats.cd}s cooldown</b></span>`;
+      card.addEventListener('click',()=>{
+        selectedTechnique=id;
+        for(const other of grid.children)other.setAttribute('aria-pressed',String(card===other));
+      });
+      grid.appendChild(card);
+    }
+    document.getElementById('tech-book').scrollTop=0;
+  }
+}
+document.getElementById('book-arts').addEventListener('click',()=>showArtBook(true));
+document.getElementById('book-craft').addEventListener('click',()=>showArtBook(false));
 
 function isRuneUnlocked(cat, r) {
   if (unlockAllMode) return true;
@@ -14558,7 +14851,7 @@ function renderGrimoire() {
 }
 
 function drawSigilPreview() {
-  if (!grimoireOpen) return;
+  if (!grimoireOpen || artBook) return;
   sigilAnimT += 0.022;
   const st = computeSpellStats(draftRecipe);
   const ctx = sigilCtx;
@@ -14750,6 +15043,13 @@ function openGrimoire() {
   draftRecipe = sanitizeRecipe(spellSlots[equipTargetSlot]) || { density: 1.0, duration: 1.0, size: 1.0, speed: 1.0, amount: 1, movement: 'default', impact: 'default', element2: 'none', ...spellSlots[equipTargetSlot] };
   customNameDirty = true;
   customColorsDirty = !!(draftRecipe.color1 || draftRecipe.color2);
+  const equipped=spellSlots[equipTargetSlot].technique;
+  if(equipped){
+    selectedTechnique=equipped;
+    draftRecipe.name=generateSpellName(byId(ELEMENTS,draftRecipe.element),'none',byId(FORMS,draftRecipe.form),byId(MODIFIERS,'none'));
+    customNameDirty=false;
+  }
+  showArtBook(!!equipped);
   renderGrimoire();
   grim.classList.add('open');
 }
@@ -14937,9 +15237,9 @@ document.getElementById('btn-save-spell').addEventListener('click', () => {
   showToast(`Saved "${rec.name}" to your Library!`);
 });
 document.getElementById('btn-weave').addEventListener('click', () => {
-  const rec = buildFinalDraftRecipe();
+  const rec = artBook ? techniqueRecipe(selectedTechnique) : buildFinalDraftRecipe();
   const st = computeSpellStats(rec);
-  if (equipTargetSlot===0) temporaryTornado=null;
+  if (equipTargetSlot===0) originalPreviewSlot=null;
   spellSlots[equipTargetSlot] = rec;
   player.activeSlot = equipTargetSlot;
   saveProgress();
@@ -15272,7 +15572,7 @@ function closeCharStudio() {
   cam.targetDist = 10.25;
   audio.playChime([392, 523, 659]);
   showToast(firstEntry
-    ? (temporaryTornado ? 'Fire Tornado ready · Tap 🌪 CAST or press 1' : `Welcome, ${heroName}! Hold F/Click to charge · R Draw · G Craft · C Hero`)
+    ? (originalPreviewSlot ? `${spellSlots[0].name} ready · Tap CAST or press 1` : `Welcome, ${heroName}! Hold F/Click to charge · R Draw · G Craft · C Hero`)
     : `${heroName}'s look saved!`);
 }
 
@@ -20170,7 +20470,7 @@ const AW_ULTRA = (() => {
     damageRuinsInRadius,
     spawnBoss,
     addBossStagger,
-    damageBossesInRadius,
+    damageBoss, damageBossesInRadius,
     registerComboAction,
     emitStoneCollapseDust,
     getBosses: () => bosses,
@@ -23057,7 +23357,7 @@ const AW_CINEMA = (() => {
     st.dimAmt = 0.08;
     // Trigger lush hero cast pose matching element form!
     const form = st.isTornado ? 'fire_tornado' : opts.form || 'meteor';
-    startCastMotion(form,st.elId,opts.secondary,0,.64*st.duration,st.duration,opts.rune);
+    startCastMotion(form,st.elId,opts.secondary,0,.64*st.duration,st.duration,opts.rune,opts.technique);
     st.sequence = player.castSequence;
     player.castRgb1 = st.col;
     player.castRgb2 = st.col2;
@@ -23071,9 +23371,11 @@ const AW_CINEMA = (() => {
     const sp = (rec && typeof computeSpellStats === 'function') ? computeSpellStats(rec) : null;
     const cs = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY.getStyle() : { fullName: 'Vanguard', icon: '🔥', col: [1, 0.5, 0.1], col2: [1, 0.9, 0.4] };
     return playSpecialCutscene({
+      technique:sp?.technique,
+      onRelease:sp?.technique ? ()=>releaseTechnique(sp,getAimDirection(),Math.round(sp.dmg*1.55),sp.radius*1.3) : null,
       title: (sp && sp.name) || 'Astral Convergence',
       subtitle: `${cs.fullName} · Special Cast`,
-      crest: (sp && sp.el && sp.el.icon) || cs.icon || '✦',
+      crest: techniqueFor(sp?.technique)?.icon || (sp && sp.el && sp.el.icon) || cs.icon || '✦',
       col: (sp && sp.rgb) || cs.col,
       col2: (sp && sp.rgb2) || cs.col2,
       elId: sp?.fireTornado ? 'ember' : (sp && sp.el && sp.el.id) || 'ember',
