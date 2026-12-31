@@ -4996,6 +4996,33 @@ const PART_FS = `${FPREC}
       vec3 col = mix(uColor.rgb, uCol2 * 1.25, clamp(vein + coreGlow, 0.0, 1.0));
       float a = clamp(uColor.a * scorchMask + (vein * 0.85 + coreGlow * 0.45), 0.0, 0.96);
       gl_FragColor = vec4(col, a);
+    } else if (uMode > 6.5) {
+      // Fold the polar angle into repeating sectors and draw the seal analytically.
+      float a = atan(p.y+0.00001,p.x+0.00001);
+      float n = 5.0;
+      float curl = -0.8*d;
+      float spread = 0.30;
+      if (uMode > 16.5) { n=3.0; curl=-2.6*d; }             // inferno
+      else if (uMode > 15.5) { n=4.0; curl=0.5; }           // rift
+      else if (uMode > 14.5) { n=3.0; curl=2.2*d; }         // gravity
+      else if (uMode > 13.5) { n=7.0; curl=-1.4*d; }        // shadow
+      else if (uMode > 12.5) { n=12.0; curl=0.0; }          // sun rays
+      else if (uMode > 11.5) { n=4.0; curl=0.0; spread=.62; }
+      else if (uMode > 10.5) { n=6.0; curl=.28*sin(9.0*d-uTime*3.0); }
+      else if (uMode > 9.5) { n=3.0; curl=1.8*d; }
+      else if (uMode > 8.5) { n=5.0; curl=.36*smoothstep(.47,.51,d); }
+      else if (uMode > 7.5) { n=6.0; curl=0.0; spread=.18; }
+      float wedge = abs(fract((a+curl)*n*.15915494+.5)-.5)*6.283185/n;
+      vec2 q = d*vec2(cos(wedge),sin(wedge));
+      float edge = abs(q.y-spread*(.28-abs(q.x-.54)));
+      float petal = (1.0-smoothstep(.007,.028,edge))*step(.255,q.x)*step(q.x,.825);
+      float rim = 1.0-smoothstep(.006,.022,abs(d-.88));
+      float ticks = smoothstep(.32,.78,cos(4.0*n*a))*(1.0-smoothstep(.014,.034,abs(d-.95)));
+      float hub = 1.0-smoothstep(.006,.026,abs(d-.25));
+      float glint = pow(max(0.0,cos(a*2.0-uTime*4.0)),8.0);
+      float intensity = clamp(petal+rim*.86+ticks+hub+.12*(1.0-d),0.0,1.0);
+      vec3 ink = mix(uColor.rgb,uCol2,clamp(petal*.68+glint+hub,0.0,1.0));
+      gl_FragColor = vec4(ink,uColor.a*intensity*(1.0-smoothstep(.0,.90,uDissolve-d)));
     } else if (uMode > 5.5) {
       // Outer rim and closing timing ring. The last fifth of a second turns gold.
       float rim = smoothstep(0.92,0.96,d) * (1.0 - smoothstep(0.97,1.0,d));
@@ -8089,31 +8116,6 @@ function updateFlameColumn(ff, dt) {
   }
 }
 
-// Wind the staff across the chest, drive the palm forward on release,
-// then let the wrist and coat settle after the torso.
-function flameCastPose(pose,t) {
-  const wind=smoothStep01(t/0.09)*(1-smoothStep01((t-0.09)/0.09));
-  const cast=smoothStep01((t-0.07)/0.105)*(1-smoothStep01((t-0.21)/0.59));
-  const follow=smoothStep01((t-0.18)/0.25)*(1-smoothStep01((t-0.43)/0.57));
-  pose.phase=t<0.12?'gather':t<0.32?'thrust':'recover';
-  pose.bodyTwist=-0.44*wind+0.56*cast-0.10*follow;
-  pose.crouch=0.12*wind+0.055*cast;
-  pose.lean=-0.08*wind+0.22*cast;
-  pose.gripR+=0.20*wind-0.41*cast+0.10*follow;
-  const arc = Math.sin(Math.PI*smoothStep01((t-0.09)/0.26));
-  pose.gripU+=0.36*wind+0.32*cast+0.26*follow+0.10*arc;
-  pose.gripR-=0.14*arc;
-  pose.gripF+=-0.24*wind+0.38*cast;
-  pose.staffPitch+=-0.36*wind+1.06*cast+0.57*follow;
-  pose.leftR+=0.24*wind+0.31*cast-0.27*follow-0.26*arc;
-  pose.leftU+=0.36*wind+0.53*cast+0.15*follow+0.26*arc;
-  pose.leftF+=0.19*wind+0.59*cast;
-  pose.clothLift=0.31*cast+0.28*follow+0.10*arc;
-  pose.headPitch=-0.09*wind+0.07*cast;
-  pose.showSigil=t<0.39;
-  return pose;
-}
-
 function spawnForceField(type, x, y, z, radius, duration, rgb, el, dmgPerSec = 18, pullForce = 16, liftForce = 0, extra = null) {
   if (forceFields.length > 8) forceFields.shift();
   const gy = Math.max(y, getTerrainHeight(x, z) + 0.35);
@@ -8874,15 +8876,12 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
     }
     player.mp -= cost;
     if (slotIdx >= 0) player.castCd[slotIdx] = player.castCdTotal[slotIdx] = st.cd;
-    const castTotal = st.form.id === 'nova' ? 0.84 : st.form.id === 'meteor' ? 0.94 : st.form.id === 'beam' ? 0.78 : 0.72;
-    player.castAnim = castTotal;
-    player.castDur = castTotal;
-    player.castTotal = castTotal;
-    player.castElapsed = 0;
-    player.castType = st.fireTornado ? 'fire_tornado' : st.form.id;
+    const type = st.fireTornado ? 'fire_tornado' : st.form.id;
+    const [windup, duration] = CAST_BEATS[type];
+    const release = chargeBoost > .08 && !st.fireTornado ? .075 : windup;
+    startCastMotion(type, st.el.id, st.el2?.id, chargeBoost, release, duration, st.runePts);
     player.castRgb1 = st.rgb;
     player.castRgb2 = st.rgb2;
-    player.castRunePts = st.runePts || null;
     if (st.cat.id === 'echo' && slotIdx >= 0) {
       echoQueue.push({ timer: 0.34, slotIdx, fireRecipe: st.fireTornado ? {...recipe} : null });
     }
@@ -8912,7 +8911,7 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
   }
 
   // Stage 1b: Rapid inward pull + short compression pause before explosive release
-  const compressDelay = st.fireTornado ? 0.115 : chargeBoost > 0.08 ? 0.05 : 0.105;
+  const compressDelay = player.castRelease;
   const pullCount = chargeBoost > 0.08 ? 10 : 18;
   if (st.el.id === 'ember') {
     spawnGPUPull(ox, oy, oz, ox, oy, oz, st.rgb, pullCount, (32 + st.size * 12) * (0.85 + rand() * 0.3), compressDelay + 0.06, {
@@ -9533,20 +9532,6 @@ function update(dt) {
   if (player.castAnim > 0) {
     const cTot = player.castTotal || player.castDur || 0.72;
     player.castElapsed = Math.min(cTot, (player.castElapsed || 0) + dt);
-    const pt = clamp(player.castElapsed / cTot, 0, 1);
-    if (pt >= 0.18 && pt <= 0.44 && Math.random() < 0.7) {
-      const cy = Math.cos(player.yaw), sy = Math.sin(player.yaw);
-      const rPts = player.castRunePts;
-      const u = (pt - 0.18) / 0.26;
-      let rx = -0.32 + Math.cos(u * Math.PI * 2) * 0.28;
-      let ry = 1.48 + Math.sin(u * Math.PI * 2) * 0.28;
-      if (Array.isArray(rPts) && rPts.length >= 3) {
-        const idx = clamp(Math.floor(u * (rPts.length - 1)), 0, rPts.length - 1);
-        rx = -0.18 + rPts[idx].x * 0.42;
-        ry = 1.48 - rPts[idx].y * 0.42;
-      }
-      spawnGPUBurst(player.x + cy * rx + sy * 0.68, player.y + ry, player.z - sy * rx + cy * 0.68, player.castRgb2 || [1, 0.94, 0.6], 1, 0.6, 26, 0.26, -0.4, 0.1);
-    }
   } else {
     player.castElapsed = 0;
   }
@@ -10980,6 +10965,11 @@ function triggerImpactEffect(impactMode, x, y, z, radius, duration, dmg, imp, el
   const gy = Math.max(getTerrainHeight(x, z), WATER_LEVEL);
   const dur = clamp(duration || 1.0, 0.5, 2.0);
   const c2 = rgb2 || rgb;
+  if (y-gy < 4 && SEAL_MODE[elId]) {
+    if (impactSeals.length >= (qualityLevel === 'low' ? 3 : 7)) impactSeals.shift();
+    impactSeals.push({x,y:gy+.13,z,radius:clamp(radius || 2,1.1,5.5),mode:SEAL_MODE[elId],
+      rgb,c2,time:simTime,angle:player.yaw});
+  }
   audio.playElementImpact(elId, x, gy, z, clamp((radius || 4) / 6, 0.6, 1.3));
   if (impactMode === 'shockwave') {
     spawnShockwave(x, gy + 0.25, z, rgb, radius * 1.45, 0.52);
@@ -11242,8 +11232,8 @@ function drawGroundQuad(x, y, z, r, rgb, alpha, mode, rot = 0, col2 = null, diss
   partPosScratch[9]=x+p0x; partPosScratch[10]=y; partPosScratch[11]=z+p0z;
   partPosScratch[12]=x+p2x; partPosScratch[13]=y; partPosScratch[14]=z+p2z;
   partPosScratch[15]=x+p3x; partPosScratch[16]=y; partPosScratch[17]=z+p3z;
-  if (mode === 6) {
-    // Tilt the warning marker to follow the slope under the strike.
+  if (mode >= 6) {
+    // Fit strike markers and elemental seals to the ground slope.
     const n = getTerrainNormal(x,z);
     for (let i=0;i<18;i+=3) {
       partPosScratch[i+1] -= ((partPosScratch[i]-x)*n[0] + (partPosScratch[i+2]-z)*n[2]) / Math.max(0.42,n[1]);
@@ -11353,164 +11343,236 @@ function drawBoneSeg(a, b, sx, sz, col, hf, outThick = 0.024, emb = 0.03) {
   drawMesh(MESH.capsule, modelMat, col, emb, hf, 1, 0, 3, 0.34, outThick);
 }
 
-// 5-Phase Casting Choreography: raise -> draw (air rune!) -> gather -> thrust -> recover
+// Shared easing for attack poses and camera motion.
 function smoothStep01(x) {
   const t = clamp(x, 0, 1);
   return t * t * (3 - 2 * t);
 }
 
-function computeCastPose(t, cType, isCharging, chargeLv, runePts, timeNow) {
-  const pose = {
-    phase: 'idle', active: false,
-    staffOffR: 0.68, staffOffU: 0.22, staffOffF: 0.30, staffPitch: 0.12,
-    gripR: 0.56, gripU: 1.12, gripF: 0.30,
-    leftR: -0.46, leftU: 0.98, leftF: 0.14,
-    lean: 0, crouch: 0, clothLift: 0, hairWhip: 0, showSigil: false,
-    bodyTwist: 0, headPitch: 0,
-  };
-  if (t <= 0 && !isCharging) return pose;
+// Local coordinates in metres. Each pair is a loaded stance and its release.
+// Right hand R/U/F, left hand R/U/F, staff pitch, spine yaw, knee drop and lean.
+const CAST_KEYS = ['gripR','gripU','gripF','leftR','leftU','leftF','staffPitch','bodyTwist','crouch','lean'];
+const CAST_REST = [.56,1.12,.30, -.46,.98,.14, .12,0,0,0];
+const CAST_MOVES = {
+  // Ember winds back at the hip and drives the staff like a spear.
+  ember: [[.74,1.14,-.24, -.15,1.52,.49, -.51,.54,.14,-.11],
+          [.14,1.45,.78, -.79,1.17,-.15, 1.39,-.48,.09,.29]],
+  // Frost sets a guard and slices the air with the free palm.
+  frost: [[.19,1.62,.32, -.06,1.34,.37, .24,-.29,.06,-.07],
+          [.74,1.26,.25, -.19,1.49,.78, .64,.45,.05,.10]],
+  // Call down a strike from overhead.
+  tempest: [[.45,1.94,.02, -.57,1.06,.31, -.24,.20,.03,-.17],
+            [.24,1.32,.72, -.13,1.51,.39, 1.54,-.40,.14,.22]],
+  wind: [[.08,1.39,.42, -.74,1.20,-.22, .93,-.58,.11,.04],
+         [.87,1.64,.04, -.54,1.42,.67, .34,.63,.01,-.05]],
+  water: [[.75,1.01,.22, -.10,1.15,.42, 1.12,.39,.16,.13],
+          [.27,1.76,.49, -.81,1.38,.21, .38,-.38,.02,-.09]],
+  earth: [[.25,1.74,.27, -.14,1.57,.36, -.36,.23,.04,-.14],
+          [.47,.94,.49, -.38,.99,.46, 1.91,-.27,.23,.32]],
+  light: [[.13,1.27,.33, -.13,1.27,.33, .25,0,.13,.09],
+          [.69,1.82,.19, -.69,1.82,.19, -.06,0,0,-.14]],
+  darkness: [[.84,1.49,-.14, -.74,1.64,.26, -.28,.47,.05,-.12],
+             [.14,1.24,.55, -.06,1.43,.51, 1.12,-.22,.18,.19]],
+  gravity: [[.61,1.01,.29, -.61,1.01,.29, .94,.05,.22,.18],
+            [.31,1.86,.32, -.31,1.86,.32, .11,0,0,-.19]],
+  space: [[.09,1.57,.41, -.02,1.15,.40, .76,-.22,.08,.03],
+          [.83,1.05,.16, -.64,1.76,.39, 1.27,.54,.07,.05]],
+  fire_tornado: [[.81,1.18,-.16, -.06,1.37,.41, -.44,.61,.16,-.10],
+                 [.08,1.52,.69, -.74,1.51,.12, 1.25,-.62,.08,.22]]
+};
+// Share the release cue with pendingCasts. The rest of the clip is interruptible.
+const CAST_BEATS = {
+  bolt:[.095,.43], orb:[.14,.67], beam:[.105,.55], blink:[.10,.53],
+  spiral:[.15,.72], nova:[.17,.83], meteor:[.20,.92], fire_tornado:[.115,.76]
+};
+const castRig = { tip:null, palm:null, pose:null, trail:null, lastSpark:0 };
+function startCastMotion(type, element, secondary, boost, release, duration, rune) {
+  Object.assign(player, {
+    castType:type, castElement:element, castSecondary:secondary, castBoost:boost,
+    castRelease:release, castAnim:duration, castTotal:duration, castDur:duration,
+    castElapsed:0, castRunePts:rune, castSequence:(player.castSequence || 0)+1
+  });
+}
+
+function computeCastPose(spell, studioCast, studioCharge) {
+  const cinema = AW_CINEMA.getCastProgress();
+  const held = studioCharge || (charging && cinema === null && !studioCast);
+  const live = !held && !studioCast && (cinema !== null || player.castAnim > 0);
+  const pose = {phase:'idle', active:false, weight:0, staffPitch:.12, lean:0, crouch:0,
+    clothLift:0, hairWhip:0, bodyTwist:0, headPitch:0, energy:0};
+  if (!live && !held && !studioCast) return pose;
+  const stats = live ? null : computeSpellStats(spell);
+  const type = live ? player.castType : stats.fireTornado ? 'fire_tornado' : stats.form.id;
+  const element = type === 'fire_tornado' ? type : live ? player.castElement : stats.el.id;
+  const second = live ? player.castSecondary : stats.el2?.id;
+  const [load, strike] = CAST_MOVES[element] || CAST_MOVES.ember;
+  const other = type !== 'fire_tornado' && CAST_MOVES[second];
+  const boost = held ? (studioCharge ? .78 : chargeLevel) : live ? player.castBoost : 0;
+  const longCast = studioCast || cinema !== null;
+  const t = held ? 0 : cinema ?? (studioCast ? (simTime * .58) % 1 : clamp(player.castElapsed / player.castTotal,0,1));
+  const cue = longCast ? .64 : held ? 1 : player.castRelease / player.castTotal;
+  const pre = held ? 0 : clamp(t / Math.max(.0001,cue),0,1);
+  const post = held ? 0 : clamp((t-cue)/(1-cue),0,1);
+  const ready = smoothStep01(boost/.16);
+  const draw = held ? ready : lerp(ready,1,smoothStep01(pre/(longCast ? .37 : .52)));
+  const drive = held ? 0 : cue === 0 ? 1 : smoothStep01((pre-(longCast ? .74 : .45))/(longCast ? .26 : .55));
+  const hold = type === 'beam' ? .39 : type === 'bolt' ? .06 : .16;
+  const recover = smoothStep01((post-hold)/(1-hold));
+  const w = draw * (1-recover);
+  const snap = Math.sin(Math.PI*smoothStep01(post/.44));
+  const sweep = Math.sin(Math.PI*drive);
+  const pulse = Math.sin(simTime*5.4);
+  const arc = (held || boost > 0 ? simTime*4.4 : 0) + pre*6.283 + post*2;
   pose.active = true;
-
-  if (cType==='fire_tornado' && t>0) return flameCastPose(pose,t);
-  if (t <= 0 && isCharging) {
-    pose.phase = 'charge';
-    const lv = clamp(chargeLv, 0, 1);
-    const pulse = Math.sin(timeNow * 5.0) * 0.03;
-    pose.crouch = 0.06 + lv * 0.12;
-    pose.lean = 0.08 + lv * 0.10;
-    pose.bodyTwist = -0.14 - lv * 0.10 + Math.sin(timeNow * 3.4) * 0.025;
-    pose.headPitch = -0.06 + lv * 0.08;
-    pose.staffOffR = 0.66; pose.staffOffU = 0.32 + lv * 0.16; pose.staffOffF = 0.42 + lv * 0.14;
-    pose.staffPitch = 0.22 + lv * 0.24;
-    pose.gripR = 0.58; pose.gripU = 1.20 + lv * 0.14 + pulse; pose.gripF = 0.38 + lv * 0.16;
-    pose.leftR = -0.42; pose.leftU = 1.32 + lv * 0.16 + pulse; pose.leftF = 0.50 + lv * 0.14;
-    pose.clothLift = 0.12 + lv * 0.24;
-    pose.hairWhip = 0.18 + lv * 0.32;
-    pose.showSigil = true;
-    return pose;
+  pose.phase = held || pre < .72 && cue > 0 ? 'draw' : post < .26 ? 'thrust' : 'recover';
+  pose.weight = w;
+  pose.type = type;
+  pose.element = element;
+  pose.post = post;
+  pose.drive = drive;
+  pose.held = held;
+  pose.boost = boost;
+  pose.energy = draw * (1-smoothStep01(post/.67)) * (held ? .57+.36*boost+.06*pulse : .70+.3*drive);
+  pose.rgb = live ? player.castRgb1 : stats.rgb;
+  pose.rgb2 = live ? player.castRgb2 : stats.rgb2;
+  for (let i=0;i<CAST_KEYS.length;i++) {
+    const from = other ? lerp(load[i],other[0][i],.46) : load[i];
+    const to = other ? lerp(strike[i],other[1][i],.18) : strike[i];
+    const v = lerp(from,to,drive);
+    // Hands are mixed with the actual locomotion targets by the IK pass.
+    pose[CAST_KEYS[i]] = i < 6 ? v : lerp(CAST_REST[i],v,w);
   }
-
-  const p = clamp(t, 0, 1);
-  // 5-phase envelope weights
-  let wRaise = 0, wDraw = 0, wGather = 0, wThrust = 0;
-  if (p < 0.18) {
-    pose.phase = 'raise';
-    wRaise = smoothStep01(p / 0.18);
-  } else if (p < 0.44) {
-    pose.phase = 'draw';
-    wRaise = 1; wDraw = smoothStep01((p - 0.18) / 0.10);
-  } else if (p < 0.64) {
-    pose.phase = 'gather';
-    wRaise = 1; wDraw = 1 - smoothStep01((p - 0.44) / 0.14);
-    wGather = smoothStep01((p - 0.44) / 0.20);
-  } else if (p < 0.80) {
-    pose.phase = 'thrust';
-    const u = smoothStep01((p - 0.64) / 0.10);
-    wGather = 1 - u; wThrust = u;
-  } else {
-    pose.phase = 'recover';
-    wThrust = 1 - smoothStep01((p - 0.80) / 0.20);
+  const gather = (1-drive)*draw;
+  pose.gripU += .12*sweep+.035*pulse*gather;
+  pose.leftU += .07*Math.sin(arc)*gather;
+  pose.leftR += .08*Math.cos(arc)*gather;
+  const rune = live ? player.castRunePts : stats.runePts;
+  if (rune?.length > 1 && gather > 0) {
+    const index = (held ? boost : lerp(boost,1,pre))*(rune.length-1);
+    const j = Math.min(Math.floor(index),rune.length-2);
+    pose.leftR += .24*gather*lerp(rune[j].x,rune[j+1].x,index-j);
+    pose.leftU -= .24*gather*lerp(rune[j].y,rune[j+1].y,index-j);
   }
-
-  // Snappy release recoil right after thrust apex
-  const recoil = (p > 0.68 && p < 0.86) ? Math.sin(((p - 0.68) / 0.18) * Math.PI) * 0.09 : 0;
-
-  // Shape-specific apex targets (distinct poses for orb, beam, nova, meteor!)
-  const shapes = {
-    orb: {
-      gather: { sR: 0.62, sU: 0.56, sF: 0.24, sp: 0.25, gR: 0.50, gU: 1.48, gF: 0.20, lR: -0.44, lU: 1.42, lF: 0.46, lean: -0.06, crouch: 0.10, twist: -0.24, hPitch: -0.08 },
-      thrust: { sR: 0.48, sU: 0.34, sF: 0.82, sp: 0.82, gR: 0.36, gU: 1.24, gF: 0.72, lR: -0.34, lU: 1.28, lF: 0.76, lean: 0.28,  crouch: 0.08, twist: 0.20,  hPitch: 0.10 },
-    },
-    beam: {
-      gather: { sR: 0.72, sU: 0.40, sF: 0.28, sp: 0.42, gR: 0.56, gU: 1.28, gF: 0.28, lR: -0.18, lU: 1.32, lF: 0.48, lean: 0.04,  crouch: 0.12, twist: -0.28, hPitch: -0.02 },
-      thrust: { sR: 0.34, sU: 0.48, sF: 0.92, sp: 1.42, gR: 0.26, gU: 1.32, gF: 0.68, lR: 0.12,  lU: 1.28, lF: 0.62, lean: 0.24,  crouch: 0.16, twist: 0.12,  hPitch: 0.08 },
-    },
-    nova: {
-      gather: { sR: 0.42, sU: 0.18, sF: 0.32, sp: -0.15, gR: 0.34, gU: 1.05, gF: 0.30, lR: -0.26, lU: 1.02, lF: 0.34, lean: 0.22, crouch: 0.28, twist: 0.0,   hPitch: 0.18 },
-      thrust: { sR: 0.88, sU: 0.72, sF: 0.22, sp: -0.28, gR: 0.72, gU: 1.56, gF: 0.26, lR: -0.78, lU: 1.62, lF: 0.24, lean: -0.16, crouch: -0.06, twist: 0.0, hPitch: -0.18 },
-    },
-    meteor: {
-      gather: { sR: 0.52, sU: 1.02, sF: 0.14, sp: -0.35, gR: 0.44, gU: 1.82, gF: 0.16, lR: -0.52, lU: 1.84, lF: 0.20, lean: -0.26, crouch: -0.05, twist: -0.18, hPitch: -0.32 },
-      thrust: { sR: 0.54, sU: 0.08, sF: 0.78, sp: 1.18,  gR: 0.44, gU: 0.98, gF: 0.68, lR: -0.46, lU: 1.18, lF: 0.66, lean: 0.36,  crouch: 0.22,  twist: 0.22,  hPitch: 0.18 },
-    },
-  };
-  const sh = shapes[cType] || shapes.orb;
-
-  // Base raised stance
-  pose.staffOffR = lerp(pose.staffOffR, 0.68, wRaise);
-  pose.staffOffU = lerp(pose.staffOffU, 0.58, wRaise);
-  pose.staffOffF = lerp(pose.staffOffF, 0.36, wRaise);
-  pose.staffPitch = lerp(pose.staffPitch, 0.18, wRaise);
-  pose.gripR = lerp(pose.gripR, 0.56, wRaise);
-  pose.gripU = lerp(pose.gripU, 1.50, wRaise);
-  pose.gripF = lerp(pose.gripF, 0.34, wRaise);
-  pose.leftR = lerp(pose.leftR, -0.42, wRaise);
-  pose.leftU = lerp(pose.leftU, 1.44, wRaise);
-  pose.leftF = lerp(pose.leftF, 0.48, wRaise);
-
-  // Phase 2: DRAW — left hand physically traces custom runePts in mid-air!
-  if (wDraw > 0.01) {
-    const du = clamp((p - 0.18) / 0.26, 0, 1);
-    let rx = -0.32 + Math.cos(du * Math.PI * 2) * 0.26;
-    let ry = 1.48 + Math.sin(du * Math.PI * 2) * 0.26;
-    if (Array.isArray(runePts) && runePts.length >= 3) {
-      const idx = clamp(Math.floor(du * (runePts.length - 1)), 0, runePts.length - 1);
-      rx = -0.22 + runePts[idx].x * 0.34;
-      ry = 1.48 - runePts[idx].y * 0.34;
+  // Shape the elemental motion into the equipped form.
+  if (type === 'nova') {
+    pose.leftR = lerp(pose.leftR,-.95,drive*.8);
+    pose.gripR = lerp(pose.gripR,.95,drive*.8);
+    pose.crouch += .08*gather;
+  } else if (type === 'beam' || type === 'bolt') {
+    const aim = drive*(type==='beam' ? .86 : .60);
+    pose.staffPitch = lerp(pose.staffPitch,1.48,aim*w);
+    pose.gripF = lerp(pose.gripF,.72,aim);
+    pose.gripU = lerp(pose.gripU,1.44,aim);
+    pose.gripR = lerp(pose.gripR,.16,aim);
+  } else if (type === 'meteor') {
+    pose.gripU = lerp(pose.gripU,1.92,.76*(1-drive));
+    pose.staffPitch = lerp(pose.staffPitch,-.31,.66*gather);
+    pose.lean += .11*drive*w;
+  } else if (type === 'spiral' || type === 'fire_tornado') {
+    pose.gripR -= .29*sweep;
+    pose.gripU += .29*sweep+.22*snap;
+    pose.leftU += .22*Math.sin(arc)*gather;
+    pose.bodyTwist += .25*Math.sin(arc)*w;
+  } else if (type === 'blink') {
+    pose.crouch += .09*gather;
+    pose.lean += .19*drive*w;
+    pose.leftF -= .42*drive;
+  } else if (type === 'orb') {
+    pose.leftR = lerp(pose.leftR,-.09,.64*gather);
+    pose.leftF += .16*gather;
+  }
+  // The spine recoils first, the wrist and cloth keep travelling.
+  pose.lean -= .11*snap;
+  pose.staffPitch += (element==='earth' ? -.16 : .19)*snap;
+  pose.gripF -= .15*snap;
+  pose.headPitch = -.105*gather+.08*drive*w-.06*snap;
+  const wake = Math.sin(Math.PI*Math.sqrt(post));
+  pose.clothLift = .11*gather+.27*drive*w+.31*wake;
+  pose.hairWhip = .08*gather+.18*drive*w+.24*wake;
+  if (live && !longCast && type !== 'fire_tornado' && cue > 0) {
+    const style = AW_MASTERY.getCastComboMod({...pose}, .32*drive+.68*post);
+    for (const key of [...CAST_KEYS,'clothLift']) {
+      pose[key] = lerp(pose[key],style[key],w*(player.swingStyle==='reaver' ? .69 : .38));
     }
-    pose.leftR = lerp(pose.leftR, rx, wDraw);
-    pose.leftU = lerp(pose.leftU, ry, wDraw);
-    pose.leftF = lerp(pose.leftF, 0.64, wDraw);
-    pose.bodyTwist = lerp(pose.bodyTwist, Math.sin(du * Math.PI * 2) * 0.10, wDraw);
-    pose.clothLift = Math.max(pose.clothLift, 0.12 * wDraw);
-    pose.showSigil = true;
-  }
-
-  // Phase 3: GATHER — coil body & pull energy inward
-  if (wGather > 0.01) {
-    const g = sh.gather;
-    pose.staffOffR = lerp(pose.staffOffR, g.sR, wGather);
-    pose.staffOffU = lerp(pose.staffOffU, g.sU, wGather);
-    pose.staffOffF = lerp(pose.staffOffF, g.sF, wGather);
-    pose.staffPitch = lerp(pose.staffPitch, g.sp, wGather);
-    pose.gripR = lerp(pose.gripR, g.gR, wGather);
-    pose.gripU = lerp(pose.gripU, g.gU, wGather);
-    pose.gripF = lerp(pose.gripF, g.gF, wGather);
-    pose.leftR = lerp(pose.leftR, g.lR, wGather);
-    pose.leftU = lerp(pose.leftU, g.lU, wGather);
-    pose.leftF = lerp(pose.leftF, g.lF, wGather);
-    pose.lean = lerp(pose.lean, g.lean, wGather);
-    pose.crouch = lerp(pose.crouch, g.crouch, wGather);
-    pose.bodyTwist = lerp(pose.bodyTwist, g.twist || 0, wGather);
-    pose.headPitch = lerp(pose.headPitch, g.hPitch || 0, wGather);
-    pose.clothLift = Math.max(pose.clothLift, 0.24 * wGather);
-    pose.hairWhip = Math.max(pose.hairWhip, 0.28 * wGather);
-    pose.showSigil = true;
-  }
-
-  // Phase 4 & 5: THRUST -> RECOVER
-  if (wThrust > 0.01) {
-    const th = sh.thrust;
-    pose.staffOffR = lerp(pose.staffOffR, th.sR, wThrust);
-    pose.staffOffU = lerp(pose.staffOffU, th.sU, wThrust);
-    pose.staffOffF = lerp(pose.staffOffF, th.sF - recoil * 0.4, wThrust);
-    pose.staffPitch = lerp(pose.staffPitch, th.sp - recoil * 0.5, wThrust);
-    pose.gripR = lerp(pose.gripR, th.gR, wThrust);
-    pose.gripU = lerp(pose.gripU, th.gU, wThrust);
-    pose.gripF = lerp(pose.gripF, th.gF - recoil * 0.35, wThrust);
-    pose.leftR = lerp(pose.leftR, th.lR, wThrust);
-    pose.leftU = lerp(pose.leftU, th.lU, wThrust);
-    pose.leftF = lerp(pose.leftF, th.lF, wThrust);
-    pose.lean = lerp(pose.lean, th.lean - recoil, wThrust);
-    pose.crouch = lerp(pose.crouch, th.crouch + recoil * 0.25, wThrust);
-    pose.bodyTwist = lerp(pose.bodyTwist, th.twist || 0, wThrust);
-    pose.headPitch = lerp(pose.headPitch, th.hPitch || 0, wThrust);
-    pose.clothLift = Math.max(pose.clothLift, (cType === 'nova' ? 0.48 : 0.34) * wThrust);
-    pose.hairWhip = Math.max(pose.hairWhip, 0.46 * wThrust);
-    pose.showSigil = wThrust > 0.25;
   }
   return pose;
 }
+
+// Sample after arm IK. These points are for rendering only, never movement or aim.
+function sampleCastRig(pose, palm, x, y, z) {
+  castRig.tip = {x,y,z};
+  castRig.palm = palm;
+  castRig.pose = applyingRoll ? null : pose;
+  if (!pose.active || applyingRoll || pose.held || pose.post > .36) {
+    castRig.trail = null;
+    return;
+  }
+  const prev = castRig.trail && castRig.trail[castRig.trail.length-1];
+  const distance = prev ? Math.hypot(x-prev.x,y-prev.y,z-prev.z) : 0;
+  if (!prev || simTime-castRig.trailTime > .21 || distance > 3.8 || castRig.sequence !== player.castSequence) {
+    castRig.sequence = player.castSequence;
+    castRig.trailTime = simTime;
+    castRig.trail = [castRig.tip];
+  } else if (distance > .045) {
+    const pts = castRig.trail;
+    pts.push(castRig.tip);
+    if (pts.length > 16) pts.shift();
+    if (pts.length === 2) {
+      AW_ULTRA.spawnRibbonTrail({pts, col:pose.rgb, width:.13+.09*pose.boost, life:.32});
+    }
+  }
+  if (pose.energy > .2 && simTime-castRig.lastSpark > .038) {
+    castRig.lastSpark = simTime;
+    spawnGPUBurst(...palm,pose.rgb2,2,.8,21,.23,-.45,.1,{c2:pose.rgb});
+  }
+}
+
+// Each element has a different seal. The same pattern echoes once at impact.
+const SEAL_MODE = {ember:7,frost:8,tempest:9,wind:10,water:11,earth:12,
+  light:13,darkness:14,gravity:15,space:16,fire_tornado:17};
+const impactSeals = [];
+function drawCastMagic(right,up) {
+  for (let i=impactSeals.length-1;i>=0;i--) {
+    const s = impactSeals[i];
+    const u = (simTime-s.time)/.38;
+    if (u >= 1 || u < 0) { impactSeals.splice(i,1); continue; }
+    const r = s.radius*(s.mode===15 ? 1-.86*u : .22+.78*(1-(1-u)**3));
+    drawGroundQuad(s.x,s.y,s.z,r,s.rgb,.78*(1-u),s.mode,s.angle+u*.6,s.c2,u);
+  }
+  const {pose:p,tip,palm} = castRig;
+  if (!p?.active || p.energy < .012 || applyingRoll) return;
+  const mode = SEAL_MODE[p.element] || 7;
+  const a = p.energy, c1 = p.rgb, c2 = p.rgb2;
+  const yaw = player.yaw, sy = Math.sin(yaw), cy = Math.cos(yaw);
+  const spin = simTime * (mode === 12 ? .32 : mode === 10 || mode === 17 ? 3.6 : 1.25);
+  const burst = 1-(1-Math.min(1,p.post/.50))**3;
+  const big = p.type==='nova' || p.type==='meteor' || mode===17;
+  const r = (big ? 2.35 : 1.65) + .48*p.boost + burst*1.8;
+  const base = player.y+.13;
+  drawGroundQuad(player.x,base,player.z,r,c1,.78*a,mode,spin,c2,burst);
+  drawGroundQuad(player.x,base+.02,player.z,.68*r,c2,.55*a,3,-spin);
+  const sealR = (.65+.39*p.boost+.25*big)*(1-.32*p.drive+.93*burst);
+  const f = .94+.22*p.drive+.65*burst;
+  const sx = player.x+sy*f, sz = player.z+cy*f;
+  const h = player.y+1.52+AW_CINEMA.getHeroCastFloat();
+  drawOrientedQuad(sx,h,sz,sealR,yaw,c1,a,mode,-spin,c2,burst);
+  drawBillboard(...palm,.48+.21*p.boost,c2,.84*a,0,right,up);
+  drawBillboard(tip.x,tip.y,tip.z,.67+.34*p.drive,c1,a,0,right,up);
+  if (qualityLevel !== 'low') {
+    // Two luminous satellites spiral from the seal to the release point.
+    const orbit = sealR*.80*(1-p.drive)+.10;
+    for (const sign of [-1,1]) {
+      const dx = sign*orbit*Math.sin(3*spin);
+      const dy = sign*orbit*Math.cos(3*spin);
+      drawBillboard(sx+cy*dx,h+dy,sz-sy*dx,.24,sign>0?c2:c1,a,0,right,up);
+    }
+  }
+  if (AW_CINEMA.isActive() || (p.held && p.boost>.58)) {
+    const alpha = p.held ? smoothStep01((p.boost-.58)/.42) : 1;
+    drawGroundQuad(player.x,base+1.05+burst*1.55,player.z,r*.72,c2,.44*a*alpha,mode,-spin,c1,burst);
+  }
+}
+
 
 function drawPlayer(activeEl, _dp) {
   const of = OUTFITS.find(o => o.id === heroOutfitId) || OUTFITS[0];
@@ -11523,15 +11585,9 @@ function drawPlayer(activeEl, _dp) {
   const activeSpell = spellSlots[player.activeSlot] || {};
   const stCharge = charStudioOpen && studioPose === 'charge';
   const stCast = charStudioOpen && studioPose === 'cast';
-  const cType = stCast ? (activeSpell.form || 'orb') : (player.castType || activeSpell.form || 'bolt');
-  const cTot = player.castTotal || player.castDur || 0.72;
-  const specialPose = typeof AW_CINEMA !== 'undefined' ? AW_CINEMA.getFlamePose() : null;
-  const cNorm = stCast ? ((simTime * 0.65) % 1.0) : specialPose ?? (player.castAnim > 0 ? clamp((player.castElapsed || 0) / cTot, 0, 1) : 0);
-  const cRune = stCast ? (activeSpell.runePts || null) : (player.castRunePts || activeSpell.runePts || null);
-  const castPose = computeCastPose(cNorm, cType, charging || stCharge, stCharge ? (0.6 + Math.sin(simTime * 4) * 0.2) : chargeLevel, cRune, simTime);
-  if (cType!=='fire_tornado' && typeof AW_MASTERY !== 'undefined') AW_MASTERY.getCastComboMod(castPose, cNorm);
+  const castPose = computeCastPose(charging ? spellSlots[chargeSlot] : activeSpell, stCast, stCharge);
+  const mixArm = (base, target) => castPose.active ? lerp(base,target,castPose.weight) : base;
   const tuck = _dp?.kind === 'roll' ? _dp.legTuck : 0;
-  const castRaise = castPose.active ? 0.85 : 0;
   const landSq = player.landSquash || 0;
   const squashDrop = landSq * 0.14;
   const _csId = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY.getStyle().id : 'vanguard';
@@ -11566,8 +11622,9 @@ function drawPlayer(activeEl, _dp) {
     const fOff = isIdle ? (sgn === -1 ? 0.09 : -0.07) : (player.grounded ? Math.sin(ph) * strideAmp : (airRising ? (sgn === -1 ? 0.22 : -0.14) : (sgn === -1 ? 0.12 : -0.26)));
     const airLift = airRising ? (sgn === -1 ? 0.30 : 0.12) : (airFalling ? (sgn === -1 ? 0.18 : 0.28) : (sgn === -1 ? 0.14 : 0.22));
     const lift = isIdle ? 0 : (player.grounded ? Math.max(0, Math.cos(ph)) * Math.min(0.25, spd * 0.030) : airLift);
-    const stanceX = isIdle ? (_csId === 'reaver' ? 0.29 : 0.21) * sgn : 0.18 * sgn;
-    const footForward = lerp(fOff,0.24,tuck);
+    const plant = isIdle ? castPose.weight : 0;
+    const stanceX = isIdle ? ((_csId === 'reaver' ? .29 : .21)+.065*plant)*sgn : .18*sgn;
+    const footForward = lerp(fOff-.10*plant*sgn,.24,tuck);
     const fx = px + cy * stanceX + sy * footForward;
     const fz = pz - sy * stanceX + cy * footForward;
     const groundY = player.grounded ? getTerrainHeight(fx, fz) : player.y;
@@ -11648,44 +11705,47 @@ function drawPlayer(activeEl, _dp) {
   m4.trs(modelMat, ...pt(0.32, 0.80, 0.16), lean * 0.35, yaw - 0.3, 0.1, 0.14, 0.15, 0.10);
   drawMesh(MESH.box, modelMat, [0.36, 0.24, 0.15], 0.02, hf, 1, 0, 3, 0.25, 0.012);
 
+  const twistC = Math.cos(bodyTwist), twistS = Math.sin(bodyTwist);
+  const chestPoint = (r,u,f) => pt(r*twistC+f*twistS,u,
+    f*twistC-r*twistS+(u-.94)*lean*.68);
   // Tapered Waist + Sculpted Chest Vest
   const _dSx = _dp ? _dp.scaleX : 1.0, _dSy = _dp ? _dp.scaleY : 1.0, _dSz = _dp ? _dp.scaleZ : 1.0;
-  m4.trs(modelMat, ...pt(0, 0.94, 0), lean, torsoYaw, bankRoll, 0.54 * chestExp * _dSx, 0.58 * (1 - landSq * 0.06) * _dSy, 0.44 * chestExp * _dSz);
+  m4.trs(modelMat, ...chestPoint(0, 0.94, 0), lean, torsoYaw, bankRoll, 0.54 * chestExp * _dSx, 0.58 * (1 - landSq * 0.06) * _dSy, 0.44 * chestExp * _dSz);
   drawMesh(MESH.torso, modelMat, of.tunic, 0.04, hf, 1, 0, 3, 0.38, 0.026);
   // Tailored outer coat chest lapels (left & right framing cream shirt!)
   for (const sgn of [-1, 1]) {
-    m4.trs(modelMat, ...pt(0.18 * sgn, 1.18, 0.06), lean, torsoYaw, 0.14 * sgn + bankRoll, 0.18, 0.44, 0.32);
+    m4.trs(modelMat, ...chestPoint(0.18 * sgn, 1.18, 0.06), lean, torsoYaw, 0.14 * sgn + bankRoll, 0.18, 0.44, 0.32);
     drawMesh(MESH.box, modelMat, of.coat, 0.04, hf, 1, 0, 3, 0.44, 0.022);
-    m4.trs(modelMat, ...pt(0.10 * sgn, 1.24, 0.21), lean, torsoYaw, 0.22 * sgn + bankRoll, 0.045, 0.32, 0.04);
+    m4.trs(modelMat, ...chestPoint(0.10 * sgn, 1.24, 0.21), lean, torsoYaw, 0.22 * sgn + bankRoll, 0.045, 0.32, 0.04);
     drawMesh(MESH.box, modelMat, of.trim, 0.20, hf, 1, 0, 0, 0, 0);
   }
   // Diagonal leather baldric strap across chest
-  m4.trs(modelMat, ...pt(0, 1.16, 0.22), lean, torsoYaw, -0.58 + bankRoll, 0.065, 0.56, 0.035);
+  m4.trs(modelMat, ...chestPoint(0, 1.16, 0.22), lean, torsoYaw, -0.58 + bankRoll, 0.065, 0.56, 0.035);
   drawMesh(MESH.box, modelMat, [0.30, 0.19, 0.13], 0.02, hf, 1, 0, 3, 0.2, 0);
   // High ornate standing collar + sculpted shoulder mantle & twin pauldrons
-  m4.trs(modelMat, ...pt(0, 1.37, -0.01), lean, torsoYaw, bankRoll, 0.50 * chestExp, 0.18, 0.42);
+  m4.trs(modelMat, ...chestPoint(0, 1.37, -0.01), lean, torsoYaw, bankRoll, 0.50 * chestExp, 0.18, 0.42);
   drawMesh(MESH.robe, modelMat, of.coat, 0.05, hf, 1, 0, 3, 0.45, 0.028);
-  m4.trs(modelMat, ...pt(0, 1.46, -0.02), lean, torsoYaw, bankRoll, 0.24, 0.16, 0.22);
+  m4.trs(modelMat, ...chestPoint(0, 1.46, -0.02), lean, torsoYaw, bankRoll, 0.24, 0.16, 0.22);
   drawMesh(MESH.ring, modelMat, of.coatDark, 0.04, hf, 1, 0, 3, 0.35, 0.016);
   for (const sgn of [-1, 1]) {
-    m4.trs(modelMat, ...pt(0.36 * sgn, 1.39 + breathe * 0.5, 0), lean, torsoYaw, -0.26 * sgn + bankRoll, 0.21, 0.135, 0.23);
+    m4.trs(modelMat, ...chestPoint(0.36 * sgn, 1.39 + breathe * 0.5, 0), lean, torsoYaw, -0.26 * sgn + bankRoll, 0.21, 0.135, 0.23);
     drawMesh(MESH.sphere, modelMat, of.coatDark, 0.05, hf, 1, 0, 3, 0.4, 0.024);
-    m4.trs(modelMat, ...pt(0.39 * sgn, 1.36 + breathe * 0.5, 0), lean, torsoYaw, -0.26 * sgn + bankRoll, 0.195, 0.045, 0.22);
+    m4.trs(modelMat, ...chestPoint(0.39 * sgn, 1.36 + breathe * 0.5, 0), lean, torsoYaw, -0.26 * sgn + bankRoll, 0.195, 0.045, 0.22);
     drawMesh(MESH.sphere, modelMat, of.trim, 0.24, 0, 1, 0, 0, 0, 0);
     // Gold shoulder epaulet fringe tassels
     for (const tz of [-0.07, 0.0, 0.07]) {
-      m4.trs(modelMat, ...pt(0.45 * sgn, 1.29 + breathe * 0.5, tz), lean, torsoYaw, -0.14 * sgn + bankRoll, 0.024, 0.11, 0.024);
+      m4.trs(modelMat, ...chestPoint(0.45 * sgn, 1.29 + breathe * 0.5, tz), lean, torsoYaw, -0.14 * sgn + bankRoll, 0.024, 0.11, 0.024);
       drawMesh(MESH.capsule, modelMat, of.trim, 0.26, 0, 1, 0, 0, 0, 0);
     }
   }
   // Glowing elemental chest brooch + double-layer collar cravat ribbon
-  m4.trs(modelMat, ...pt(0, 1.34 + breathe * 0.5, 0.275), lean, torsoYaw, bankRoll, 0.095, 0.115, 0.055);
+  m4.trs(modelMat, ...chestPoint(0, 1.34 + breathe * 0.5, 0.275), lean, torsoYaw, bankRoll, 0.095, 0.115, 0.055);
   drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.94, 0, 1, 0, 0, 0, 0);
-  m4.trs(modelMat, ...pt(0, 1.34 + breathe * 0.5, 0.245), lean, torsoYaw, bankRoll, 0.088, 0.088, 0.036);
+  m4.trs(modelMat, ...chestPoint(0, 1.34 + breathe * 0.5, 0.245), lean, torsoYaw, bankRoll, 0.088, 0.088, 0.036);
   drawMesh(MESH.sphere, modelMat, of.trim, 0.28, 0, 1, 0, 0, 0, 0);
-  m4.trs(modelMat, ...pt(-0.07, 1.22, 0.25), lean + 0.12 + skirtSway * 0.25, torsoYaw, 0.18 + bankRoll, 0.055, 0.22, 0.025);
+  m4.trs(modelMat, ...chestPoint(-0.07, 1.22, 0.25), lean + 0.12 + skirtSway * 0.25, torsoYaw, 0.18 + bankRoll, 0.055, 0.22, 0.025);
   drawMesh(MESH.box, modelMat, of.cape, 0.06, hf, 1, 0, 3, 0.2, 0);
-  m4.trs(modelMat, ...pt(0.07, 1.24, 0.25), lean + 0.12 + skirtSway * 0.25, torsoYaw, -0.18 + bankRoll, 0.055, 0.19, 0.025);
+  m4.trs(modelMat, ...chestPoint(0.07, 1.24, 0.25), lean + 0.12 + skirtSway * 0.25, torsoYaw, -0.18 + bankRoll, 0.055, 0.19, 0.025);
   drawMesh(MESH.box, modelMat, activeEl.rgb, 0.42, 0, 1, 0, 0, 0, 0);
   // Hanging Waist Rune Lantern on left hip belt (reacts to speed, stride & casts!)
   const lSway = Math.sin(simTime * 3.1) * 0.08 + swing * 0.22 + castPose.clothLift * 0.32 + landSq * 0.16;
@@ -11699,13 +11759,14 @@ function drawPlayer(activeEl, _dp) {
   drawMesh(MESH.torso, modelMat, [0.22, 0.18, 0.14], 0.05, 0, 1, 0, 0, 0, 0);
 
   // 4. Dual 2-Bone IK Arms (5-phase cast choreography: raise -> draw rune -> gather -> thrust -> recover!)
-  const spCols = computeSpellStats(activeSpell.element ? activeSpell : spellSlots[0]);
-  const lShoulder = pt(-0.34, 1.36 + breathe * 0.5, 0);
+  const spCols = castPose.active ? castPose : computeSpellStats(activeSpell.element ? activeSpell : spellSlots[0]);
+  const shoulder = side => chestPoint(side*.34,1.36+breathe*.5,0);
+  const lShoulder = shoulder(-1);
   const airArmFlare = !player.grounded ? 0.18 : 0;
   const airArmUp = !player.grounded ? (airRising ? 0.24 : 0.18) : 0;
-  const lTarget = castPose.active
-    ? pt(castPose.leftR, castPose.leftU, castPose.leftF)
-    : pt(-0.46 - airArmFlare, isIdle ? 0.98 + breathe : 1.00 + airArmUp + Math.abs(swing) * 0.08, isIdle ? 0.14 : -swing * 0.42);
+  const lTarget = pt(mixArm(-.46-airArmFlare,castPose.leftR),
+    mixArm(isIdle ? .98+breathe : 1+airArmUp+Math.abs(swing)*.08,castPose.leftU),
+    mixArm(isIdle ? .14 : -swing*.42,castPose.leftF));
   const lPole = [-cy * 0.72 - sy * 0.65, -0.25, sy * 0.72 - cy * 0.65];
   const lIK = solve2BoneIK(lShoulder, lTarget, 0.30, 0.28, lPole);
   drawBoneSeg(lShoulder, lIK.mid, 0.135, 0.145, of.coat, hf, 0.022, 0.04);
@@ -11715,26 +11776,25 @@ function drawPlayer(activeEl, _dp) {
   // Gold wrist cuff on left forearm
   m4.trs(modelMat, lerp(lIK.mid[0], lIK.end[0], 0.76), lerp(lIK.mid[1], lIK.end[1], 0.76), lerp(lIK.mid[2], lIK.end[2], 0.76), 0, yaw, 0, 0.145, 0.055, 0.15);
   drawMesh(MESH.box, modelMat, of.trim, 0.2, 0, 1, 0, 0, 0, 0);
-  if (castPose.showSigil || castRaise > 0.18 || stCharge || stCast) {
-    const sAmt = (castPose.phase === 'thrust' || stCast) ? 0.34 : (castPose.phase === 'draw' ? 0.28 : 0.24);
+  if (castPose.energy > .08) {
+    const sAmt = .32*castPose.energy;
     m4.trs(modelMat, lIK.end[0] + sy * 0.14, lIK.end[1] + 0.05, lIK.end[2] + cy * 0.14, simTime * 4.2, yaw, 0, sAmt, sAmt, 0.04);
     drawMesh(MESH.halo, modelMat, spCols.rgb, 0.96, 0, 0.95, 0, 0, 0, 0);
-    m4.trs(modelMat, lIK.end[0] + sy * 0.14, lIK.end[1] + 0.05, lIK.end[2] + cy * 0.14, -simTime * 5.0, yaw, 0, 0.09 + sAmt * 0.22, 0.09 + sAmt * 0.22, 0.09 + sAmt * 0.22);
+    m4.trs(modelMat, lIK.end[0] + sy * 0.14, lIK.end[1] + 0.05, lIK.end[2] + cy * 0.14, -simTime * 5.0, yaw, 0, sAmt * .48, sAmt * .48, sAmt * .48);
     drawMesh(MESH.sphere, modelMat, spCols.rgb2, 0.98, 0, 1, 0, 0, 0, 0);
   }
 
   // Apply weapon-specific idle motion to the hand before solving the arm.
-  const _wIdle = isIdle && !applyingRoll && !castPose.active && !charging && !stCharge && !stCast;
+  const _wIdle = isIdle && !applyingRoll;
   const _wOffR = _wIdle ? (heroWeaponStyle === 'halberd' ? 0.09 : heroWeaponStyle === 'wand' ? -0.05 : Math.sin(simTime * 1.4) * 0.02) : 0;
   const _wOffU = _wIdle ? (heroWeaponStyle === 'staff' ? Math.sin(simTime * 2.1) * 0.05 : heroWeaponStyle === 'wand' ? 0.06 : 0.03) : 0;
   const _wOffF = _wIdle ? (heroWeaponStyle === 'wand' ? 0.14 : heroWeaponStyle === 'halberd' ? -0.06 : 0) : 0;
   const _wPitch = _wIdle ? (heroWeaponStyle === 'halberd' ? -0.34 : heroWeaponStyle === 'wand' ? 0.24 : Math.sin(simTime * 1.8) * 0.04) : 0;
-  const rShoulder = pt(0.34, 1.36 + breathe * 0.5, 0);
+  const rShoulder = shoulder(1);
   const runArmBob = isIdle ? Math.sin(simTime * 2.2) * 0.024 : (Math.abs(swing) * 0.06 + airArmUp * 0.5);
   const runArmF = isIdle ? 0.30 : (0.30 + swing * 0.22);
-  const stGrip = castPose.active
-    ? pt(castPose.gripR, castPose.gripU, castPose.gripF)
-    : pt(0.56 + airArmFlare * 0.6 + _wOffR, 1.12 + runArmBob + _wOffU, runArmF + _wOffF);
+  const stGrip = pt(mixArm(.56+airArmFlare*.6+_wOffR,castPose.gripR),
+    mixArm(1.12+runArmBob+_wOffU,castPose.gripU),mixArm(runArmF+_wOffF,castPose.gripF));
   const armPole = [cy * 0.68 - sy * 0.70, -0.30, -sy * 0.68 - cy * 0.70];
   const rIK = solve2BoneIK(rShoulder, stGrip, 0.30, 0.28, armPole);
   drawBoneSeg(rShoulder, rIK.mid, 0.135, 0.145, of.coat, hf, 0.022, 0.04);
@@ -11745,8 +11805,17 @@ function drawPlayer(activeEl, _dp) {
   drawMesh(MESH.box, modelMat, of.trim, 0.2, 0, 1, 0, 0, 0, 0);
 
   // 5. Real Verlet Cloth Physics Cape (with smooth gold hem!) & Flowing Elemental Scarf Ribbon
+  // Keep the simulated lengths, but pin the fabric to the animated collar.
+  const clothPoint = (chain,root,i) => {
+    const p = chain[i], base = chain[0];
+    const flare = (i/(chain.length-1))**2 * castPose.clothLift;
+    return {x:p.x+root[0]-base.x-sy*flare,y:p.y+root[1]-base.y+.42*flare,
+      z:p.z+root[2]-base.z-cy*flare};
+  };
+  const capeRoot = chestPoint(0,1.44,-.22);
+  const scarfRoot = chestPoint(.14,1.50,-.19);
   for (let i = 1; i < capeChain.length; i++) {
-    const a = capeChain[i - 1], b = capeChain[i];
+    const a = clothPoint(capeChain,capeRoot,i-1), b = clothPoint(capeChain,capeRoot,i);
     const mx = (a.x + b.x) * 0.5, my = (a.y + b.y) * 0.5, mz = (a.z + b.z) * 0.5;
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     const segLen = Math.hypot(dx, dy, dz) || 0.3;
@@ -11761,7 +11830,7 @@ function drawPlayer(activeEl, _dp) {
     }
   }
   for (let i = 1; i < scarfChain.length; i++) {
-    const a = scarfChain[i - 1], b = scarfChain[i];
+    const a = clothPoint(scarfChain,scarfRoot,i-1), b = clothPoint(scarfChain,scarfRoot,i);
     const mx = (a.x + b.x) * 0.5, my = (a.y + b.y) * 0.5, mz = (a.z + b.z) * 0.5;
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     const segLen = Math.hypot(dx, dy, dz) || 0.22;
@@ -11783,7 +11852,7 @@ function drawPlayer(activeEl, _dp) {
 
   // 6. Slender Neck + Expressive Sculpted Anime Face (3-layer eyes, blinking, brows, blush, smile!)
   const headTilt = (isIdle ? Math.sin(simTime * 1.3) * 0.032 : (lean * 0.18)) + (castPose.headPitch || 0);
-  m4.trs(modelMat, ...pt(0, 1.50, 0.01), headTilt * 0.35, torsoYaw, bankRoll * 0.4, 0.11, 0.18, 0.11);
+  m4.trs(modelMat, ...chestPoint(0, 1.50, 0.01), headTilt * 0.35, torsoYaw, bankRoll * 0.4, 0.11, 0.18, 0.11);
   drawMesh(MESH.torso, modelMat, skin.rgb, 0.02, hf, 1, 0, 3, 0.25, 0.016);
   // Head/eye look-at tracking toward locked enemy or nearest living boss
   let _headDelta = 0;
@@ -11808,12 +11877,14 @@ function drawPlayer(activeEl, _dp) {
       _headDelta = clamp(_d, -0.52, 0.52);
     }
   }
+  _headDelta += bodyTwist*.19*castPose.weight;
   const _hCos = Math.cos(_headDelta), _hSin = Math.sin(_headDelta);
   const hYaw = yaw + _headDelta;
-  const ht = (r, u, f) => {
-    if (!_headDelta) return pt(r, u, f);
-    const df = f - 0.01;
-    return pt(r * _hCos + df * _hSin, u, 0.01 - r * _hSin + df * _hCos);
+  const tiltC = Math.cos(headTilt), tiltS = Math.sin(headTilt);
+  const ht = (r,u,f) => {
+    const df = (f-.01)*tiltC+(u-1.76)*tiltS;
+    return pt(r*_hCos+df*_hSin,1.76+(u-1.76)*tiltC-(f-.01)*tiltS,
+      .01-r*_hSin+df*_hCos+.38*lean);
   };
   // Head oval + cute peeking ears
   m4.trs(modelMat, ...ht(0, 1.76, 0.01), headTilt, hYaw, bankRoll * 0.35, 0.295, 0.315, 0.285);
@@ -11947,7 +12018,7 @@ function drawPlayer(activeEl, _dp) {
   }
 
   // 9. Selectable Signature Weapon (Astrolabe Staff / Sunblade Scepter / Rune Halberd)
-  const stPitch = lerp(castPose.staffPitch + _wPitch, 1.14, tuck);
+  const stPitch = lerp(castPose.staffPitch + _wPitch*(1-castPose.weight), 1.14, tuck);
   // The grip is the solved hand, including when IK limits the reach.
   const grip = 0.96;
   const stX = rIK.end[0] - sy*Math.sin(stPitch)*grip;
@@ -11964,6 +12035,7 @@ function drawPlayer(activeEl, _dp) {
   const tipX = stX + sy * sinP * tipH;
   const tipY = stY + cosP * tipH + Math.sin(simTime * 4) * 0.04;
   const tipZ = stZ + cy * sinP * tipH;
+  sampleCastRig(castPose, lIK.end, tipX, tipY, tipZ);
 
   if (heroWeaponStyle === 'staff') {
     for (const sgn of [-1, 1]) {
@@ -13225,36 +13297,6 @@ function render() {
     const done = attunedShrines.has(sh.id);
     drawGroundQuad(sh.x, sy, sh.z, 4.9, done ? [1.0, 0.88, 0.38] : sh.color, done ? 0.65 : 0.72, 3, -simTime * 0.5 + sh.x);
   }
-  const stPoseMagic = charStudioOpen && (studioPose === 'charge' || studioPose === 'cast');
-  if (player.castAnim > 0 || charging || stPoseMagic) {
-    const activeSt = computeSpellStats(spellSlots[charging ? chargeSlot : player.activeSlot]);
-    const c1 = player.castAnim > 0 && player.castRgb1 ? player.castRgb1 : activeSt.rgb;
-    const c2 = player.castAnim > 0 && player.castRgb2 ? player.castRgb2 : activeSt.rgb2;
-    const dur = player.castDur || 0.72;
-    const pAmt = player.castAnim > 0 ? clamp(player.castAnim / dur, 0, 1) : (charging ? 0.45 + chargeLevel * 0.55 : 0.82);
-    const gRad = player.castAnim > 0 ? (2.2 + (1 - pAmt) * 2.8) : (2.0 + (charging ? chargeLevel * 0.9 : 0.35) + Math.sin(simTime * 5) * 0.18);
-    // Stage 1: Dual-color rotating glowing ground circle under the hero + soft ground spell bounce!
-    drawGroundQuad(player.x, player.y + 0.14, player.z, gRad * 1.15, c1, pAmt * 0.36, 0, 0);
-    drawGroundQuad(player.x, player.y + 0.15, player.z, gRad, c1, pAmt * 0.92, 3, simTime * (player.castAnim > 0 ? 4.5 : 2.2));
-    drawGroundQuad(player.x, player.y + 0.18, player.z, gRad * 0.72, c2, pAmt * 0.84, 3, -simTime * 3.4);
-    // Vertical aimed arcane mandala sigil hovering in front of caster!
-    const fy = player.yaw;
-    const sx = player.x + Math.sin(fy) * 1.45, sz = player.z + Math.cos(fy) * 1.45;
-    const sy = player.y + 1.55;
-    const mSize = 1.05 + (charging ? chargeLevel * 0.55 : (stPoseMagic && studioPose === 'cast' ? 0.45 : 0.25));
-    drawOrientedQuad(sx, sy, sz, mSize, fy, c1, pAmt * 0.9, 3, simTime * 3.4);
-    drawOrientedQuad(sx + Math.sin(fy)*0.12, sy, sz + Math.cos(fy)*0.12, mSize * 0.68, fy, c2, pAmt * 0.82, 3, -simTime * 5.2);
-    // Ascending concentric mana rings & vertical cast light shaft during active casts!
-    const _cineOn = (typeof AW_CINEMA !== 'undefined' && AW_CINEMA.isActive());
-    if (_cineOn || pAmt > 0.42) {
-      const hLift = (1.0 - pAmt) * 2.2 + 0.35;
-      drawGroundQuad(player.x, player.y + hLift, player.z, gRad * (0.62 + Math.sin(simTime * 8) * 0.08), c2, pAmt * (_cineOn ? 0.92 : 0.52), 3, -simTime * 5.8);
-      if (_cineOn) {
-        drawGroundQuad(player.x, player.y + 0.12, player.z, gRad * 2.05, c1, 0.88, 3, simTime * 3.8);
-        drawGroundQuad(player.x, player.y + 2.6 + Math.sin(simTime * 6) * 0.3, player.z, gRad * 0.52, c1, 0.78, 3, simTime * 6.5);
-      }
-    }
-  }
   for (const e of enemies) {
     if (e.dead || !(e.atkTelegraph > 0)) continue;
     const spec = MOB_STRIKES[e.type];
@@ -13281,6 +13323,7 @@ function render() {
 
   const right = [viewMat[0], viewMat[4], viewMat[8]];
   const up = [viewMat[1], viewMat[5], viewMat[9]];
+  drawCastMagic(right,up);
   // Stage 2: Bright expanding release muzzle flash burst!
   for (const mf of muzzleFlashes) {
     const a = clamp(mf.life / mf.maxLife, 0, 1);
@@ -21050,12 +21093,10 @@ const AW_RADIANCE = (() => {
       animFX.weaponTipTimer = (qualityLevel === 'low' ? 0.16 : 0.08) / Math.max(0.4, budget);
       const slot = (spellSlots && spellSlots[player.activeSlot]) || {};
       const el = (typeof ELEMENTS !== 'undefined' && ELEMENTS.find(e => e.id === slot.element)) || { id: 'ember', rgb: [1, 0.6, 0.2] };
-      const c1 = slot.color1 ? hexToRgb(slot.color1, el.rgb) : el.rgb;
-      const c2 = slot.color2 ? hexToRgb(slot.color2, [1, 0.94, 0.62]) : [1, 0.94, 0.62];
-      const yaw = player.yaw;
-      const tipX = player.x + Math.cos(yaw) * 0.56 + Math.sin(yaw) * 0.58;
-      const tipY = player.y + 2.38 + Math.sin(simTime * 4.0) * 0.06;
-      const tipZ = player.z - Math.sin(yaw) * 0.56 + Math.cos(yaw) * 0.58;
+      const glow = castRig.pose?.active ? castRig.pose : null;
+      const c1 = glow?.rgb || (slot.color1 ? hexToRgb(slot.color1,el.rgb) : el.rgb);
+      const c2 = glow?.rgb2 || (slot.color2 ? hexToRgb(slot.color2,[1,.94,.62]) : [1,.94,.62]);
+      const {x:tipX,y:tipY,z:tipZ} = castRig.tip || {x:player.x,y:player.y+2.4,z:player.z};
       const shape = el.id === 'frost' ? 4 : el.id === 'ember' ? 1 : el.id === 'tempest' ? 2 : el.id === 'wind' ? 6 : 7;
       AW_ULTRA.emitSwarmBurst({
         x: tipX, y: tipY, z: tipZ,
@@ -21777,25 +21818,6 @@ const AW_MASTERY = (() => {
     if (cs.id === 'reaver') st.sweep = {step, counter:state.counterReady};
     addUltCharge(8);
 
-    // Emit glowing curved weapon/hand slash ribbon in front of hero matching Combat Style!
-    if (cs.id !== 'reaver' && AW_ULTRA.spawnRibbonTrail) {
-      const pts = [];
-      const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
-      const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
-      const rRad = step === 2 ? 2.4 : 2.1;
-      for (let i = 0; i < 9; i++) {
-        const u = i / 8;
-        const a = step === 0 ? lerp(-1.25, 1.15, u) : step === 1 ? lerp(1.25, -1.15, u) : lerp(-0.9, 0.9, u);
-        const vert = step === 2 ? Math.sin(u * Math.PI) * 1.4 : (step === 0 ? lerp(0.5, -0.35, u) : lerp(-0.25, 0.55, u));
-        pts.push({
-          x: player.x + rx * Math.sin(a) * rRad + fx * (Math.cos(a) * 1.3 + 0.8),
-          y: player.y + 1.25 + vert,
-          z: player.z + rz * Math.sin(a) * rRad + fz * (Math.cos(a) * 1.3 + 0.8),
-        });
-      }
-      AW_ULTRA.spawnRibbonTrail({ pts, col: cs.col, width: step === 2 ? 0.52 : 0.34, life: 0.42, ref: null });
-    }
-
     // Style-specific Dash Attack bonus when casting right after a dodge!
     if (state.dashAttackTimer > 0) {
       state.dashAttackTimer = 0;
@@ -21908,7 +21930,7 @@ const AW_MASTERY = (() => {
     } else {
       // Finisher leap slam
       pose.crouch += Math.sin(clamp(cNorm, 0, 1) * Math.PI * 1.4) * 0.14;
-      pose.staffOffU += swingEnv * 0.46;
+      pose.gripU += swingEnv * .22;
       pose.staffPitch += lerp(-0.45, 0.92, cNorm);
       pose.clothLift += 0.34 * swingEnv;
     }
@@ -21986,11 +22008,9 @@ const AW_MASTERY = (() => {
       }
     };
     // Ultimate executes immediately with zero cutscene hijack (cutscenes are Special Cast only!)
-    player.castAnim = Math.max(player.castAnim, 0.72);
-    player.castDur = 0.72;
-    player.castTotal = 0.72;
-    player.castElapsed = 0;
-    player.castType = cs.id === 'frost' ? 'nova' : cs.id === 'spellblade' ? 'beam' : 'meteor';
+    const form = cs.id === 'frost' ? 'nova' : cs.id === 'spellblade' ? 'beam' : 'meteor';
+    const element = ({frost:'frost', spellblade:'tempest', archon:'light', reaver:'darkness'})[cs.id] || 'ember';
+    startCastMotion(form,element,null,1,0,.72,null);
     player.castRgb1 = cs.col;
     player.castRgb2 = cs.col2;
     if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.triggerCinematic('CATACLYSM ZENITH!', 1.2, 6.5, 0.0);
@@ -22402,11 +22422,9 @@ const AW_CINEMA = (() => {
     st.onRelease = typeof opts.onRelease === 'function' ? opts.onRelease : null;
     st.dimAmt = 0.08;
     // Trigger lush hero cast pose matching element form!
-    player.castAnim = Math.max(player.castAnim, st.duration * 0.88);
-    player.castDur = st.duration * 0.88;
-    player.castTotal = st.duration * 0.88;
-    player.castElapsed = 0;
-    player.castType = st.isTornado ? 'fire_tornado' : st.elId === 'tempest' ? 'beam' : st.elId === 'frost' ? 'nova' : 'meteor';
+    const form = st.isTornado ? 'fire_tornado' : opts.form || 'meteor';
+    startCastMotion(form,st.elId,opts.secondary,0,.64*st.duration,st.duration,opts.rune);
+    st.sequence = player.castSequence;
     player.castRgb1 = st.col;
     player.castRgb2 = st.col2;
     showUI(true);
@@ -22425,6 +22443,7 @@ const AW_CINEMA = (() => {
       col: (sp && sp.rgb) || cs.col,
       col2: (sp && sp.rgb2) || cs.col2,
       elId: sp?.fireTornado ? 'ember' : (sp && sp.el && sp.el.id) || 'ember',
+      form: sp?.form.id, secondary: sp?.el2?.id, rune: sp?.runePts,
       isTornado: !!sp?.fireTornado,
       duration: 1.95,
       kind: 'special',
@@ -22450,7 +22469,7 @@ const AW_CINEMA = (() => {
   function skip() {
     if (!st.active) return;
     releaseCast();
-    if (st.isTornado && player.castType==='fire_tornado') player.castAnim=0;
+    if (st.sequence === player.castSequence) player.castAnim=0;
     st.active = false;
     st.dimAmt = 0;
     st.heroFloat = 0;
@@ -22504,55 +22523,18 @@ const AW_CINEMA = (() => {
       const open = smoothStep01(u/0.60)*(1-smoothStep01((u-0.70)/0.30));
       return {ex:baseEX,ey:baseEY,ez:baseEZ,tx:baseTX,ty:baseTY+0.55*open,tz:baseTZ,fov:baseFov+5*open};
     }
-    // 3-Act Camera Choreography:
-    // Act 1 (0..0.34): Low-angle dramatic front push-in toward hero's glowing eyes & raised staff
-    // Act 2 (0.34..0.64): Side sweeping arc catching mid-air rune cast & billowing cape
-    // Act 3 (0.64..1.0): Wide pull-back reveal of spell detonation with FOV punch + smooth return!
-    let ang, dist, hOff, tOffY, fov;
-    if (u < 0.34) {
-      const k = smoothStep01(u / 0.34);
-      ang = y0 + lerp(1.12, 0.48, k);
-      dist = lerp(4.85, 3.70, k);
-      hOff = lerp(1.15, 1.56, k);
-      tOffY = lerp(1.42, 1.64, k);
-      fov = lerp(48, 41, k);
-    } else if (u < 0.64) {
-      const k = smoothStep01((u - 0.34) / 0.30);
-      ang = y0 + lerp(0.48, -0.78, k);
-      dist = lerp(3.85, 5.65, k);
-      hOff = lerp(1.48, 2.75, k);
-      tOffY = lerp(1.62, 1.72, k);
-      fov = lerp(40, 49, k);
-    } else {
-      const k = smoothStep01((u - 0.64) / 0.36);
-      const ex = px + Math.sin(y0 - 0.82) * 5.65;
-      const ey = py + 2.75;
-      const ez = pz + Math.cos(y0 - 0.82) * 5.65;
-      const wideAng = y0 + Math.PI + 0.22;
-      const wx = px + Math.sin(wideAng) * 14.8;
-      const wy = py + 6.2;
-      const wz = pz + Math.cos(wideAng) * 14.8;
-      const endX = lerp(wx, baseEX, k * k);
-      const endY = lerp(wy, baseEY, k * k);
-      const endZ = lerp(wz, baseEZ, k * k);
-      return {
-        ex: lerp(ex, endX, Math.min(1, k * 2.1)),
-        ey: lerp(ey, endY, Math.min(1, k * 2.1)),
-        ez: lerp(ez, endZ, Math.min(1, k * 2.1)),
-        tx: lerp(px + Math.sin(y0) * 3.8, baseTX, k),
-        ty: lerp(py + 1.75, baseTY, k),
-        tz: lerp(pz + Math.cos(y0) * 3.8, baseTZ, k),
-        fov: lerp(64, baseFov, k),
-      };
-    }
+    // Orbit from the live view, easing back along an arc without crossing the hero.
+    const rise = smoothStep01(u/.45), exit = smoothStep01((u-.64)/.36);
+    const focus = rise*(1-exit);
+    const punch = Math.sin(Math.PI*smoothStep01((u-.60)/.31));
+    const angle = Math.atan2(baseEX-px,baseEZ-pz) + focus*(1.72+.30*smoothStep01((u-.34)/.30));
+    const dist = lerp(Math.hypot(baseEX-px,baseEZ-pz),4.15,focus)+1.65*punch;
     return {
-      ex: px + Math.sin(ang) * dist,
-      ey: py + hOff + st.heroFloat * 0.5,
-      ez: pz + Math.cos(ang) * dist,
-      tx: px,
-      ty: py + tOffY + st.heroFloat * 0.7,
-      tz: pz,
-      fov,
+      ex:px+Math.sin(angle)*dist, ez:pz+Math.cos(angle)*dist,
+      ey:lerp(baseEY,py+1.62+st.heroFloat,focus)+.55*punch,
+      tx:lerp(baseTX,px,focus), tz:lerp(baseTZ,pz,focus),
+      ty:lerp(baseTY,py+1.52+st.heroFloat,focus),
+      fov:lerp(baseFov,44,focus)+9*punch
     };
   }
 
@@ -22596,15 +22578,8 @@ const AW_CINEMA = (() => {
     canAutoTriggerFusion: () => st.fusionCineCd <= 0,
     markAutoFusionPlayed: () => { st.fusionCineCd = 16.0; },
     getDimAmt: () => st.dimAmt,
-    // Map the special's real-time release cue to the same staff thrust
-    // as a normal cast, even while the simulation is in slow motion.
-    getFlamePose: () => {
-      if (!st.active || !st.isTornado) return null;
-      const u=st.elapsed/st.duration;
-      if (u<0.56) return 0.09*smoothStep01(u/0.56);
-      if (u<0.64) return 0.09+0.085*(u-0.56)/0.08;
-      return 0.175+0.825*(u-0.64)/0.36;
-    },
+    // Real time keeps the wind-up in sync even during simulated slow motion.
+    getCastProgress: () => st.active ? clamp(st.elapsed/st.duration,0,1) : null,
     getHeroCastFloat: () => st.heroFloat,
     getTimeScale,
     getCameraOverride,
