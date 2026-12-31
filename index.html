@@ -11705,44 +11705,47 @@ function drawPlayer(activeEl, _dp) {
   m4.trs(modelMat, ...pt(0.32, 0.80, 0.16), lean * 0.35, yaw - 0.3, 0.1, 0.14, 0.15, 0.10);
   drawMesh(MESH.box, modelMat, [0.36, 0.24, 0.15], 0.02, hf, 1, 0, 3, 0.25, 0.012);
 
+  const twistC = Math.cos(bodyTwist), twistS = Math.sin(bodyTwist);
+  const chestPoint = (r,u,f) => pt(r*twistC+f*twistS,u,
+    f*twistC-r*twistS+(u-.94)*lean*.68);
   // Tapered Waist + Sculpted Chest Vest
   const _dSx = _dp ? _dp.scaleX : 1.0, _dSy = _dp ? _dp.scaleY : 1.0, _dSz = _dp ? _dp.scaleZ : 1.0;
-  m4.trs(modelMat, ...pt(0, 0.94, 0), lean, torsoYaw, bankRoll, 0.54 * chestExp * _dSx, 0.58 * (1 - landSq * 0.06) * _dSy, 0.44 * chestExp * _dSz);
+  m4.trs(modelMat, ...chestPoint(0, 0.94, 0), lean, torsoYaw, bankRoll, 0.54 * chestExp * _dSx, 0.58 * (1 - landSq * 0.06) * _dSy, 0.44 * chestExp * _dSz);
   drawMesh(MESH.torso, modelMat, of.tunic, 0.04, hf, 1, 0, 3, 0.38, 0.026);
   // Tailored outer coat chest lapels (left & right framing cream shirt!)
   for (const sgn of [-1, 1]) {
-    m4.trs(modelMat, ...pt(0.18 * sgn, 1.18, 0.06), lean, torsoYaw, 0.14 * sgn + bankRoll, 0.18, 0.44, 0.32);
+    m4.trs(modelMat, ...chestPoint(0.18 * sgn, 1.18, 0.06), lean, torsoYaw, 0.14 * sgn + bankRoll, 0.18, 0.44, 0.32);
     drawMesh(MESH.box, modelMat, of.coat, 0.04, hf, 1, 0, 3, 0.44, 0.022);
-    m4.trs(modelMat, ...pt(0.10 * sgn, 1.24, 0.21), lean, torsoYaw, 0.22 * sgn + bankRoll, 0.045, 0.32, 0.04);
+    m4.trs(modelMat, ...chestPoint(0.10 * sgn, 1.24, 0.21), lean, torsoYaw, 0.22 * sgn + bankRoll, 0.045, 0.32, 0.04);
     drawMesh(MESH.box, modelMat, of.trim, 0.20, hf, 1, 0, 0, 0, 0);
   }
   // Diagonal leather baldric strap across chest
-  m4.trs(modelMat, ...pt(0, 1.16, 0.22), lean, torsoYaw, -0.58 + bankRoll, 0.065, 0.56, 0.035);
+  m4.trs(modelMat, ...chestPoint(0, 1.16, 0.22), lean, torsoYaw, -0.58 + bankRoll, 0.065, 0.56, 0.035);
   drawMesh(MESH.box, modelMat, [0.30, 0.19, 0.13], 0.02, hf, 1, 0, 3, 0.2, 0);
   // High ornate standing collar + sculpted shoulder mantle & twin pauldrons
-  m4.trs(modelMat, ...pt(0, 1.37, -0.01), lean, torsoYaw, bankRoll, 0.50 * chestExp, 0.18, 0.42);
+  m4.trs(modelMat, ...chestPoint(0, 1.37, -0.01), lean, torsoYaw, bankRoll, 0.50 * chestExp, 0.18, 0.42);
   drawMesh(MESH.robe, modelMat, of.coat, 0.05, hf, 1, 0, 3, 0.45, 0.028);
-  m4.trs(modelMat, ...pt(0, 1.46, -0.02), lean, torsoYaw, bankRoll, 0.24, 0.16, 0.22);
+  m4.trs(modelMat, ...chestPoint(0, 1.46, -0.02), lean, torsoYaw, bankRoll, 0.24, 0.16, 0.22);
   drawMesh(MESH.ring, modelMat, of.coatDark, 0.04, hf, 1, 0, 3, 0.35, 0.016);
   for (const sgn of [-1, 1]) {
-    m4.trs(modelMat, ...pt(0.36 * sgn, 1.39 + breathe * 0.5, 0), lean, torsoYaw, -0.26 * sgn + bankRoll, 0.21, 0.135, 0.23);
+    m4.trs(modelMat, ...chestPoint(0.36 * sgn, 1.39 + breathe * 0.5, 0), lean, torsoYaw, -0.26 * sgn + bankRoll, 0.21, 0.135, 0.23);
     drawMesh(MESH.sphere, modelMat, of.coatDark, 0.05, hf, 1, 0, 3, 0.4, 0.024);
-    m4.trs(modelMat, ...pt(0.39 * sgn, 1.36 + breathe * 0.5, 0), lean, torsoYaw, -0.26 * sgn + bankRoll, 0.195, 0.045, 0.22);
+    m4.trs(modelMat, ...chestPoint(0.39 * sgn, 1.36 + breathe * 0.5, 0), lean, torsoYaw, -0.26 * sgn + bankRoll, 0.195, 0.045, 0.22);
     drawMesh(MESH.sphere, modelMat, of.trim, 0.24, 0, 1, 0, 0, 0, 0);
     // Gold shoulder epaulet fringe tassels
     for (const tz of [-0.07, 0.0, 0.07]) {
-      m4.trs(modelMat, ...pt(0.45 * sgn, 1.29 + breathe * 0.5, tz), lean, torsoYaw, -0.14 * sgn + bankRoll, 0.024, 0.11, 0.024);
+      m4.trs(modelMat, ...chestPoint(0.45 * sgn, 1.29 + breathe * 0.5, tz), lean, torsoYaw, -0.14 * sgn + bankRoll, 0.024, 0.11, 0.024);
       drawMesh(MESH.capsule, modelMat, of.trim, 0.26, 0, 1, 0, 0, 0, 0);
     }
   }
   // Glowing elemental chest brooch + double-layer collar cravat ribbon
-  m4.trs(modelMat, ...pt(0, 1.34 + breathe * 0.5, 0.275), lean, torsoYaw, bankRoll, 0.095, 0.115, 0.055);
+  m4.trs(modelMat, ...chestPoint(0, 1.34 + breathe * 0.5, 0.275), lean, torsoYaw, bankRoll, 0.095, 0.115, 0.055);
   drawMesh(MESH.crystal, modelMat, activeEl.rgb, 0.94, 0, 1, 0, 0, 0, 0);
-  m4.trs(modelMat, ...pt(0, 1.34 + breathe * 0.5, 0.245), lean, torsoYaw, bankRoll, 0.088, 0.088, 0.036);
+  m4.trs(modelMat, ...chestPoint(0, 1.34 + breathe * 0.5, 0.245), lean, torsoYaw, bankRoll, 0.088, 0.088, 0.036);
   drawMesh(MESH.sphere, modelMat, of.trim, 0.28, 0, 1, 0, 0, 0, 0);
-  m4.trs(modelMat, ...pt(-0.07, 1.22, 0.25), lean + 0.12 + skirtSway * 0.25, torsoYaw, 0.18 + bankRoll, 0.055, 0.22, 0.025);
+  m4.trs(modelMat, ...chestPoint(-0.07, 1.22, 0.25), lean + 0.12 + skirtSway * 0.25, torsoYaw, 0.18 + bankRoll, 0.055, 0.22, 0.025);
   drawMesh(MESH.box, modelMat, of.cape, 0.06, hf, 1, 0, 3, 0.2, 0);
-  m4.trs(modelMat, ...pt(0.07, 1.24, 0.25), lean + 0.12 + skirtSway * 0.25, torsoYaw, -0.18 + bankRoll, 0.055, 0.19, 0.025);
+  m4.trs(modelMat, ...chestPoint(0.07, 1.24, 0.25), lean + 0.12 + skirtSway * 0.25, torsoYaw, -0.18 + bankRoll, 0.055, 0.19, 0.025);
   drawMesh(MESH.box, modelMat, activeEl.rgb, 0.42, 0, 1, 0, 0, 0, 0);
   // Hanging Waist Rune Lantern on left hip belt (reacts to speed, stride & casts!)
   const lSway = Math.sin(simTime * 3.1) * 0.08 + swing * 0.22 + castPose.clothLift * 0.32 + landSq * 0.16;
@@ -11757,8 +11760,7 @@ function drawPlayer(activeEl, _dp) {
 
   // 4. Dual 2-Bone IK Arms (5-phase cast choreography: raise -> draw rune -> gather -> thrust -> recover!)
   const spCols = castPose.active ? castPose : computeSpellStats(activeSpell.element ? activeSpell : spellSlots[0]);
-  const shoulder = side => pt(side*.34*Math.cos(bodyTwist),1.36+breathe*.5,
-    .28*lean-side*.34*Math.sin(bodyTwist));
+  const shoulder = side => chestPoint(side*.34,1.36+breathe*.5,0);
   const lShoulder = shoulder(-1);
   const airArmFlare = !player.grounded ? 0.18 : 0;
   const airArmUp = !player.grounded ? (airRising ? 0.24 : 0.18) : 0;
@@ -11803,8 +11805,17 @@ function drawPlayer(activeEl, _dp) {
   drawMesh(MESH.box, modelMat, of.trim, 0.2, 0, 1, 0, 0, 0, 0);
 
   // 5. Real Verlet Cloth Physics Cape (with smooth gold hem!) & Flowing Elemental Scarf Ribbon
+  // Keep the simulated lengths, but pin the fabric to the animated collar.
+  const clothPoint = (chain,root,i) => {
+    const p = chain[i], base = chain[0];
+    const flare = (i/(chain.length-1))**2 * castPose.clothLift;
+    return {x:p.x+root[0]-base.x-sy*flare,y:p.y+root[1]-base.y+.42*flare,
+      z:p.z+root[2]-base.z-cy*flare};
+  };
+  const capeRoot = chestPoint(0,1.44,-.22);
+  const scarfRoot = chestPoint(.14,1.50,-.19);
   for (let i = 1; i < capeChain.length; i++) {
-    const a = capeChain[i - 1], b = capeChain[i];
+    const a = clothPoint(capeChain,capeRoot,i-1), b = clothPoint(capeChain,capeRoot,i);
     const mx = (a.x + b.x) * 0.5, my = (a.y + b.y) * 0.5, mz = (a.z + b.z) * 0.5;
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     const segLen = Math.hypot(dx, dy, dz) || 0.3;
@@ -11819,7 +11830,7 @@ function drawPlayer(activeEl, _dp) {
     }
   }
   for (let i = 1; i < scarfChain.length; i++) {
-    const a = scarfChain[i - 1], b = scarfChain[i];
+    const a = clothPoint(scarfChain,scarfRoot,i-1), b = clothPoint(scarfChain,scarfRoot,i);
     const mx = (a.x + b.x) * 0.5, my = (a.y + b.y) * 0.5, mz = (a.z + b.z) * 0.5;
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     const segLen = Math.hypot(dx, dy, dz) || 0.22;
@@ -11841,7 +11852,7 @@ function drawPlayer(activeEl, _dp) {
 
   // 6. Slender Neck + Expressive Sculpted Anime Face (3-layer eyes, blinking, brows, blush, smile!)
   const headTilt = (isIdle ? Math.sin(simTime * 1.3) * 0.032 : (lean * 0.18)) + (castPose.headPitch || 0);
-  m4.trs(modelMat, ...pt(0, 1.50, 0.01), headTilt * 0.35, torsoYaw, bankRoll * 0.4, 0.11, 0.18, 0.11);
+  m4.trs(modelMat, ...chestPoint(0, 1.50, 0.01), headTilt * 0.35, torsoYaw, bankRoll * 0.4, 0.11, 0.18, 0.11);
   drawMesh(MESH.torso, modelMat, skin.rgb, 0.02, hf, 1, 0, 3, 0.25, 0.016);
   // Head/eye look-at tracking toward locked enemy or nearest living boss
   let _headDelta = 0;
@@ -11866,12 +11877,14 @@ function drawPlayer(activeEl, _dp) {
       _headDelta = clamp(_d, -0.52, 0.52);
     }
   }
+  _headDelta += bodyTwist*.19*castPose.weight;
   const _hCos = Math.cos(_headDelta), _hSin = Math.sin(_headDelta);
   const hYaw = yaw + _headDelta;
-  const ht = (r, u, f) => {
-    if (!_headDelta) return pt(r, u, f);
-    const df = f - 0.01;
-    return pt(r * _hCos + df * _hSin, u, 0.01 - r * _hSin + df * _hCos);
+  const tiltC = Math.cos(headTilt), tiltS = Math.sin(headTilt);
+  const ht = (r,u,f) => {
+    const df = (f-.01)*tiltC+(u-1.76)*tiltS;
+    return pt(r*_hCos+df*_hSin,1.76+(u-1.76)*tiltC-(f-.01)*tiltS,
+      .01-r*_hSin+df*_hCos+.38*lean);
   };
   // Head oval + cute peeking ears
   m4.trs(modelMat, ...ht(0, 1.76, 0.01), headTilt, hYaw, bankRoll * 0.35, 0.295, 0.315, 0.285);
