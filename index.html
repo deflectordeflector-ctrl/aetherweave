@@ -11033,7 +11033,7 @@ function triggerImpactEffect(impactMode, x, y, z, radius, duration, dmg, imp, el
   const c2 = rgb2 || rgb;
   if (y-gy < 4 && SEAL_MODE[elId]) {
     if (impactSeals.length >= (qualityLevel === 'low' ? 3 : 7)) impactSeals.shift();
-    impactSeals.push({x,y:gy+.13,z,radius:clamp(radius || 2,1.1,5.5),mode:SEAL_MODE[elId],
+    impactSeals.push({x,y:gy+.13,z,radius:clamp(radius || 2,1.1,5.5),art:elId,mode:SEAL_MODE[elId],
       rgb,c2,time:simTime,angle:player.yaw});
   }
   audio.playElementImpact(elId, x, gy, z, clamp((radius || 4) / 6, 0.6, 1.3));
@@ -11464,10 +11464,133 @@ const CAST_FLOURISH = {
   fire_tornado: [1.32, .56, 1.32,.46, .82,1.43]
 };
 const reduceCastMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+// Each art has its own phrasing. The two timing values are the start of
+// acceleration and the end of the contact hold. Payload timing stays fixed.
+const CAST_ART = {
+  ember: [.53,.18], frost: [.36,.48], tempest: [.66,.14], wind: [.24,.25],
+  water: [.18,.34], earth: [.55,.46], light: [.30,.55], darkness: [.48,.30],
+  gravity: [.42,.51], space: [.61,.26], fire_tornado: [.28,.35],
+  electrocution: [.63,.32], steam_explosion: [.56,.19], collapsing_fireball: [.46,.42],
+  blizzard: [.21,.34], lava: [.57,.49], eclipse: [.34,.53], black_hole: [.51,.47]
+};
+
+function shapeGesture(p) {
+  const d=p.drive, w=p.weight, t=p.post, load=p.gather;
+  const sweep=Math.sin(Math.PI*d), release=d*w;
+  const recoil=Math.sin(Math.PI*smoothStep01(t/.42));
+  const tail=smoothStep01(t/.49);
+  const phase=simTime*3.8;
+  const wave=Math.sin(phase), round=Math.cos(phase);
+  const floating=reduceCastMotion.matches ? 0 : 1;
+  // The stance is applied locally, so the hand animation cannot move a hitbox.
+  p.step=0; p.side=0; p.knee=0;
+  switch(p.art) {
+    case 'ember': // cock the shoulder, hook up from below the hip
+      p.gripU-=.23*(1-d); p.gripU+=.32*sweep;
+      p.staffRoll+=.54*load-.6*release;
+      p.turn+=.40*load-.38*release; p.lean+=.19*release;
+      p.step=.24*release; p.leftU+=.54*d; break;
+    case 'frost': // still, side-on archer's draw, snap the bow arm straight
+      p.turn-=.73*w; p.bodyTwist+=.52*w;
+      p.gripF-=.49*(1-d); p.gripU+=.27*d;
+      p.leftR-=.38*d; p.leftF+=.23*d;
+      p.staffRoll=lerp(p.staffRoll,-.19+.38*d,w);
+      p.staffPitch=lerp(p.staffPitch,-.24+.27*d,w);
+      p.step=.17*w; break;
+    case 'tempest': // conductor's downbeat and short rebound
+      p.staffPitch+=1.12*release-.76*recoil; p.gripU-=.38*d-.27*recoil;
+      p.leftU+=.62*(1-d); p.bank-=.34*release;
+      p.crouch+=.21*release; p.knee=.88*load; break;
+    case 'wind':
+      p.bank+=.32*w*(1-2*d); p.leftU+=.54*Math.sin(phase)*load;
+      p.staffRoll+=.59*release; p.knee=p.rise; break;
+    case 'water': // opposing figure eights
+      p.gripR+=.37*wave*load; p.gripU+=.34*round*load;
+      p.leftR-=.32*wave*load; p.leftU-=.37*round*load;
+      p.staffRoll+=.72*wave*load+1.03*sweep-.59*release;
+      p.side=.28*w*(1-2*d); p.bank+=.28*w*(1-2*d); break;
+    case 'earth':
+      p.gripU-=.21*d; p.leftU-=.25*d; p.gripR+=.31*d;
+      p.staffPitch=lerp(p.staffPitch,2.27,release);
+      p.crouch+=.18*release; p.lean+=.19*release;
+      p.step=.19*w; break;
+    case 'light':
+      p.lift+=floating*(.30*load+.34*release);
+      p.leftU+=.31*d; p.gripU+=.34*d; p.headPitch-=.23*w;
+      p.staffRoll+=.73*release; p.lean-=.19*w; break;
+    case 'darkness': // wrap into a low crossguard and rip it open
+      p.turn+=.62*load-.49*release; p.leftR+=.39*sweep-.77*tail;
+      p.gripR-=.37*d; p.staffRoll-=.78*release; p.bank+=.28*release;
+      p.crouch+=.16*w; break;
+    case 'gravity':
+      p.gripR+=.3*(1-d); p.leftR-=.3*(1-d);
+      p.staffPitch-=.89*release; p.lean-=.23*release;
+      p.knee=.85*p.rise; p.lift+=floating*.23*p.rise; break;
+    case 'space':
+      p.leftU+=.42*d; p.gripU-=.22*d;
+      p.bank+=.44*w*(2*d-1); p.side=-.26*release;
+      p.staffRoll+=.55*release; break;
+    case 'fire_tornado':
+      p.gripU+=.64*d*(1-tail); p.crouch+=.16*load;
+      p.staffPitch-=1.05*release; p.knee=p.rise; break;
+    case 'electrocution':
+      p.leftU+=.57*d; p.gripU-=.44*d; p.bank-=.37*release;
+      p.staffRoll+=.77*release; p.turn+=.51*w; break;
+    case 'steam_explosion':
+      p.gripR+=.58*d; p.leftR-=.63*d; p.lean-=.58*release;
+      p.staffRoll+=1.19*release; p.step=.25*w; break;
+    case 'collapsing_fireball':
+      p.leftR+=.45*d; p.gripR-=.5*d; p.staffRoll-=1.36*release;
+      p.crouch+=.24*release; p.turn+=.65*w; break;
+    case 'blizzard':
+      p.gripU+=.64*d; p.leftU-=.49*d;
+      p.turn+=floating*2*Math.PI*smoothStep01(t/.84);
+      p.bank-=.29*release; p.lift+=floating*.38*p.rise; break;
+    case 'lava':
+      p.staffPitch+=.91*release; p.leftU+=.95*d;
+      p.bank+=.41*release; p.crouch+=.27*release; break;
+    case 'eclipse':
+      p.leftU+=.72*d; p.gripU+=.84*d; p.staffRoll-=.91*release;
+      p.lift+=floating*.47*release; p.headPitch-=.31*w; break;
+    case 'black_hole':
+      p.turn-=.64*w; p.gripR+=.58*d; p.leftR+=.39*d;
+      p.staffRoll+=1.49*release; p.lean+=.46*release;
+      p.lift*=.35; break;
+  }
+  // Form accents remain visible even with the same element equipped.
+  switch(p.type) {
+    case 'bolt':
+      p.step+=.19*release; p.gripF+=.24*d;
+      p.turn+=.27*load-.23*release; break;
+    case 'orb':
+      p.gripU+=.24*sweep; p.leftU+=.34*d;
+      p.staffRoll+=.44*load-.48*release; p.lean-=.21*load; break;
+    case 'beam':
+      p.leftF+=.48*d; p.leftR=lerp(p.leftR,-.11,d*.69);
+      p.staffPitch=lerp(p.staffPitch,1.57,release*.75);
+      p.staffRoll*=1-.76*release; p.lean+=.23*release; break;
+    case 'nova':
+      p.leftU+=.31*sweep; p.gripU+=.33*sweep;
+      p.lift+=floating*.29*recoil; p.staffRoll+=.64*release; break;
+    case 'meteor':
+      p.gripU+=.29*(1-d)-.42*d; p.leftU+=.58*(1-d);
+      p.staffPitch+=.6*release; p.crouch+=.16*release; break;
+    case 'blink':
+      p.side+=.21*w; p.turn-=.76*release; p.bank+=.24*w;
+      p.gripF-=.53*d; p.staffPitch-=1.26*release; break;
+    case 'spiral':
+      p.gripU+=.33*Math.cos(t*8)*d; p.leftU-=.42*Math.cos(t*8)*d;
+      p.staffRoll+=.46*w; break;
+  }
+  p.crouch=clamp(p.crouch,0,.39);
+  p.lean=clamp(p.lean,-.57,.64);
+  p.step=clamp(p.step,-.25,.32);
+}
+
 function finishCastPose(p,pre,gather,arc) {
-  const [load,hit,end,altitude,wind,elbow] = CAST_FLOURISH[p.element] || CAST_FLOURISH.ember;
-  const spin = p.type==='fire_tornado' || p.type==='spiral' || p.element==='wind';
-  const slam = p.element==='earth' || p.type==='meteor';
+  const [load,hit,end,altitude,wind,elbow] = CAST_FLOURISH[p.baseArt] || CAST_FLOURISH.ember;
+  const spin = p.type==='fire_tornado' || p.type==='spiral' || p.art==='wind';
+  const slam = p.art==='earth' || p.type==='meteor';
   const quick = p.type==='bolt' || p.type==='blink';
   const aim = p.type==='beam';
   const t = p.post;
@@ -11492,7 +11615,7 @@ function finishCastPose(p,pre,gather,arc) {
   p.gripR = lerp(p.gripR,end < -.5 ? .03 : .82,follow);
   p.gripU = lerp(p.gripU,elbow,follow)+.16*swing+.13*flourish;
   p.gripF = lerp(p.gripF,end < -.5 ? .53 : .19,follow);
-  p.leftR = lerp(p.leftR,spin || p.element==='light' ? -.91 : -.68,follow);
+  p.leftR = lerp(p.leftR,spin || p.baseArt==='light' ? -.91 : -.68,follow);
   p.leftU = lerp(p.leftU,spin ? 1.62 : 2.83-elbow,follow)+.21*flourish;
   p.leftF = lerp(p.leftF,spin ? -.08 : .26,follow);
   p.crouch = clamp(p.crouch+.085*gather+(slam ? .09 : 0)*finish+.21*air*landing,0,.31);
@@ -11531,8 +11654,11 @@ function computeCastPose(spell, studioCast, studioCharge) {
   const type = live ? player.castType : stats.fireTornado ? 'fire_tornado' : stats.form.id;
   const element = type === 'fire_tornado' ? type : live ? player.castElement : stats.el.id;
   const second = live ? player.castSecondary : stats.el2?.id;
-  const [load, strike] = CAST_MOVES[element] || CAST_MOVES.ember;
-  const other = type !== 'fire_tornado' && CAST_MOVES[second];
+  const fusion = detectFusion(element,second);
+  const art = fusion?.id || element;
+  const [attack, sustain] = CAST_ART[art] || CAST_ART.ember;
+  const [load, strike] = CAST_MOVES[fusion?.pair[0] || element] || CAST_MOVES.ember;
+  const other = type !== 'fire_tornado' && CAST_MOVES[fusion?.pair[1] || second];
   const boost = held ? (studioCharge ? .78 : chargeLevel) : live ? player.castBoost : 0;
   const longCast = studioCast || cinema !== null;
   const t = held ? 0 : cinema ?? (studioCast ? (simTime * .58) % 1 : clamp(player.castElapsed / player.castTotal,0,1));
@@ -11541,8 +11667,12 @@ function computeCastPose(spell, studioCast, studioCharge) {
   const post = held ? 0 : clamp((t-cue)/(1-cue),0,1);
   const ready = smoothStep01(boost/.18);
   const draw = held ? ready : lerp(ready,1,smoothStep01(pre/(longCast ? .37 : .52)));
-  const drive = held ? 0 : cue === 0 ? 1 : smoothStep01((pre-(longCast ? .74 : .45))/(longCast ? .26 : .55));
-  const hold = type === 'beam' ? .51 : type === 'bolt' ? .22 : .42;
+  pose.art=art;
+  pose.baseArt=fusion?.pair[0] || element;
+  pose.secondary=second;
+  const snapAt = longCast ? .42+.44*attack : attack;
+  const drive = held ? 0 : cue===0 || pre>=1 ? 1 : smoothStep01((pre-snapAt)/(1-snapAt));
+  const hold = type === 'beam' ? .57 : type === 'bolt' ? sustain*.76 : sustain;
   const recover = smoothStep01((post-hold)/(1-hold));
   const w = draw * (1-recover);
   const snap = Math.sin(Math.PI*smoothStep01(post/.44));
@@ -11609,7 +11739,7 @@ function computeCastPose(spell, studioCast, studioCharge) {
   }
   // The spine recoils first, the wrist and cloth keep travelling.
   pose.lean -= .11*snap;
-  pose.staffPitch += (element==='earth' ? -.16 : .19)*snap;
+  pose.staffPitch += (pose.baseArt==='earth' ? -.16 : .19)*snap;
   pose.gripF -= .15*snap;
   pose.headPitch = -.105*gather+.08*drive*w-.06*snap;
   const wake = Math.sin(Math.PI*Math.sqrt(post));
@@ -11622,6 +11752,7 @@ function computeCastPose(spell, studioCast, studioCharge) {
     }
   }
   finishCastPose(pose,pre,gather,arc);
+  shapeGesture(pose);
   return pose;
 }
 
@@ -11662,6 +11793,200 @@ function sampleCastRig(pose, palm, x, y, z) {
 const SEAL_MODE = {ember:7,frost:8,tempest:9,wind:10,water:11,earth:12,
   light:13,darkness:14,gravity:15,space:16,fire_tornado:17};
 const impactSeals = [];
+// World-space calligraphy. One streaming strip for the caster, missiles and
+// impacts. Duplicate end vertices join independent strokes without bridges.
+const artShader=createProg(`${FPREC}
+  attribute vec3 aPos;
+  attribute vec2 aUV;
+  attribute vec3 aCol;
+  uniform mat4 uVP;
+  varying vec2 uv;
+  varying vec3 col;
+  void main(){
+    gl_Position=uVP*vec4(aPos,1.);
+    uv=aUV; col=aCol;
+  }`,`${FPREC}
+  varying vec2 uv;
+  varying vec3 col;
+  void main(){
+    float d=abs(uv.x);
+    float halo=1.-smoothstep(.0,1.,d);
+    float thread=1.-smoothstep(.025,.26,d);
+    gl_FragColor=vec4(mix(col,vec3(1.),.39*thread),uv.y*(.36*halo+.64*thread));
+  }`);
+const artBuffer=gl.createBuffer();
+const artVerts=new Float32Array(8192*8);
+gl.bindBuffer(gl.ARRAY_BUFFER,artBuffer);
+gl.bufferData(gl.ARRAY_BUFFER,artVerts.byteLength,gl.DYNAMIC_DRAW);
+let artCount=0;
+function drawArts(right,up) {
+  artCount=0;
+  const low=qualityLevel==='low', TAU=2*Math.PI;
+  const clock=simTime*(reduceCastMotion.matches ? .22 : 1);
+  const {sin,cos}=Math;
+  let x,y,z,sy,cy,size,alpha,primary,accent;
+  function anchor(px,py,pz,yaw,r,a,c1,c2) {
+    x=px; y=py; z=pz; sy=sin(yaw); cy=cos(yaw);
+    size=r; alpha=a; primary=c1; accent=c2 || c1;
+  }
+  let px,py,pz,dx,dy,dz,pw,pc,pa;
+  function vertex(side) {
+    artVerts[artCount++]=px+side*dx*pw;
+    artVerts[artCount++]=py+side*dy*pw;
+    artVerts[artCount++]=pz+side*dz*pw;
+    artVerts[artCount++]=side;
+    artVerts[artCount++]=pa;
+    artVerts[artCount++]=pc[0]; artVerts[artCount++]=pc[1]; artVerts[artCount++]=pc[2];
+  }
+  // Extrude in the camera plane using the projected path tangent.
+  function point(i,n,r,h,f,width,color) {
+    const nx=x+size*(cy*r+sy*f),ny=y+size*h,nz=z+size*(cy*f-sy*r);
+    if(i>0) {
+      const X=nx-px,Y=ny-py,Z=nz-pz;
+      const a=X*right[0]+Y*right[1]+Z*right[2];
+      const b=X*up[0]+Y*up[1]+Z*up[2];
+      const inv=1/Math.max(.0001,Math.sqrt(a*a+b*b));
+      dx=(up[0]*a-right[0]*b)*inv;
+      dy=(up[1]*a-right[1]*b)*inv;
+      dz=(up[2]*a-right[2]*b)*inv;
+      if(i===1 && artCount) {
+        artVerts.copyWithin(artCount,artCount-8,artCount); artCount+=8;
+        vertex(-1);
+      }
+      vertex(-1); vertex(1);
+    }
+    px=nx;py=ny;pz=nz;pc=color;pa=alpha;
+    pw=size*width*(.065+.935*sin(Math.PI*i/n));
+    if(i===n){vertex(-1);vertex(1)}
+  }
+  function pattern(id,time,open,compact=false) {
+    const n=compact ? 8 : low ? 12 : 24;
+    const count=compact ? 2 : id==='light' ? (low ? 4 : 6) : low ? 3 : 5;
+    for(let j=0;j<count;j++){
+      if(artCount+16*(n+2)>artVerts.length)return;
+      const sign=j%2 ? -1 : 1, offset=TAU*j/count, q=j/(count-1)-.5;
+      const color=j%2 ? accent : primary;
+      for(let i=0;i<=n;i++){
+        const t=i/n, v=2*t-1;
+        const a=offset+time*3+t*4;
+        let r,h,f,w=.135;
+        switch(id){
+          case 'ember': { // twisting jets fan up from the feet
+            const b=offset+time*4+t*2.6;
+            r=cos(b)*(.44+t*.62); h=-.69+t*(1.5+.26*sin(3*b)); f=sin(b)*.74;
+            w=.22*(1-.65*t); break;
+          }
+          case 'frost': { // lance fan, long sharp facets
+            const b=2.42*q+.12*sin(time*2);
+            const l=.39+(.79-.28*Math.abs(q))*t;
+            r=sin(b)*l; h=cos(b)*l-.18; f=.24+.61*open*t;
+            w=i<n*.42 ? .13 : .055; break;
+          }
+          case 'tempest': { // stepped forks strike into a single point
+            const jitter=sin(i*43+j*28+Math.floor(time*11)*24)*.108;
+            r=(q*2.3+jitter*2)*(1-t)+jitter*.23; h=1.36-t*1.6; f=.42+.38*t;
+            w=.077;break;
+          }
+          case 'wind':
+            r=cos(a)*1.16; h=q*1.27+v*.34; f=sin(a)*.88; w=.091;break;
+          case 'water':
+            r=v*1.26; h=.37*sin(v*3.8+time*4+q*2)+q*.86; f=.67*cos(a*.67);
+            w=.11;break;
+          case 'earth': { // stone chevrons climb out of the ground
+            const height=.64+.62*Math.abs(q)+.07*cos(offset+time*3);
+            r=q*2.34+v*.16; h=-.69+(1-Math.abs(v))*height; f=.34+q*q*1.86;
+            w=.19;break;
+          }
+          case 'light':
+            r=sign*(.19+t*(1.15-.12*j)); h=.07+j*.08+t*t*(.89-j*.26);
+            f=-.3-.36*t; w=.125;break;
+          case 'darkness': {
+            const b=offset+time*1.9+2.8*t;
+            r=cos(b)*(1.27-t); h=sin(b)*(1.27-t); f=.69*t;
+            w=.205;break;
+          }
+          case 'gravity':
+            r=cos(a)*1.18; h=sin(a)*(.21+q*1.12); f=sin(a)*.91; w=.083;break;
+          case 'space': { // nested angular gates
+            const b=(Math.floor(t*4)+.5)*Math.PI/2;
+            const u=(t*4)%1-.5, angle=time*.4+q*1.82;
+            const k=.55+.68*(q+.5);
+            r=k*(cos(b+angle)-2*u*sin(b+angle));
+            h=k*(sin(b+angle)+2*u*cos(b+angle)); f=q*1.4; w=.067;break;
+          }
+          case 'fire_tornado':
+            r=cos(a+t*4)*(.29+.81*t); h=-.76+t*2.12; f=sin(a+t*4)*(.29+.81*t);
+            w=.13;break;
+          case 'electrocution':
+            r=v*1.14; h=q+.29*sin(6*t+time*4)+.135*sin(i*31+Math.floor(time*10)); f=.44*cos(a);w=.088;break;
+          case 'steam_explosion':
+            r=cos(a)*(.55+t*.61); h=q+.64*t+.1*cos(4*a); f=sin(a)*(.55+t*.61);w=.17;break;
+          case 'collapsing_fireball':
+            r=cos(a)*(1.23-t); h=sin(a)*(.87-t*.6); f=v*.77;w=.19;break;
+          case 'blizzard':
+            r=cos(a)*(.98+.12*sin(16*t)); h=q+.84-.99*t; f=sin(a);w=.087;break;
+          case 'lava':
+            r=q*(.82+t*1.52); h=-.71+1.44*sin(2.83*t)+.12*cos(a*3); f=.68*t;w=.18;break;
+          case 'eclipse':
+            r=.76*cos(a)+sign*.36*(1-open); h=.76*sin(a)+.29; f=.1*sign;w=.114;break;
+          case 'black_hole':
+            r=cos(a+t*4)*(1.33-t); h=.29*sin(a+t*4)+q*(1-t); f=sin(a+t*4)*(1.33-t);w=.134;break;
+          default:return;
+        }
+        point(i,n,r,h,f,w,color);
+      }
+    }
+  }
+  const p=castRig.pose;
+  if(p?.active && p.energy>.015 && !applyingRoll) {
+    const burst=1-(1-Math.min(1,p.post/.68))**3;
+    const time=clock+p.drive*.35+burst*.39;
+    let h=1.43+p.lift+AW_CINEMA.getHeroCastFloat(), f=.14, r=1.59+.39*p.boost;
+    switch(p.type) {
+      case 'bolt': f+=1.87*burst; r*=1-.36*burst;break;
+      case 'beam': f+=.52+p.drive+2.51*burst; r*=1.13-.57*p.drive;break;
+      case 'meteor': h+=1.14*(1-p.drive)-.57*burst; r+=.52*burst;break;
+      case 'blink': f-=1.48*burst; r*=1.18-.59*p.drive+.52*burst;break;
+      case 'orb': f+=.38+1.16*burst; r*=1-.32*p.drive+.36*burst;break;
+      case 'nova': r+=1.73*burst;break;
+      case 'spiral': r+=.85*burst; h+=.58*burst;break;
+      case 'fire_tornado': f+=1.46*burst; r+=.53*burst;break;
+    }
+    const yaw=player.yaw;
+    anchor(player.x+sin(yaw)*f,player.y+h,player.z+cos(yaw)*f,yaw,r,p.energy*(.90-.26*burst),p.rgb,p.rgb2);
+    pattern(p.art,time,burst);
+    if(p.secondary && p.secondary!=='none' && !FUSION_COMBOS[p.art]){
+      size*=.73; alpha*=.76; primary=p.rgb2 || p.rgb;
+      pattern(p.secondary,-time,burst,true);
+    }
+  }
+  let budget=low ? 4 : 12;
+  for(const m of projectiles) {
+    if(!m.el || m.scale<.09 || (m.x-player.x)**2+(m.z-player.z)**2>48*48)continue;
+    anchor(m.x,m.y,m.z,Math.atan2(m.vx,m.vz),m.scale*(m.isOrb?1.51:1.85),.88,m.rgb||m.el.rgb,m.rgb2);
+    pattern(m.fusionId || m.el.id,clock+(m.age||0),1,true);
+    if(--budget===0)break;
+  }
+  for(const s of impactSeals) {
+    const u=clamp((simTime-s.time)/.38,0,1);
+    const spread=s.art==='gravity'||s.art==='darkness' ? 1-.83*u : .26+.74*(1-(1-u)**3);
+    anchor(s.x,s.y+.39*s.radius*spread,s.z,s.angle,s.radius*spread,.63*(1-u),s.rgb,s.c2);
+    pattern(s.art,clock+u,u,low);
+  }
+  if(!artCount)return;
+  gl.disable(gl.CULL_FACE);
+  gl.useProgram(artShader.p);
+  gl.uniformMatrix4fv(artShader.uniforms.uVP,false,vpMat);
+  gl.bindBuffer(gl.ARRAY_BUFFER,artBuffer);
+  gl.bufferSubData(gl.ARRAY_BUFFER,0,artVerts.subarray(0,artCount));
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(0,3,gl.FLOAT,false,32,0);
+  gl.vertexAttribPointer(1,2,gl.FLOAT,false,32,12);
+  gl.vertexAttribPointer(2,3,gl.FLOAT,false,32,20);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,artCount/8);
+  gl.enable(gl.CULL_FACE);
+}
+
 function drawCastMagic(right,up) {
   for (let i=impactSeals.length-1;i>=0;i--) {
     const s = impactSeals[i];
@@ -11680,19 +12005,19 @@ function drawCastMagic(right,up) {
   const big = p.type==='nova' || p.type==='meteor' || mode===17;
   const r = (big ? 2.35 : 1.65) + .48*p.boost + burst*1.8;
   const base = player.y+.13;
-  drawGroundQuad(player.x,base,player.z,r,c1,.78*a,mode,spin,c2,burst);
+  drawGroundQuad(player.x,base,player.z,r,c1,.49*a,mode,spin,c2,burst);
   drawGroundQuad(player.x,base+.02,player.z,.68*r,c2,.55*a,3,-spin);
   // The crest opens on both sides of the character before the cast breaks.
   const crest = (big ? 2.75 : 2.18)+p.boost*.50+p.rise*.64;
   const opening = .63+.37*p.weight;
   const tilt = p.spin ? Math.sin(spin)*.46 : p.bank*.85;
   drawOrientedQuad(player.x+sy*.36,player.y+1.38+p.lift+AW_CINEMA.getHeroCastFloat(),
-    player.z+cy*.36,crest*opening,yaw,c1,.94*a,20+mode,tilt,c2,p.post);
+    player.z+cy*.36,crest*opening,yaw,c1,.24*a,20+mode,tilt,c2,p.post);
   const sealR = (1.03+.30*p.boost+.22*big)*(1-.31*p.drive+.83*burst);
   const f = .94+.22*p.drive+.65*burst;
   const sx = player.x+sy*f, sz = player.z+cy*f;
   const h = player.y+1.52+p.lift+AW_CINEMA.getHeroCastFloat();
-  drawOrientedQuad(sx,h,sz,sealR,yaw,c1,a,mode,-spin,c2,burst);
+  drawOrientedQuad(sx,h,sz,sealR,yaw,c1,.48*a,mode,-spin,c2,burst);
   drawBillboard(...palm,.48+.21*p.boost,c2,.84*a,0,right,up);
   drawBillboard(tip.x,tip.y,tip.z,.67+.34*p.drive,c1,a,0,right,up);
   if (qualityLevel !== 'low') {
@@ -11720,9 +12045,9 @@ function animateAction(p, dodge, speed) {
   const fall = smoothStep01((3-player.vy)/9);
   const land = Math.max(0,player.landSquash || 0);
   const hurt = Math.sin(Math.PI*player.hitFlash);
-  p.knee = 0;
-  p.step = 0;
-  p.side = 0;
+  p.knee ??= 0;
+  p.step ??= 0;
+  p.side ??= 0;
   p.handWeight = p.weight;
   function arms(w,r,u,f,l,h,z,pitch,roll) {
     if (w<=0) return;
@@ -11752,7 +12077,7 @@ function animateAction(p, dodge, speed) {
        -.63-.26*fall,1.08+.45*fall,.22,-.52-.55*fall,.48+.85*fall);
   p.bodyTwist += air*free*(.48-.78*fall);
   p.bank += air*free*(.18-.34*fall);
-  p.knee = air*(1-.8*fall)*(1-glide);
+  p.knee += air*(1-.8*fall)*(1-glide)*free;
   p.lean += air*(.29*glide-.15*(1-fall));
   p.clothLift += air*(.19+.26*fall);
   arms(land*free,.71,.93,.12,-.68,.89,.26,.95,1.14);
@@ -11762,7 +12087,9 @@ function animateAction(p, dodge, speed) {
   // contact frame is the same one that launches the spell / Reaver sweep.
   if (p.active && !p.held && player.castRelease>0 && !p.spin && p.type!=='blink') {
     const stage = player.swingStep || 0;
-    const blend = player.swingStyle==='reaver' ? 1 : player.swingStyle==='spellblade' ? .91 : .68;
+    // Preserve the elemental silhouette, especially on the opening cast.
+    const blend = (player.swingStyle==='reaver' ? .52 : player.swingStyle==='spellblade' ? .39 : .21)
+      * (stage===0 ? .37 : 1) * p.drive;
     const strike = p.drive, tail = smoothStep01(p.post/.35);
     const k = p.weight*blend;
     const direction = stage===1 ? -1 : 1;
@@ -11771,7 +12098,7 @@ function animateAction(p, dodge, speed) {
            -.64+2.48*strike-.37*tail,.21+.47*tail);
       p.crouch += (.21*strike-.13*tail)*k;
       p.lean += (-.19+.43*strike)*k;
-      p.step = .24*k;
+      p.step += .24*k;
     } else {
       const sweep = direction*(1-1.28*strike-.72*tail);
       arms(k,.37+.44*sweep,1.4+direction*(.31-.45*strike-.18*tail),
@@ -11779,8 +12106,8 @@ function animateAction(p, dodge, speed) {
         1.26-.42*direction*sweep,1.4*sweep);
       p.turn += .58*sweep*k;
       p.bank += .22*sweep*k;
-      p.side = .16*sweep*k;
-      p.step = .20*k*direction;
+      p.side += .16*sweep*k;
+      p.step += .20*k*direction;
     }
     if (player.dashStrike) {
       p.lean += .23*k;
@@ -13616,6 +13943,7 @@ function render() {
     drawBillboard(s.x, s.y + Math.sin(simTime * 2.6 + s.phase) * 0.3, s.z, 1.35, [0.45, 0.92, 1.0], 0.55, 0, right, up, null, 0, 1.0);
   }
 
+  drawArts(right,up);
   // 5b. Zero-GC Pooled GPU Particle System (Layer Dark Soot Smoke BEFORE Additive Fire & Glow!)
   gl.useProgram(progGPUPart.p);
   gl.uniformMatrix4fv(progGPUPart.uniforms.uVP, false, vpMat);
