@@ -827,7 +827,7 @@ function bossMantle(b,s,by,rootY,q,descent,land){
     }else{
       for(let i=0;i<3;i++){
         const wing=.65+i*.42+.31*spread+.17*sin(simTime*4-i*.61)-.49*q.death;
-        const span=1.18+.24*i+.29*spread;
+        const span=1.04+.16*i+.23*spread;
         part(MESH.crystal,at(side*(.83+sin(wing)*span),.34+cos(wing)*span,-.74),-.35,a,-side*wing,.27,span*1.96,.23,i===1?def.armorCol:def.glowCol,.61);
       }
     }
