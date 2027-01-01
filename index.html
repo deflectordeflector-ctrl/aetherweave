@@ -595,6 +595,11 @@
     transition: transform 0.08s ease;
   }
   .touch-btn:active, .touch-btn.pressed { transform: scale(0.92); background: rgba(255, 252, 240, 0.5); }
+  #btn-strike {right:138px;bottom:70px;width:58px;height:58px;font-size:11px;
+    background:radial-gradient(circle at 35% 23%,#e16b49,#6f2335);border-color:#ffd9ad}
+  @media(max-width:900px),(max-height:540px){
+    #btn-strike {right:109px;bottom:61px;width:49px;height:49px;font-size:10px}
+  }
   #btn-cast {
     right: 6px;
     bottom: 6px;
@@ -2665,6 +2670,8 @@
   <div class="aw-sb-sec">
     <div class="aw-sb-title">Biome Boss Guardians</div>
     <div class="aw-sb-grid cols-3">
+      <button class="aw-sb-btn" data-boss="rose_knight">⚔ Vesper</button>
+      <button class="aw-sb-btn" data-boss="sky_reaper">✧ Raika</button>
       <button class="aw-sb-btn" data-boss="cinder_titan">🔥 Ignis</button>
       <button class="aw-sb-btn" data-boss="frost_colossus">❄ Glacies</button>
       <button class="aw-sb-btn" data-boss="storm_archon">⚡ Tempestas</button>
@@ -2805,6 +2812,7 @@
   <div id="touch-controls">
     <div id="joy-zone"><div id="joy-knob"></div></div>
     <div id="action-pad">
+      <button class="touch-btn" id="btn-strike" title="Weapon combo (J)">STRIKE</button>
       <button class="touch-btn" id="btn-cast">CAST</button>
       <button class="touch-btn" id="btn-jump">JUMP</button>
       <button class="touch-btn" id="btn-dash">DASH</button>
@@ -4042,7 +4050,32 @@ const easeInBack = t => { const x = clamp(t, 0, 1); const c1 = 1.70158, c3 = c1 
 // ============================================================
 // 4. OPEN WORLD TERRAIN, BIOMES & LANDMARKS
 // ============================================================
-const WORLD_HALF = 126;
+const WORLD_HALF = 154, PLAY_RADIUS=134;
+const FRONTIER=[
+  {x:-111,z:-24,id:'rose_knight',color:[1,.19,.45],hex:'#ff658e'},
+  {x:111,z:-24,id:'sky_reaper',color:[.16,1,.84],hex:'#59ffe0'}
+];
+function drawCourts(){
+  for(const c of FRONTIER){
+    const dist=Math.hypot(c.x-player.x,c.z-player.z);
+    if(dist>94)continue;
+    const y=getTerrainHeight(c.x,c.z);
+    const power=c.cleared?.18:1;
+    for(let j=0;j<10;j++){
+      const a=j*Math.PI/5,dx=Math.sin(a),dz=Math.cos(a);
+      const x=c.x+dx*18,z=c.z+dz*18,h=3+2*Math.cos(a*2);
+      m4.trs(modelMat,x,y+h*.5,z,0,a,0,1.5,h,1.5);
+      drawMesh(MESH.box,modelMat,[.19,.21,.32],.11);
+      m4.trs(modelMat,x,y+h+.92+.32*Math.sin(2*simTime+j),z,.16,simTime+a,0,.66,1.6,.66);
+      drawMesh(MESH.crystal,modelMat,c.color,power);
+    }
+    if(!c.cleared&&!c.boss){
+      m4.trs(modelMat,c.x,y+7+Math.sin(simTime),c.z,.2,simTime,0,1.6,4,1.6);
+      drawMesh(MESH.crystal,modelMat,c.color,.96);
+    }
+  }
+}
+
 const WATER_LEVEL = 0.0;
 
 const SHRINES = [
@@ -4194,11 +4227,15 @@ function getTerrainHeight(x, z) {
   h = lerp(h, 2.4, 1 - smoothstep(6, 12, basinD));
 
   // Outer majestic Perlin-sculpted mountain rim
-  const rim = smoothstep(86, 122, r);
+  const rim = smoothstep(125, 153, r);
   const crag = ridged2D(x * 0.036 + 11.4, z * 0.036 - 8.2, 4) * 14.0
     + (Math.sin(Math.atan2(z, x) * 10) * 0.5 + 0.5) * 3.5;
   h += rim * (21 + crag);
 
+  if(r>79){
+    const plateau=1-smoothstep(19,32,Math.hypot(Math.abs(x)-111,z+24));
+    h=lerp(h,4.25,plateau);
+  }
   // Dynamic spell-blasted crater deformation (bowl + raised rim)
   for (let i = 0; i < craterMarks.length; i++) {
     const c = craterMarks[i];
@@ -4499,7 +4536,7 @@ const WORLD_FS = `${FPREC}
       float hOcc = 1.0;
       for (int hi = 1; hi <= 3; hi++) {
         vec3 rp = vWorldPos + lightDir * (float(hi) * 4.5);
-        vec2 huv = clamp((rp.xz + 126.0) / 252.0, 0.0, 1.0);
+        vec2 huv = clamp((rp.xz + 154.0) / 308.0, 0.0, 1.0);
         float th = texture2D(uTexHeight, huv).r * 48.0 - 4.0;
         hOcc = min(hOcc, smoothstep(-1.4, 0.6, rp.y - th));
       }
@@ -4530,8 +4567,8 @@ const WORLD_FS = `${FPREC}
 
   float computeAO(vec3 n, float microAO) {
     // 4-tap 3D Terrain Concavity Ambient Occlusion around fragment
-    vec2 hUV = clamp((vWorldPos.xz + 126.0) / 252.0, 0.0, 1.0);
-    float du = 2.6 / 252.0;
+    vec2 hUV = clamp((vWorldPos.xz + 154.0) / 308.0, 0.0, 1.0);
+    float du = 2.6 / 308.0;
     float hC = texture2D(uTexHeight, hUV).r * 48.0 - 4.0;
     float h0 = texture2D(uTexHeight, clamp(hUV + vec2( du, 0.0), 0.0, 1.0)).r * 48.0 - 4.0;
     float h1 = texture2D(uTexHeight, clamp(hUV + vec2(-du, 0.0), 0.0, 1.0)).r * 48.0 - 4.0;
@@ -4579,7 +4616,7 @@ const WORLD_FS = `${FPREC}
 
     // Seamless world-space procedural textures, Normal Map, Micro AO & 4-Layer RGBA Splat Mapping!
     if (uTexMode > 0.5 && uTexMode < 1.5) {
-      vec2 splatUV = clamp((vWorldPos.xz + 126.0) / 252.0, 0.0, 1.0);
+      vec2 splatUV = clamp((vWorldPos.xz + 154.0) / 308.0, 0.0, 1.0);
       vec4 splat = texture2D(uTexSplat, splatUV);
       float wSum = max(splat.r + splat.g + splat.b + splat.a, 0.001);
       splat /= wSum;
@@ -4986,8 +5023,8 @@ const WATER_FS = `${FPREC}
     for (int ri = 0; ri < 10; ri++) {
       if (float(ri) >= uRaySteps) break;
       vec3 rp = origin + reflDir * t;
-      if (rp.y > 42.0 || abs(rp.x) > 124.0 || abs(rp.z) > 124.0) break;
-      vec2 huv = clamp((rp.xz + 126.0) / 252.0, 0.0, 1.0);
+      if (rp.y > 42.0 || abs(rp.x) > 152.0 || abs(rp.z) > 152.0) break;
+      vec2 huv = clamp((rp.xz + 154.0) / 308.0, 0.0, 1.0);
       float th = texture2D(uTexHeight, huv).r * 48.0 - 4.0;
       if (rp.y <= th + 0.24) {
         // Reflected terrain intersection shaded with elevation-based foliage/rock/snow palette!
@@ -5146,7 +5183,7 @@ const PART_FS = `${FPREC}
     if (d > 1.0) discard;
     float groundFade = 1.0;
     if (uSoftGround > 0.5) {
-      vec2 hUV = clamp((vWorldPos.xz + 126.0) / 252.0, 0.0, 1.0);
+      vec2 hUV = clamp((vWorldPos.xz + 154.0) / 308.0, 0.0, 1.0);
       float gY = texture2D(uTexHeight, hUV).r * 48.0 - 4.0;
       groundFade = smoothstep(-0.18, 0.72, vWorldPos.y - gY);
     }
@@ -5177,6 +5214,36 @@ const PART_FS = `${FPREC}
       vec3 col = mix(uColor.rgb, uCol2 * 1.25, clamp(vein + coreGlow, 0.0, 1.0));
       float a = clamp(uColor.a * scorchMask + (vein * 0.85 + coreGlow * 0.45), 0.0, 0.96);
       gl_FragColor = vec4(col, a);
+    } else if (uMode > 47.5) {
+      // Tilted accretion disk. The far side folds over and under the shadow.
+      float a=.23+.06*sin(uTime*.63);
+      vec2 q=mat2(cos(a),-sin(a),sin(a),cos(a))*p;
+      float x=q.x, y=q.y, r=length(q);
+      float phase=uTime*(1.+uDissolve*2.);
+      float ring=abs(r-.305);
+      float inner=1.-smoothstep(.286,.31,r);
+      float warp=sqrt(max(0.,.117-x*x));
+      float lens=abs(abs(y)-warp);
+      float plane=y+.085*exp(-9.*x*x);
+      float disk=length(vec2(x,plane*5.7));
+      float theta=atan(plane*5.7,x+.00001);
+      float shear=theta*4.+disk*29.-phase*5.;
+      float swirls=.55+.21*sin(shear)+.14*sin(3.*shear+sin(disk*67.)*2.)+.1*sin(79.*disk-phase*9.);
+      float fall=1.-smoothstep(.42,.99,disk);
+      float gas=fall*(.48+.65*swirls)*(1.-smoothstep(.00,.13,abs(plane)));
+      float fold=exp(-lens*28.)*(1.-smoothstep(.23,.35,abs(x)))*(.8+.2*sin(x*81.+phase*5.));
+      float corona=exp(-ring*24.)+.14*exp(-ring*6.);
+      float filament=exp(-ring*165.);
+      float edge=exp(-abs(plane)*115.)*fall;
+      float bright=clamp(.46-x*.84,.0,1.);
+      vec3 tint=mix(vec3(.42,.19,1.),vec3(1.,.37,.08),bright);
+      vec3 c=tint*(gas+fold+corona*.59)+vec3(1.,.86,.60)*(edge+filament);
+      c=mix(c,vec3(.006,.002,.025),inner);
+      float front=gas*smoothstep(-.05,.035,-y)*(1.-smoothstep(.016,.109,abs(plane)));
+      c+=vec3(1.,.68,.36)*front*(.52+bright)+vec3(.9,.81,1.)*edge*.81;
+      float mask=clamp(inner+corona+gas*2.+fold+edge,0.,1.);
+      gl_FragColor=vec4(c,mask*uColor.a);
+
     } else if (uMode > 19.5) {
       // Paired streaks travel along curved paths behind the hands. Leave
       // the centre clear so the pose always reads through the effect.
@@ -5393,7 +5460,7 @@ const VFX_FS = `${FPREC}
     }
 
     if (uSoftGround > 0.5) {
-      vec2 hUV = clamp((vWorldPos.xz + 126.0) / 252.0, 0.0, 1.0);
+      vec2 hUV = clamp((vWorldPos.xz + 154.0) / 308.0, 0.0, 1.0);
       float gY = texture2D(uTexHeight, hUV).r * 48.0 - 4.0;
       aOut *= smoothstep(-0.14, 0.74, vWorldPos.y - gY);
     }
@@ -5448,7 +5515,7 @@ const GPU_PART_FS = `${FPREC}
     if (d > 1.0) discard;
 
     // Soft ground height proximity fade (no harsh terrain slicing!)
-    vec2 hUV = clamp((vWorldPos.xz + 126.0) / 252.0, 0.0, 1.0);
+    vec2 hUV = clamp((vWorldPos.xz + 154.0) / 308.0, 0.0, 1.0);
     float gY = texture2D(uTexHeight, hUV).r * 48.0 - 4.0;
     float pixY = vWorldPos.y + (0.5 - gl_PointCoord.y) * vWorldRad * 1.6;
     float softGround = smoothstep(-0.16, max(0.32, vWorldRad * 0.85), pixY - gY);
@@ -6709,7 +6776,7 @@ gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0,0, 1,0, 1,1,  0,0, 1,1, 0,1])
 
 // Mutable Dynamic Terrain Mesh (supports real-time spell-blasted craters & scorching!)
 const terrainMesh = (() => {
-  const N = 96;
+  const N = 112;
   const step = (WORLD_HALF * 2) / N;
   const mb = new MeshBuilder();
   const hGrid = [];
@@ -8309,8 +8376,8 @@ function updateFlameColumn(ff, dt) {
     ff.vx=lerp(ff.vx,dx*speed,steer);
     ff.vz=lerp(ff.vz,dz*speed,steer);
   }
-  ff.x=clamp(ff.x+ff.vx*dt*strength,-124,124);
-  ff.z=clamp(ff.z+ff.vz*dt*strength,-124,124);
+  ff.x=clamp(ff.x+ff.vx*dt*strength,-151,151);
+  ff.z=clamp(ff.z+ff.vz*dt*strength,-151,151);
   ff.y=Math.max(getTerrainHeight(ff.x,ff.z),WATER_LEVEL)+0.09;
   ff.heatT-=dt;
   ff.sfxT-=dt;
@@ -8579,6 +8646,11 @@ try {
 
 // A direct play link can try the stock spell without replacing any loadout.
 const previewSpell=new URLSearchParams(location.search).get('spell');
+if(previewSpell==='black_hole'){
+  originalPreviewSlot=spellSlots[0];
+  spellSlots[0]={...starterTornado,element:'gravity',element2:'space',modifier:'vortex',name:'Black Hole',color1:'#8855ff',color2:'#ffd281'};
+  player.activeSlot=0;
+}
 if (previewSpell==='fire_tornado' || techniqueFor(previewSpell)) {
   originalPreviewSlot=spellSlots[0];
   spellSlots[0]=techniqueFor(previewSpell) ? techniqueRecipe(previewSpell) : {...starterTornado};
@@ -8675,7 +8747,7 @@ function showToast(msg) {
 function getAimDirection() {
   if (lockedEnemy && !lockedEnemy.dead) {
     const dx = lockedEnemy.x - player.x;
-    const dy = (lockedEnemy.y + 0.7) - (player.y + 1.6);
+    const dy = (lockedEnemy.y + (lockedEnemy.def ? lockedEnemy.def.scale*1.35 : .7)) - (player.y + 1.6);
     const dz = lockedEnemy.z - player.z;
     const l = Math.hypot(dx, dy, dz) || 1;
     return { x: dx/l, y: dy/l, z: dz/l, target: lockedEnemy };
@@ -9006,6 +9078,28 @@ function spawnDome(x, y, z, rgb, maxR, life = 0.55) {
   domeWaves.push({ x, y, z, rgb, r: 0.4, maxR, life, maxLife: life });
 }
 
+function openSingularity(st,aim,dmg,rad){
+  const yaw=Math.atan2(aim.x,aim.z),dx=Math.sin(yaw),dz=Math.cos(yaw);
+  const target=aim.target;
+  const reach=target?clamp(Math.hypot(target.x-player.x,target.z-player.z),4,29):12;
+  const x=player.x+dx*reach,z=player.z+dz*reach;
+  const y=Math.max(WATER_LEVEL,getTerrainHeight(x,z));
+  triggerFusionEffect('black_hole',x,y,z,rad,st.duration,dmg,st.impulse);
+  AW_ULTRA.onSpellCast(st,player.x,player.y+1.6,player.z,aim);
+  audio.playCast('gravity','orb',player.x,player.y,player.z,.9);
+  spawnGPUPull(player.x,player.y+1.6,player.z,x,y+2.6,z,st.rgb,20,31,.39,{c2:st.rgb2,kind:4});
+}
+function drawSingularities(right,up){
+  for(const f of forceFields){
+    if(f.type!=='black_hole')continue;
+    const t=f.maxLife-f.life, end=smoothStep01(1-f.life/.65);
+    const r=clamp(f.radius*.61,4,9)*smoothStep01(t/.49)*(1-end);
+    if(r<.04)continue;
+    drawGroundQuad(f.x,getTerrainHeight(f.x,f.z)+.15,f.z,r*1.14,[.11,.03,.25],.76,2,0);
+    drawBillboard(f.x,f.y,f.z,r,[1,1,1],1,48,right,up,null,end,0);
+  }
+}
+
 function triggerFusionEffect(fusionId, x, y, z, radius, duration, dmg, imp) {
   return resolveFusion(fusionId, x, y, z, radius, duration, dmg, imp, null);
 }
@@ -9017,6 +9111,12 @@ function resolveFusion(fusionId, x, y, z, radius, duration, dmg, imp, source) {
   const dur = 4.2 * duration;
   const rad = Math.max(radius, 8.5);
   spawnFloat(x, y + 3.0, z, fc ? `${fc.icon} ${fc.name.toUpperCase()}!` : fusionId.toUpperCase(), colHex, 20);
+  if(fusionId==='black_hole'){
+    spawnForceField('black_hole',x,Math.max(y,getTerrainHeight(x,z))+2.6,z,rad*1.4,dur*1.15,rgb,'gravity',dmg*.68,42,6);
+    audio.playExplosion(x,y,z,.66);
+    triggerDistortion(x,y+2,z,.62);
+    return;
+  }
   if (fusionId==='fire_tornado') {
     const fire=source?.rgb || rgb;
     const gold=source?.rgb2 || [1,0.84,0.28];
@@ -9074,11 +9174,104 @@ function resolveFusion(fusionId, x, y, z, radius, duration, dmg, imp, source) {
     spawnForceField('eclipse', x, y + 2.8, z, rad * 1.3, dur, [0.98, 0.78, 0.24], 'darkness', dmg * 0.62, 24, 3);
     spawnGPUBurst(x, y + 2.8, z, [0.98, 0.84, 0.32], 55, 14, 58, 0.95, 0, 0);
     spawnGPUBurst(x, y + 2.8, z, [0.22, 0.16, 0.44], 40, 9, 64, 1.0, 0, 0);
-  } else if (fusionId === 'black_hole') {
-    spawnForceField('black_hole', x, y + 2.2, z, rad * 1.4, dur * 1.15, [0.42, 0.38, 0.98], 'gravity', dmg * 0.68, 42, 6);
-    spawnGPUBurst(x, y + 2.2, z, [0.45, 0.42, 1.0], 60, 12, 52, 1.1, 0, 0);
-    chromaPulse = Math.max(chromaPulse, 1.2);
+
   }
+}
+
+// A weapon has its own contact clock. Casting after contact cancels recovery.
+const blade={age:0,active:false,stage:-1,next:0,buffer:false,held:false,power:0};
+function resetBlade(){
+  Object.assign(blade,{active:false,buffer:false,held:false,power:0,next:0,stage:-1});
+}
+function queueStrike(){
+  if(!started||charStudioOpen||grimoireOpen||AW_CINEMA.isActive()||AW_ZENITH.isSkillModalOpen())return;
+  blade.buffer=true;
+}
+function updateBlade(dt){
+  if(!started||charStudioOpen||grimoireOpen||AW_CINEMA.isActive()||AW_ZENITH.isSkillModalOpen()){
+    resetBlade();return;
+  }
+  blade.power=Math.max(0,blade.power-dt);
+  blade.next=Math.max(0,blade.next-dt);
+  if(player.dashTimer>0||charging||pendingCasts.length){blade.active=false;return}
+  if(!blade.active && (blade.buffer||blade.held) && player.castAnim<.18){
+    player.castAnim=0;
+    const stage=blade.next?(blade.stage+1)%3:0;
+    let yaw=player.yaw, nearest=8;
+    const fx=Math.sin(yaw),fz=Math.cos(yaw);
+    for(const e of enemies.concat(AW_ULTRA.getBosses())){
+      const dx=e.x-player.x,dz=e.z-player.z,d=Math.hypot(dx,dz);
+      if(e.dead||e.state==='dying'||d>nearest||d<.1)continue;
+      if(e!==lockedEnemy && dx*fx+dz*fz<-.1*d)continue;
+      yaw=Math.atan2(dx,dz);nearest=d;
+      if(e===lockedEnemy)break;
+    }
+    const st=computeSpellStats(spellSlots[player.activeSlot]);
+    Object.assign(blade,{stage,st,yaw,age:0,active:true,buffer:false,landed:false,parried:false,
+      contact:[.14,.15,.245][stage],duration:[.36,.39,.6][stage],next:1.08,
+      step:Math.min(1.25,Math.max(0,nearest-3.1))});
+  }
+  if(!blade.active)return;
+  const b=blade;
+  b.age+=dt;
+  if(!b.landed&&b.age>=b.contact){
+    b.landed=true;
+    const end=b.stage===2, st=b.st;
+    const fx=Math.sin(b.yaw),fz=Math.cos(b.yaw);
+    const dmg=Math.round([19,24,43][b.stage]*AW_MASTERY.getDmgMul());
+    audio.combatCue(end?'cleave':'slice',player,'reaver');
+    let hits=0;
+    for(const e of enemies.concat(AW_ULTRA.getBosses())){
+      if(e.dead||e.state==='dying')continue;
+      const x=e.x-player.x,z=e.z-player.z,d=Math.hypot(x,z);
+      if(d>(end?4.1:3.45)+e.rad||Math.abs(e.y-player.y)>2.6+e.rad||x*fx+z*fz<d*(end?.08:.33))continue;
+      if(e.def){
+        AW_ULTRA.damageBoss(e,dmg,st.el.id);
+        e.recoilSide=b.stage===1?-1:1;
+      }else{
+        applyDamage(e,dmg,st.el,{id:'none'},{id:'balanced'},player,false);
+        if(!e.dead&&e.type!=='dummy'){
+          e.vx+=fx*(end?12:2); e.vz+=fz*(end?12:2);
+          if(b.stage===1){e.vy=5;e.airY=.08}
+          if(end){e.stunTimer=.52;e.atkTelegraph=0}
+        }
+      }
+      hits++;
+      spawnGPUBurst(e.x-fx*e.rad,e.y+1.3,e.z-fz*e.rad,st.rgb,12,9,26,.25,4,1,{kind:4,c2:st.rgb2});
+    }
+    if(end){
+      const x=player.x+fx*2.8,z=player.z+fz*2.8,y=getTerrainHeight(x,z);
+      spawnShockwave(x,y+.21,z,st.rgb,4,.37);
+      spawnElementalVFX(st.el.id,x,y+.54,z,st.rgb,st.rgb2,1,true);
+      AW_ULTRA.damageRuinsInRadius(x,y,z,4,45,17,st.el.id);
+    }
+    if(hits){
+      b.power=1.65;
+      player.mp=Math.min(player.maxMp,player.mp+(end?9:4));
+      AW_MASTERY.addUltCharge(end?7:3);
+      spawnFloat(player.x,player.y+2.7,player.z,end?'FINISH · CAST +30%':'CUT '+(b.stage+1)+' · CAST +30%',st.hex2,14);
+      triggerHitStop(end?.068:.028,.26,.34,0,.14);
+    }
+  }
+  if(b.age>=b.duration)b.active=false;
+}
+function poseBlade(p,arms){
+  const b=blade,t=b.age/b.duration,d=b.age/b.contact;
+  const w=smoothStep01(t/.19)*(1-smoothStep01((t-.65)/.35));
+  const arc=smoothStep01((d-.42)/1.19), side=b.stage===1?-1:1;
+  const sweep=side*(1-2*arc);
+  if(b.stage===2){
+    arms(w,.33,1.96-1.02*arc,.22+.45*arc,-.03,1.68-.71*arc,.53,-.84+3.01*arc,.27-.43*arc);
+    p.crouch+=.34*w*arc;p.lean+=w*(-.24+.77*arc);
+    p.lift+=reduceCastMotion.matches?0:.39*w*Math.sin(Math.PI*smoothStep01(d));
+    p.knee+=w*(1-arc);
+  }else{
+    arms(w,.31+.49*sweep,1.38+side*(.42-.84*arc),.26+.5*Math.sin(arc*Math.PI),
+      -.69+.14*sweep,1.24+.25*sweep,.1-.37*sweep,1.48-.64*side*sweep,1.22*sweep);
+    p.turn+=w*sweep*.84;p.bank+=w*sweep*.29;p.side+=.21*sweep*w;
+    p.crouch+=w*(.18-.12*sweep);p.bodyTwist+=.35*w*sweep;
+  }
+  p.step+=.29*w;p.clothLift+=w*.53;p.hairWhip+=w*.22;
 }
 
 function castSpell(slotIdx, isEcho = false, chargeBoost = 0) {
@@ -9090,7 +9283,7 @@ function castSpell(slotIdx, isEcho = false, chargeBoost = 0) {
 function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) {
   if (!recipe) return;
   const st = computeSpellStats(recipe);
-  const chargeMul = 1.0 + chargeBoost * 1.15;
+  const chargeMul = (1+chargeBoost*1.15)*(!isEcho && blade.power>0?1.3:1);
   const dmg = Math.round((isEcho ? st.dmg * 0.58 : st.dmg) * chargeMul);
   const imp = Math.round(st.impulse * (1.0 + chargeBoost * 0.95));
   const rad = +(st.radius * (1.0 + chargeBoost * 0.32)).toFixed(1);
@@ -9102,6 +9295,7 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
       showToast('Low mana — wait or shatter a blue Geode!');
       return;
     }
+    blade.active=false;blade.buffer=false;blade.power=0;
     player.mp -= cost;
     if (slotIdx >= 0) player.castCd[slotIdx] = player.castCdTotal[slotIdx] = st.cd;
     const type = st.fireTornado ? 'fire_tornado' : st.form.id;
@@ -9225,6 +9419,11 @@ function launchSpellPayload(ctx) {
     const finish = st.finishCombo;
     st.finishCombo = null;
     finish();
+  }
+  if(st.fusion?.id==='black_hole' && st.form.id==='orb'){
+    openSingularity(st,ctx.aim,dmg,rad);
+    if(st.sweep)AW_MASTERY.reaverSweep(st.sweep.step,st.el,st.sweep.counter);
+    return;
   }
   if(st.technique){
     if(st.sweep)AW_MASTERY.reaverSweep(st.sweep.step,st.el,st.sweep.counter);
@@ -9458,8 +9657,8 @@ function launchSpellPayload(ctx) {
     if (st.el.id === 'ember') spawnFireVFX(player.x, player.y + 1.0, player.z, st.rgb, st.rgb2, 1.15 * st.size, false);
     else spawnGPUBurst(player.x, player.y + 1.0, player.z, st.rgb, 28, 10, 42, 0.45, 2, 2, { c2: st.rgb2 });
     const dist = (14 + chargeBoost * 5) * (0.85 + st.speedMul * 0.25);
-    let nx = clamp(player.x + aim.x * dist, -102, 102);
-    let nz = clamp(player.z + aim.z * dist, -102, 102);
+    let nx = clamp(player.x + aim.x * dist, -PLAY_RADIUS, PLAY_RADIUS);
+    let nz = clamp(player.z + aim.z * dist, -PLAY_RADIUS, PLAY_RADIUS);
     spawnLightning(player.x, player.y + 1.2, player.z, nx, getTerrainHeight(nx, nz) + 1.2, nz, st.rgb2, 0.25, 1.2);
     player.x = nx; player.z = nz;
     player.y = Math.max(player.y, getTerrainHeight(nx, nz) + 0.3);
@@ -9518,6 +9717,7 @@ function isTextInputTarget(el) {
 }
 
 function clearAllInputs() {
+  resetBlade();
   for (const k in keys) keys[k] = false;
   if (typeof charging !== 'undefined') charging = false;
   if (typeof chargeLevel !== 'undefined') chargeLevel = 0;
@@ -9564,16 +9764,18 @@ window.addEventListener('keydown', e => {
     updateSpellBar();
     castSpell(idx);
   }
+  if(k==='j'&&!e.repeat){blade.held=true;queueStrike()}
   if (k === 'e') triggerInteract();
   if (k === 't' && !e.repeat) toggleLockOn();
   if (k === 'shift' && !e.repeat) triggerDash();
   if (k === ' ') { e.preventDefault(); triggerJump(); }
 });
-window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false;if(e.key.toLowerCase()==='j')blade.held=false; });
 
 function toggleLockOn() {
   if (lockedEnemy) { lockedEnemy = null; showToast('Lock-On released'); return; }
-  const n = findNearestEnemy(player.x, player.y, player.z, 40);
+  const n = AW_ULTRA.getBosses().find(b=>!b.dead && b.state!=='dying' && Math.hypot(b.x-player.x,b.z-player.z)<42)
+    || findNearestEnemy(player.x, player.y, player.z, 40);
   if (n) { lockedEnemy = n; showToast(`Locked: ${n.name}`); }
   else showToast('No nearby target');
 }
@@ -9729,6 +9931,7 @@ bindTouchBtn('btn-cast', () => {
     if (started && !grimoireOpen && !charStudioOpen) castSpell(chargeSlot, false, c);
   }
 });
+bindTouchBtn('btn-strike',()=>{blade.held=true;queueStrike()},()=>{blade.held=false});
 bindTouchBtn('btn-jump', () => { touchJumpHeld = true; triggerJump(); }, () => { touchJumpHeld = false; });
 bindTouchBtn('btn-dash', () => triggerDash());
 bindTouchBtn('btn-lock', () => toggleLockOn());
@@ -9804,6 +10007,7 @@ function update(dt) {
     }
   }
 
+  updateBlade(dt);
   updateTechniques(dt);
   // Charge compression -> fast release queue
   for (let i = pendingCasts.length - 1; i >= 0; i--) {
@@ -9845,6 +10049,12 @@ function update(dt) {
       }
     }
 
+    if(blade.active){
+      player.yaw=blade.yaw;
+      const lunge=blade.step*6*Math.sin(Math.PI*clamp(blade.age/blade.contact,0,1));
+      player.vx+=Math.sin(blade.yaw)*lunge*dt*12;
+      player.vz+=Math.cos(blade.yaw)*lunge*dt*12;
+    }
     // Jump & Arcane Glide
     const glideHeld = (keys[' '] || touchJumpHeld) && !player.grounded && player.vy < 0;
     player.gliding = glideHeld;
@@ -9858,9 +10068,9 @@ function update(dt) {
 
     // World boundary clamp
     const dCenter = Math.hypot(player.x, player.z);
-    if (dCenter > 102) {
-      player.x = player.x / dCenter * 102;
-      player.z = player.z / dCenter * 102;
+    if (dCenter > PLAY_RADIUS) {
+      player.x = player.x / dCenter * PLAY_RADIUS;
+      player.z = player.z / dCenter * PLAY_RADIUS;
     }
 
     // Resolve cylinder colliders smoothly
@@ -10044,8 +10254,8 @@ function update(dt) {
       e.vx *= Math.pow(0.05, dt); e.vz *= Math.pow(0.05, dt);
     }
 
-    e.x = clamp(e.x + e.vx * dt, -100, 100);
-    e.z = clamp(e.z + e.vz * dt, -100, 100);
+    e.x = clamp(e.x + e.vx * dt, -PLAY_RADIUS, PLAY_RADIUS);
+    e.z = clamp(e.z + e.vz * dt, -PLAY_RADIUS, PLAY_RADIUS);
     const baseH = getTerrainHeight(e.x, e.z);
     if ((e.airY || 0) > 0 || (e.vy || 0) > 0) {
       e.vy = (e.vy || 0) - 24.0 * dt;
@@ -10404,8 +10614,8 @@ function update(dt) {
         ff.vx += ((tx / td) * 2.8 - ff.vx) * Math.min(1, dt * 1.8);
         ff.vz += ((tz / td) * 2.8 - ff.vz) * Math.min(1, dt * 1.8);
       }
-      ff.x = clamp(ff.x + (ff.vx || 0) * dt, -92, 92);
-      ff.z = clamp(ff.z + (ff.vz || 0) * dt, -92, 92);
+      ff.x = clamp(ff.x + (ff.vx || 0) * dt, -PLAY_RADIUS, PLAY_RADIUS);
+      ff.z = clamp(ff.z + (ff.vz || 0) * dt, -PLAY_RADIUS, PLAY_RADIUS);
       ff.y = Math.max(getTerrainHeight(ff.x, ff.z) + 0.15, WATER_LEVEL + 0.05);
 
       // Rising spiraling helical flame ribbons!
@@ -10462,6 +10672,14 @@ function update(dt) {
           });
         }
       }
+    } else if(ff.type==='black_hole'){
+      ff.emberT-=dt;
+      if(ff.emberT<=0){
+        ff.emberT=qualityLevel==='low'?.11:.058;
+        const a=simTime*13+ff.seed,r=ff.radius*.73;
+        spawnGPUPull(ff.x+r*Math.cos(a),ff.y+Math.sin(a*3)*2,ff.z+r*Math.sin(a),
+          ff.x,ff.y,ff.z,ff.rgb,4,28,.64,{kind:4,c2:[1,.69,.27]});
+      }
     } else if (Math.random() < 0.85) {
       const a = rand() * Math.PI * 2;
       const rr = rand() * ff.radius * 0.75;
@@ -10480,7 +10698,7 @@ function update(dt) {
       if (e.dead || e.type === 'dummy') continue;
       const dx = ff.x - e.x, dz = ff.z - e.z;
       const d = Math.hypot(dx, dz);
-      if (d < ff.radius && (ff.flame || d > 0.6)) {
+      if (d < ff.radius && (ff.flame || ff.type==='black_hole' || d > 0.6)) {
         const lift = ff.flame ? Math.min(1,ff.flame.grow)*(1-ff.flame.end) : 1;
         const pull = ff.pullForce * (1.0 - d / ff.radius * 0.5)*lift;
         const inv = 1/Math.max(0.6,d);
@@ -10495,6 +10713,7 @@ function update(dt) {
         if (doDmg) applyDamage(e, ff.dmgPerSec * 0.38, byId(ELEMENTS, ff.el), { id: 'none' }, { id: 'balanced' }, ff, false);
       }
     }
+    if(doDmg && ff.type==='black_hole')AW_ULTRA.damageBossesInRadius(ff.x,ff.y,ff.z,ff.radius,ff.dmgPerSec*.38,'gravity');
     if (doDmg && ff.type === 'fire_tornado' && typeof AW_ULTRA !== 'undefined' && AW_ULTRA.damageBossesInRadius) {
       AW_ULTRA.damageBossesInRadius(ff.x, ff.y + 1.8, ff.z, ff.radius + 1.5, Math.round(ff.dmgPerSec * 0.42), 'ember');
     }
@@ -10586,7 +10805,7 @@ function update(dt) {
 
     // World boundary clamp
     const dc = Math.hypot(b.x, b.z);
-    if (dc > 98) { b.x = b.x/dc*98; b.z = b.z/dc*98; b.vx *= -0.5; b.vz *= -0.5; }
+    if (dc > PLAY_RADIUS) { b.x = b.x/dc*PLAY_RADIUS; b.z = b.z/dc*PLAY_RADIUS; b.vx *= -0.5; b.vz *= -0.5; }
 
     // Archimedes water buoyancy & splash ripples
     if (b.y - b.rad < WATER_LEVEL && getTerrainHeight(b.x, b.z) < WATER_LEVEL) {
@@ -12223,6 +12442,65 @@ function drawArts(right,up) {
     anchor(a.x,cy,a.z,a.yaw,r,.74*fade,a.st.rgb,a.st.rgb2);
     pattern(a.id,clock,u);
   }
+  // Tapered ink arcs and contact sparks for the three attack planes.
+  if(blade.active && artCount+1100<artVerts.length){
+    const b=blade,t=b.age/b.contact,sign=b.stage===1?-1:1;
+    const k=smoothStep01((t-.46)/1.16);
+    const power=smoothStep01((t-.44)/.45)*(1-smoothStep01((t-1.17)/.88));
+    anchor(player.x,player.y+1.27,player.z,b.yaw,1,power,b.st.rgb,b.st.rgb2);
+    for(let j=0;j<3;j++)for(let i=0;i<=20;i++){
+      const f=i/20, arc=(k-.5-(1-f)*.72)*2.7, a=-sign*arc;
+      const rr=3.34-j*.23;
+      if(b.stage===2)point(i,20,(j-1)*.14,-rr*sin(arc),rr*cos(arc),.34-j*.08,j?accent:primary);
+      else point(i,20,rr*sin(a),.39*a-.14*j,rr*cos(a),.33-j*.09,j?accent:primary);
+    }
+  }
+  // Orbiting needle particles, drawn in the same strip as the cast.
+  if(p?.active && p.energy>.08 && artCount+1600<artVerts.length){
+    const n=low?9:19,t=clock*1.6;
+    anchor(player.x,player.y+p.lift,player.z,player.yaw,1,p.energy,p.rgb,p.rgb2);
+    for(let j=0;j<n;j++){
+      const u=(t+j*.618)%1, a=j*2.4+t*2, r=(1-u)*1.86+.42+p.post*4;
+      for(let i=0;i<=3;i++){
+        const v=i*.053;
+        point(i,3,r*cos(a+v),.16+2.34*u+v,r*sin(a+v),.057,j%3?accent:primary);
+      }
+    }
+  }
+  for(const a of liveTechniques){
+    const u=a.age/a.life,n=low?10:21;
+    if(artCount+80*n>artVerts.length)break;
+    anchor(a.x,a.y,a.z,a.yaw,a.radius,.77*(1-u*u),a.st.rgb,a.st.rgb2);
+    for(let j=0;j<n;j++){
+      const theta=j*2.399+clock*3, f=(j*.618+u*2)%1;
+      for(let i=0;i<=3;i++){
+        const v=i*.042, angle=theta+v, r=.21+f*.83;
+        let px=r*cos(angle),py=.56*f+v-.24,pz=r*sin(angle),w=.025;
+        switch(a.id){
+          case 'petal_blades':py=.18*sin(theta*3)+v;w=.052;break;
+          case 'night_cross':px=(f+v)*(j%2?1:-1);py=px*(j%3?1:-1);pz=0;break;
+          case 'still_hour':px=cos(j*TAU/n)*(.82+v);py=sin(j*TAU/n)*(.82+v);pz=0;break;
+          case 'sky_lances':py=2-2*f+v*3;break;
+          case 'phoenix':py=f*f+v;px=(j%2?1:-1)*r;break;
+          case 'wyrm':px=.3*sin(f*9+clock*5)+.15*cos(angle);py=.28+.2*sin(11*f+clock*6)+v;pz=-2.55*f;break;
+          case 'moon_sever':py=px*.39+v;pz=.77-px*px-f;break;
+          case 'thunder_thread':py=1.5*f+v-.7;px*=.6;break;
+        }
+        point(i,3,px,py,pz,w,j%2?accent:primary);
+      }
+    }
+  }
+  for(const b of AW_ULTRA.getBosses()){
+    if(artCount+1920>artVerts.length)break;
+    if(b.spawnAnim<=0 && b.state!=='dying')continue;
+    const dying=b.state==='dying',u=dying?1-b.deathTimer/2.6:1-b.spawnAnim/1.4;
+    anchor(b.x,b.y,b.z,b.yaw,1,Math.sin(Math.PI*u),b.def.coreCol,b.def.glowCol);
+    for(let j=0;j<6;j++)for(let i=0;i<=18;i++){
+      const t=i/18, a=j*TAU/6+clock*4+t*3,r=dying?1+u*u*7:1.6+4*(1-u);
+      point(i,18,r*cos(a),.15+t*8,r*sin(a),.26,j%2?accent:primary);
+    }
+  }
+
   let budget=low ? 4 : 12;
   for(const m of projectiles) {
     if(!m.el || m.scale<.09 || (m.x-player.x)**2+(m.z-player.z)**2>48*48)continue;
@@ -12283,7 +12561,11 @@ function drawCastMagic(right,up) {
   drawOrientedQuad(sx,h,sz,sealR,yaw,c1,.48*a,mode,-spin,c2,burst);
   drawBillboard(...palm,.48+.21*p.boost,c2,.84*a,0,right,up);
   drawBillboard(tip.x,tip.y,tip.z,.67+.34*p.drive,c1,a,0,right,up);
-  if (qualityLevel !== 'low') {
+  if(p.art==='black_hole'){
+    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    drawBillboard(sx,h,sz,sealR*1.39,c1,a,48,right,up,c2,p.drive,0);
+    gl.blendFunc(gl.SRC_ALPHA,gl.ONE);
+  } else if (qualityLevel !== 'low') {
     // Two luminous satellites spiral from the seal to the release point.
     const orbit = sealR*.80*(1-p.drive)+.10;
     for (const sign of [-1,1]) {
@@ -12378,6 +12660,7 @@ function animateAction(p, dodge, speed) {
       p.clothLift += .23*k;
     }
   }
+  if(blade.active && !p.active)poseBlade(p,arms);
   // Hit recoil is additive and doesn't cancel a buffered attack.
   arms(hurt*free,.78,1.61,-.15,-.14,1.26,.35,-.7,.88);
   p.lean -= .34*hurt;
@@ -13667,17 +13950,8 @@ function render() {
     drawMesh(MESH.sphere, modelMat, [0.55, 0.95, 1.0], 1.0, 0, 1, 0, 0, 0, 0);
   }
 
-  // Active Force Field Opaque Cores (Black Hole & Eclipse singularities; swirling Fresnel funnels draw in additive pass!)
   for (const ff of forceFields) {
-    if (ff.type === 'black_hole') {
-      const pulse = 1.55 + Math.sin(simTime * 8) * 0.14;
-      m4.trs(modelMat, ff.x, ff.y, ff.z, 0, simTime * 2, 0, pulse, pulse, pulse);
-      drawMesh(MESH.sphere, modelMat, [0.02, 0.02, 0.05], 0.1, 0, 1, 0, 0, 0, 0);
-      m4.trs(modelMat, ff.x, ff.y, ff.z, 0.32, simTime * 4, 0, pulse * 1.95, pulse * 0.25, pulse * 1.95);
-      drawMesh(MESH.halo, modelMat, [0.68, 0.50, 1.0], 1.0, 0, 1, 0, 0, 0, 0);
-      m4.trs(modelMat, ff.x, ff.y, ff.z, -0.45, -simTime * 3, 0.5, pulse * 1.52, pulse * 0.25, pulse * 1.52);
-      drawMesh(MESH.halo, modelMat, [1.0, 0.85, 0.55], 0.95, 0, 1, 0, 0, 0, 0);
-    } else if (ff.type === 'eclipse') {
+    if (ff.type==='eclipse'){
       m4.trs(modelMat, ff.x, ff.y, ff.z, 0, 0, 0, 1.95, 1.95, 1.95);
       drawMesh(MESH.sphere, modelMat, [0.04, 0.03, 0.09], 0.1, 0, 1, 0, 0, 0, 0);
       m4.trs(modelMat, ff.x, ff.y, ff.z, Math.PI/2, simTime*2, 0, 2.85, 2.85, 2.85);
@@ -13997,12 +14271,8 @@ function render() {
       drawVfxMesh(MESH.vortexFunnel, modelMat, deepCol, altCol, 0.74, 0.28, 0.22, 2.0, 2, 0.18, 1.0);
       m4.trs(modelMat, ff.x, ff.y, ff.z, -Math.sin(simTime * 4) * 0.05, -simTime * 6.2, Math.cos(simTime * 3.5) * 0.04, 0.54, 1.18, 0.54);
       drawVfxMesh(MESH.vortexFunnel, modelMat, [0.92, 0.98, 1.0], altCol, 0.68, 0.20, 0.16, 1.8, 2, 0.14, 1.0);
-    } else if (ff.type === 'black_hole' || ff.type === 'eclipse') {
-      const isBH = ff.type === 'black_hole';
-      const sc = isBH ? 2.15 : 2.65;
-      const ringCol = isBH ? [0.84, 0.52, 1.0] : [1.0, 0.80, 0.26];
-      const hotDisk = isBH ? [1.0, 0.84, 0.62] : [1.0, 0.96, 0.78];
-      // Pitch-black Event Horizon Sphere with gravitational photon ring!
+    } else if (ff.type==='eclipse') {
+      const sc=2.65, ringCol=[1,.80,.26], hotDisk=[1,.96,.78];
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       m4.trs(modelMat, ff.x, ff.y, ff.z, simTime * 0.8, -simTime * 1.4, 0, sc, sc, sc);
       drawVfxMesh(MESH.sphere, modelMat, ff.rgb, ringCol, 0.99, 0.08, 0.14, 2.2, 4, 0.10, 1.0);
@@ -14184,7 +14454,14 @@ function render() {
 
   const right = [viewMat[0], viewMat[4], viewMat[8]];
   const up = [viewMat[1], viewMat[5], viewMat[9]];
+  gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  drawSingularities(right,up);
+  gl.blendFunc(gl.SRC_ALPHA,gl.ONE);
   drawCastMagic(right,up);
+  for(const hz of AW_ULTRA.getBossHazards()){
+    const t=1-hz.delay/hz.maxDelay;
+    drawGroundQuad(hz.x,getTerrainHeight(hz.x,hz.z)+.12,hz.z,hz.radius,[1,.13,.045],.82,6,0,hz.glow,t);
+  }
   // Stage 2: Bright expanding release muzzle flash burst!
   for (const mf of muzzleFlashes) {
     const a = clamp(mf.life / mf.maxLife, 0, 1);
@@ -14455,6 +14732,11 @@ function drawRadar() {
     radarCtx.fill();
   }
 
+  for(const c of FRONTIER){
+    const dx=(c.x-player.x)*scale,dz=(c.z-player.z)*scale,k=Math.min(1,41/Math.max(.01,Math.hypot(dx,dz)));
+    radarCtx.fillStyle=c.cleared?'#aaa':c.hex;
+    radarCtx.font='bold 13px sans-serif';radarCtx.fillText(c.cleared?'✓':'⚔',R+dx*k-6,R+dz*k+5);
+  }
   // Player arrow (rotated to match camera forward)
   radarCtx.save();
   radarCtx.translate(R, R);
@@ -15572,7 +15854,7 @@ function closeCharStudio() {
   cam.targetDist = 10.25;
   audio.playChime([392, 523, 659]);
   showToast(firstEntry
-    ? (originalPreviewSlot ? `${spellSlots[0].name} ready · Tap CAST or press 1` : `Welcome, ${heroName}! Hold F/Click to charge · R Draw · G Craft · C Hero`)
+    ? (originalPreviewSlot ? `${spellSlots[0].name} ready · Tap CAST or press 1` : `Hold STRIKE or J · Hit, then CAST for +30% · ⚔ marks bosses`)
     : `${heroName}'s look saved!`);
 }
 
@@ -15799,7 +16081,7 @@ const AW_ULTRA = (() => {
       }
 
       // GPU Terrain Heightfield Bounce (particles bounce cleanly off hills & craters!)
-      vec2 hUV = clamp((pos.xz + 126.0) / 252.0, 0.0, 1.0);
+      vec2 hUV = clamp((pos.xz + 154.0) / 308.0, 0.0, 1.0);
       float gY = texture2D(uTexHeight, hUV).r * 48.0 - 4.0;
       float shape = aColor2.a;
       if (pos.y < gY + 0.08 && aPhys.x > 0.5 && shape < 4.5) {
@@ -15855,7 +16137,7 @@ const AW_ULTRA = (() => {
       if (d > 1.0) discard;
 
       // Soft terrain proximity blend
-      vec2 hUV = clamp((vWorldPos.xz + 126.0) / 252.0, 0.0, 1.0);
+      vec2 hUV = clamp((vWorldPos.xz + 154.0) / 308.0, 0.0, 1.0);
       float gY = texture2D(uTexHeight, hUV).r * 48.0 - 4.0;
       float softG = smoothstep(-0.22, 0.42, vWorldPos.y - gY);
 
@@ -16013,7 +16295,7 @@ const AW_ULTRA = (() => {
       float boxFade = (1.0 - smoothstep(0.36, 0.50, abs(rel.x)))
                     * (1.0 - smoothstep(0.36, 0.50, abs(rel.y)))
                     * (1.0 - smoothstep(0.36, 0.50, abs(rel.z)));
-      vec2 hUV = clamp((pos.xz + 126.0) / 252.0, 0.0, 1.0);
+      vec2 hUV = clamp((pos.xz + 154.0) / 308.0, 0.0, 1.0);
       float gY = texture2D(uTexHeight, hUV).r * 48.0 - 4.0;
       float groundFade = smoothstep(-0.2, 0.85, pos.y - gY);
 
@@ -16175,7 +16457,7 @@ const AW_ULTRA = (() => {
     void main() {
       vLocal = aGrid;
       vec3 wp = vec3(uCenter.x + aGrid.x * uRadius, 0.0, uCenter.z + aGrid.y * uRadius);
-      vec2 hUV = clamp((wp.xz + 126.0) / 252.0, 0.0, 1.0);
+      vec2 hUV = clamp((wp.xz + 154.0) / 308.0, 0.0, 1.0);
       float gy = texture2D(uTexHeight, hUV).r * 48.0 - 4.0;
       wp.y = max(gy, 0.0) + 0.18;
       gl_Position = uVP * vec4(wp, 1.0);
@@ -17786,7 +18068,7 @@ const AW_ULTRA = (() => {
           blk.vrx = blk.vry = blk.vrz = 0;
         }
       }
-      if (Math.hypot(blk.x, blk.z) > 110) blk.dead = true;
+      if (Math.hypot(blk.x, blk.z) > 150) blk.dead = true;
     }
 
     // Update sculpted tumbling ruin shards
@@ -18505,6 +18787,12 @@ const AW_ULTRA = (() => {
   //      Phase-Shift Explosions, Boss Health Bar & Death Shower
   // ============================================================
   const BOSS_DEFS = {
+    rose_knight:{name:'Vesper, Thorn Knight',short:'Vesper',elId:'darkness',hp:780,scale:2.05,speed:6.4,
+      bodyCol:[.25,.08,.22],armorCol:[.51,.21,.39],coreCol:[1,.14,.34],glowCol:[1,.7,.87],
+      barGrad:'linear-gradient(90deg,#801851,#ff507c,#ffd3bc)'},
+    sky_reaper:{name:'Raika, Sky Reaper',short:'Raika',elId:'tempest',hp:960,scale:2.26,speed:5.3,
+      bodyCol:[.04,.19,.23],armorCol:[.16,.43,.56],coreCol:[.16,1,.84],glowCol:[.85,1,.57],
+      barGrad:'linear-gradient(90deg,#1261a9,#37efc7,#daff80)'},
     cinder_titan: {
       name: 'Ignis, Cinder Titan',
       short: 'Ignis',
@@ -18559,16 +18847,50 @@ const AW_ULTRA = (() => {
     },
   };
 
+  function updateCourts(){
+    if(!started||charStudioOpen||grimoireOpen||AW_CINEMA.isActive())return;
+    for(const c of FRONTIER){
+      if(c.boss && !bosses.includes(c.boss))c.boss=null;
+      if(c.cleared||c.boss||bosses.length||Math.hypot(c.x-player.x,c.z-player.z)>24)continue;
+      c.boss=spawnBoss(c.id,c.x,c.z);
+      c.boss.court=c;
+    }
+  }
+  function cancelHazards(b){
+    for(const group of [bossHazards,bossProjectiles])
+      for(let i=group.length-1;i>=0;i--)if(group[i].bossId===b.id)group.splice(i,1);
+  }
+  function gateStrike(b){
+    const r=b.def.scale,angle=b.yaw,reach=r*1.86;
+    b.state='cleave';b.stateTimer=.96;b.cutYaw=angle;
+    b.targetX=b.x+Math.sin(angle)*reach;b.targetZ=b.z+Math.cos(angle)*reach;
+    spawnBossHazard(b,b.targetX,b.targetZ,4.2,.72,13+b.phase*3,'slash');
+    if(b.typeId==='sky_reaper')for(const side of [-1,1])
+      spawnBossHazard(b,b.targetX+side*6*Math.cos(angle),b.targetZ-side*6*Math.sin(angle),2.35,1,12,'slash');
+  }
+  function bossArc(b){
+    const pts=[],tint=b.def.coreCol;
+    for(let j=0;j<=18;j++){
+      const t=j/18,a=b.cutYaw+1.25-2.5*t;
+      pts.push({x:b.x+Math.sin(a)*5.5,y:b.y+3.6-2.84*t,z:b.z+Math.cos(a)*5.5});
+    }
+    spawnRibbonTrail({pts,col:tint,width:.67,life:.35,sweep:.13});
+    spawnRibbonTrail({pts,col:b.def.glowCol,width:.14,life:.26,sweep:.13});
+    audio.combatCue('cleave',b,'reaver');
+  }
+
   function spawnBoss(typeId, x, z) {
     const def = BOSS_DEFS[typeId] || BOSS_DEFS.cinder_titan;
     if (bosses.length >= 2) {
-      bosses.shift();
+      const old=bosses.shift();
+      old.dead=true;cancelHazards(old);
+      if(lockedEnemy===old)lockedEnemy=null;
     }
     const bx = x !== undefined ? x : player.x + Math.sin(player.yaw) * 18;
     const bz = z !== undefined ? z : player.z + Math.cos(player.yaw) * 18;
     const by = ruinGroundAt(bx, bz);
     const boss = {
-      id: nextBossId++,
+      id: nextBossId++,name:def.name,rad:def.scale*1.12,
       typeId,
       def,
       x: bx,
@@ -18584,7 +18906,7 @@ const AW_ULTRA = (() => {
       state: 'stalk', // stalk | telegraph | jump | volley | recover | dying
       stateTimer: 1.8,
       attackCd: 1.5,
-      attackPattern: 0,
+      attackPattern: typeId==='rose_knight'?2:0,
       walkCycle: 0,
       hitFlash: 0,
       burnTimer: 0,
@@ -18638,12 +18960,12 @@ const AW_ULTRA = (() => {
       const spread = count === 1 ? 0 : ((i / (count - 1)) - 0.5) * 0.95;
       const a = baseYaw + spread;
       const sp = 14.5 + (boss.phase - 1) * 2.5;
-      bossProjectiles.push({
+      bossProjectiles.push({bossId:boss.id,
         x: boss.x + Math.sin(a) * 2.2,
         y: boss.y + 3.4,
         z: boss.z + Math.cos(a) * 2.2,
         vx: Math.sin(a) * sp,
-        vy: 1.5,
+        vy:clamp((player.y+1.1-boss.y-3.4)*sp/Math.max(4,Math.hypot(player.x-boss.x,player.z-boss.z)-2.2)+.7,-12,9),
         vz: Math.cos(a) * sp,
         rad: 0.85,
         dmg: 14 + boss.phase * 3,
@@ -18660,7 +18982,7 @@ const AW_ULTRA = (() => {
     if (!boss || boss.dead || boss.state === 'dying' || boss.staggerBreakTimer > 0 || boss.hp <= 0) return false;
     boss.staggerMeter = Math.min(100, (boss.staggerMeter || 0) + Math.max(0, amount));
     if (boss.staggerMeter >= 100) {
-      boss.staggerBreakTimer = 4.6;
+      cancelHazards(boss);boss.staggerBreakTimer = 4.6;
       boss.staggerMeter = 0;
       boss.state = 'recover';
       boss.stateTimer = 4.6;
@@ -18708,6 +19030,9 @@ const AW_ULTRA = (() => {
 
     if (boss.hp <= 0) {
       boss.state = 'dying';
+      if(boss.court)boss.court.cleared=true;
+      if(lockedEnemy===boss)lockedEnemy=null;
+      cancelHazards(boss);
       boss.deathTimer = 2.6;
       triggerHitStop(0.11, 0.85, 1.35, 0, -0.5);
       screenShake = Math.max(screenShake, 0.55);
@@ -18763,6 +19088,7 @@ const AW_ULTRA = (() => {
   }
 
   function updateBosses(dt) {
+    updateCourts();
     // Check player spell projectiles directly colliding with bosses!
     for (let pi = projectiles.length - 1; pi >= 0; pi--) {
       const p = projectiles[pi];
@@ -18810,6 +19136,7 @@ const AW_ULTRA = (() => {
       }
     }
 
+    player.volleyGuard=Math.max(0,(player.volleyGuard||0)-dt);
     // Update boss projectiles
     for (let i = bossProjectiles.length - 1; i >= 0; i--) {
       const bp = bossProjectiles[i];
@@ -18825,9 +19152,23 @@ const AW_ULTRA = (() => {
         bossProjectiles.splice(i, 1);
         continue;
       }
+      if(blade.active && Math.abs(blade.age-blade.contact)<.103 &&
+         Math.hypot(player.x-bp.x,player.y+1.37-bp.y,player.z-bp.z)<3.9 &&
+         (bp.x-player.x)*Math.sin(blade.yaw)+(bp.z-player.z)*Math.cos(blade.yaw)>0){
+        bossProjectiles.splice(i,1);
+        spawnGPUBurst(bp.x,bp.y,bp.z,bp.glow,9,8,28,.28,4,2,{kind:4,c2:bp.col});
+        if(!blade.parried){
+          blade.parried=true;blade.power=1.65;
+          spawnFloat(player.x,player.y+2.55,player.z,'PARRY · CAST +30%','#ffefae',17);
+          AW_MASTERY.addUltCharge(9);triggerHitStop(.055,.4,.4,0,.4);
+          audio.combatCue('break',player,'reaver');
+        }
+        continue;
+      }
       if (Math.hypot(player.x - bp.x, player.y + 1.1 - bp.y, player.z - bp.z) < 1.25 + bp.rad) {
         const _invB = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY.isInvulnerable() : (player.dashTimer > 0);
-        if (!_invB) {
+        if (!_invB && !player.volleyGuard) {
+          player.volleyGuard=.25;
           hurtPlayer(bp.dmg);
         }
         emitByElement(bp.elId, bp.x, bp.y, bp.z, 0.65, bp.col, bp.glow);
@@ -18839,10 +19180,20 @@ const AW_ULTRA = (() => {
     for (let i = bosses.length - 1; i >= 0; i--) {
       const b = bosses[i];
       if (b.dead) {
+        if(lockedEnemy===b)lockedEnemy=null;
         bosses.splice(i, 1);
         continue;
       }
-      if (b.spawnAnim > 0) b.spawnAnim = Math.max(0, b.spawnAnim - dt);
+      if(b.spawnAnim>0){
+        const before=b.spawnAnim;
+        b.spawnAnim=Math.max(0,b.spawnAnim-dt);
+        if(before>.39&&b.spawnAnim<=.39&&b.state!=='dying'){
+          spawnShockwave(b.x,b.y+.26,b.z,b.def.coreCol,11,.52);
+          emitStoneCollapseDust(b.x,b.y+.3,b.z,1.6);
+          screenShake=Math.max(screenShake,.32);
+          audio.playExplosion(b.x,b.y,b.z,1);
+        }
+      }
       if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt * 3.8);
       if (b.stagger > 0) b.stagger = Math.max(0, b.stagger - dt * 2.5);
       if (b.staggerBreakTimer > 0) {
@@ -18857,7 +19208,13 @@ const AW_ULTRA = (() => {
 
       if (b.state === 'dying') {
         b.deathTimer -= dt;
-        if (rand() < dt * 11) {
+        if(b.deathTimer<=.48&&!b.shattered){
+          b.shattered=true;
+          spawnShockwave(b.x,b.y+1,b.z,b.def.glowCol,16,.52);
+          spawnGPUBurst(b.x,b.y+2,b.z,b.def.coreCol,65,19,47,.85,6,2,{kind:4,c2:b.def.glowCol});
+          triggerHitStop(.065,.55,.5,0,0);
+        }
+        if (rand() < dt * 4) {
           emitBossPhaseExplosion(
             b.x + (rand() - 0.5) * 4,
             b.y + 1.5 + rand() * 3.5,
@@ -18875,6 +19232,12 @@ const AW_ULTRA = (() => {
         continue;
       }
 
+      if(b.spawnAnim>0)continue;
+      if(b.court&&Math.hypot(player.x-b.court.x,player.z-b.court.z)>52){
+        cancelHazards(b);b.dead=true;
+        if(lockedEnemy===b)lockedEnemy=null;
+        bosses.splice(i,1);updateBossBarUI();continue;
+      }
       const slowMul = b.frostTimer > 0 ? 0.58 : 1.0;
       const dx = player.x - b.x;
       const dz = player.z - b.z;
@@ -18883,7 +19246,16 @@ const AW_ULTRA = (() => {
       let dYaw = wantYaw - b.yaw;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-      b.yaw += dYaw * Math.min(1, dt * 4.2);
+      if(b.state!=='cleave')b.yaw += dYaw * Math.min(1, dt * 4.2);
+      if(b.state==='cleave'){
+        const t=b.stateTimer;
+        b.stateTimer-=dt;
+        if(t>.33&&b.stateTimer<=.33)bossArc(b);
+        if(b.stateTimer<=0){b.state='recover';b.stateTimer=.62;b.attackCd=1.2}
+        continue;
+      }
+      if(b.state==='volley'&&b.stateTimer>.39&&b.stateTimer-dt<=.39)
+        spawnBossVolley(b,3+b.phase*2);
 
       // Ambient Phase 3 enraged aura particles
       if (b.phase >= 3 && rand() < dt * 12) {
@@ -18901,7 +19273,7 @@ const AW_ULTRA = (() => {
       if (b.staggerBreakTimer > 0) {
         b.vx *= 0.85; b.vz *= 0.85;
       } else if (b.state === 'stalk') {
-        const stopDist = b.typeId === 'storm_archon' ? 11.5 : 6.2;
+        const stopDist = b.typeId === 'storm_archon' ? 10 : b.typeId==='rose_knight'?3.85:5.05;
         if (dist > stopDist) {
           const sp = b.def.speed * slowMul * (1.0 + (b.phase - 1) * 0.14);
           b.vx = (dx / dist) * sp;
@@ -18923,7 +19295,9 @@ const AW_ULTRA = (() => {
 
         if (b.attackCd <= 0) {
           b.attackPattern = (b.attackPattern + 1) % 3;
-          if (b.attackPattern === 0) {
+          if(dist<8.4 && (b.attackPattern===0||b.typeId==='rose_knight'&&b.attackPattern===1)){
+            gateStrike(b);
+          }else if (b.attackPattern === 0) {
             // Pattern 0: Colossal Telegraph Slam right under player!
             b.state = 'telegraph';
             b.stateTimer = 1.35;
@@ -18934,7 +19308,7 @@ const AW_ULTRA = (() => {
             // Pattern 1: Elemental Fan Volley
             b.state = 'volley';
             b.stateTimer = 0.85;
-            spawnBossVolley(b, 3 + b.phase * 2);
+            spawnGPUPull(b.x,b.y+3,b.z,b.x,b.y+3,b.z,b.def.coreCol,24,27,.46,{rad:4,c2:b.def.glowCol});
           } else {
             // Pattern 2: Multi-Ring Meteor / Lightning / Frost Storm!
             b.state = 'telegraph';
@@ -18966,10 +19340,18 @@ const AW_ULTRA = (() => {
   }
 
   function renderBosses() {
+    drawCourts();
     for (let i = 0; i < bosses.length; i++) {
       const b = bosses[i];
       const def = b.def;
-      const s = def.scale * (1.0 - Math.min(0.65, b.spawnAnim * 0.25));
+      const fall=b.state==='dying'?smoothStep01(1-b.deathTimer/2.6):0;
+      const s=def.scale*(1-smoothStep01((fall-.79)/.21))*(.62+.38*smoothStep01((1.4-b.spawnAnim)/.67));
+      if(s<.005)continue;
+      const descent=smoothStep01((b.spawnAnim-.39)/1.01);
+      const land=Math.sin(Math.PI*clamp(b.spawnAnim/.39,0,1));
+      const rootY=b.y+(b.typeId==='rose_knight'?-6:13)*descent;
+      const cleaving=b.state==='cleave'?smoothStep01((.96-b.stateTimer)/.32)*smoothStep01(b.stateTimer/.21):0;
+      const slash=cleaving?smoothStep01((.42-b.stateTimer)/.36):0;
       const sy = Math.sin(b.yaw);
       const cy = Math.cos(b.yaw);
       const rx = cy;
@@ -18980,13 +19362,13 @@ const AW_ULTRA = (() => {
       const smash = b.state==='recover' ? smoothStep01(b.stateTimer/.75) :
         b.state==='telegraph' ? 1-smoothStep01(b.stateTimer/.16) : 0;
       const volley = b.state==='volley' ? Math.sin(Math.PI*clamp(b.stateTimer/.85,0,1)) : 0;
-      const raise = 1.42*ready+volley-.58*smash;
-      const kneelPitch = b.staggerBreakTimer>0 ? .58 : .42*smash-.19*ready-.16*b.hitFlash;
-      const by = b.y + (1.38+.14*ready-.29*smash-(b.staggerBreakTimer>0 ? .46 : 0))*s+bob;
+      const impact=land+fall;
+      const kneelPitch = b.staggerBreakTimer>0 ? .58 : .42*smash-.19*ready-.22*b.hitFlash+.53*impact+.27*slash;
+      const by = rootY + (1.38+.14*ready-.29*smash-.46*impact-(b.staggerBreakTimer>0 ? .46 : 0))*s+bob;
       const corePulse = 0.85 + 0.15 * Math.sin(simTime * (b.phase >= 3 ? 9.5 : 4.2));
 
       // Torso chest block
-      m4.trs(tmpMat, b.x, by, b.z, kneelPitch, b.yaw, 0, 1.15 * s, 1.32 * s, 0.82 * s);
+      m4.trs(tmpMat, b.x, by, b.z, kneelPitch, b.yaw+cleaving*(.6-1.2*slash), .25*(b.recoilSide||1)*b.hitFlash, 1.15 * s, 1.32 * s, 0.82 * s);
       drawMesh(b.typeId === 'frost_colossus' ? MESH.crystal : MESH.box, tmpMat, def.bodyCol, 0.12, b.hitFlash, 1.0, 0, 2, 0.36, 0.024);
 
       // Glowing elemental reactor core inside chest!
@@ -19003,7 +19385,7 @@ const AW_ULTRA = (() => {
       // Armored Head + Crown Horns!
       const hx = b.x + sy * 0.16 * s;
       const hz = b.z + cy * 0.16 * s;
-      const hy = by + 1.02 * s;
+      const hy = by + (1.02-.35*impact-.18*b.hitFlash)*s;
       m4.trs(tmpMat, hx, hy, hz, 0, b.yaw, 0, 0.52 * s, 0.54 * s, 0.52 * s);
       drawMesh(MESH.sphere, tmpMat, def.armorCol, 0.14, b.hitFlash, 1.0, 0, 2, 0.35, 0.022);
       if (b.staggerBreakTimer > 0) {
@@ -19021,32 +19403,40 @@ const AW_ULTRA = (() => {
         m4.trs(tmpMat, px, by + 0.48 * s, pz, 0, b.yaw, side * -0.35, 0.62 * s, 0.54 * s, 0.62 * s);
         drawMesh(b.typeId === 'frost_colossus' ? MESH.crystal : MESH.boulder, tmpMat, def.armorCol, 0.18, b.hitFlash, 1.0, 0, 2, 0.34, 0.02);
 
-        const armPitch = side*swing*.65-raise+side*volley*.53;
-        const ax = px + sy * Math.sin(-armPitch) * 0.68 * s;
-        const ay = by + 0.15 * s + Math.cos(armPitch) * -0.25 * s + raise * 0.85 * s;
-        const az = pz + cy * Math.sin(-armPitch) * 0.68 * s;
-        m4.trs(tmpMat, ax, ay, az, armPitch, b.yaw, 0, 0.42 * s, 1.24 * s, 0.42 * s);
-        drawMesh(MESH.capsule, tmpMat, def.bodyCol, 0.14, b.hitFlash, 1.0, 0, 2, 0.32, 0.018);
-        // Glowing fist core
-        m4.trs(tmpMat, ax + sy * 0.25 * s, ay - 0.52 * s + raise * 0.65 * s, az + cy * 0.25 * s, 0, b.yaw, 0, 0.38 * s, 0.38 * s, 0.38 * s);
-        drawMesh(MESH.sphere, tmpMat, def.coreCol, 0.88, b.hitFlash, 1.0, 0, 5, 0.2, 0);
-
+        // A linked elbow and gauntlet follow the same swing as the hazard.
+        const sweep=side>0 ? slash : 0;
+        const reach=side>0 ? cleaving : 0;
+        const handR=side*1.16+(side>0?reach*(.46-2.33*sweep):0);
+        const handF=.38+.51*ready+.73*smash+.78*volley+reach*1.38*Math.sin(Math.PI*sweep);
+        const handU=-.59+1.89*ready+.81*volley-.19*smash+reach*(1.45-1.63*sweep)+.19*side*swing;
+        const ax=b.x+(rx*handR+sy*handF)*s,az=b.z+(rz*handR+cy*handF)*s,ay=by+handU*s;
+        const joint=[(px+ax)*.5+side*rx*.32*s,(by+ay)*.5-.05*s,(pz+az)*.5+side*rz*.32*s];
+        drawBoneSeg([px,by+.48*s,pz],joint,.37*s,.37*s,def.bodyCol,b.hitFlash);
+        drawBoneSeg(joint,[ax,ay,az],.41*s,.41*s,def.armorCol,b.hitFlash);
+        m4.trs(tmpMat,ax,ay,az,0,b.yaw,0,.35*s,.35*s,.35*s);
+        drawMesh(MESH.sphere,tmpMat,def.coreCol,.92,b.hitFlash);
+        if(side>0 || b.typeId==='rose_knight'){
+          const a=b.yaw+side*(1.15-2.32*sweep)*reach+side*.47*(1-reach);
+          const tilt=.56+1.34*reach*sweep+.67*smash;
+          m4.trs(tmpMat,ax+Math.sin(a)*Math.sin(tilt)*s,ay+Math.cos(tilt)*s,az+Math.cos(a)*Math.sin(tilt)*s,tilt,a,0,.22*s,2.2*s,.21*s);
+          drawMesh(MESH.crystal,tmpMat,def.glowCol,.71,b.hitFlash);
+        }
         // Swept crown horns
         m4.trs(tmpMat, hx + rx * side * 0.36 * s, hy + 0.46 * s, hz + rz * side * 0.36 * s, -0.25, b.yaw, side * -0.45, 0.28 * s, 0.88 * s, 0.28 * s);
         drawMesh(MESH.horn, tmpMat, def.glowCol, 0.58, b.hitFlash, 1.0, 0, 0, 0.25, 0);
       }
 
       // Towering legs (grounded for Ignis & Glacies)
-      if (b.typeId !== 'storm_archon' && b.typeId !== 'umbra_sovereign') {
+      if (!['sky_reaper','storm_archon','umbra_sovereign'].includes(b.typeId)) {
         for (const side of [-1, 1]) {
           const lSwing = -side * swing * 0.45;
-          m4.trs(tmpMat, b.x + rx * side * 0.48 * s, b.y + 0.68 * s, b.z + rz * side * 0.48 * s, lSwing, b.yaw, 0, 0.44 * s, 1.28 * s, 0.44 * s);
+          m4.trs(tmpMat, b.x + rx * side * 0.48 * s, rootY + 0.68 * s, b.z + rz * side * 0.48 * s, lSwing, b.yaw, 0, 0.44 * s, 1.28 * s, 0.44 * s);
           drawMesh(MESH.capsule, tmpMat, def.bodyCol, 0.06, b.hitFlash, 1.0, 0, 2, 0.28, 0.016);
         }
       } else {
         // Floating storm wing blades for Tempestas!
         for (const side of [-1, 1]) {
-          m4.trs(tmpMat, b.x + rx * side * 1.4 * s, by + 0.55 * s, b.z + rz * side * 1.4 * s - cy * 0.45 * s, 0.2, b.yaw + side * 0.35, side * (0.4 + Math.sin(simTime * 3.5) * 0.14), 1.4 * s, 1.1 * s, 1.4 * s);
+          m4.trs(tmpMat, b.x + rx * side * 1.4 * s, by + 0.55 * s, b.z + rz * side * 1.4 * s - cy * 0.45 * s, 0.2, b.yaw + side * 0.35, side * (.38+.54*descent+.28*volley+Math.sin(simTime*3.5)*.18), 1.4 * s, 1.1 * s, 1.4 * s);
           drawMesh(MESH.wing, tmpMat, def.glowCol, 0.86, b.hitFlash, 1.0, 0, 0, 0, 0);
         }
       }
@@ -21536,7 +21926,7 @@ const AW_RADIANCE = (() => {
     uniform vec3 uSpellCols[4];
 
     float sampleH(vec2 xz) {
-      vec2 uv = clamp((xz + 126.0) / 252.0, 0.0, 1.0);
+      vec2 uv = clamp((xz + 154.0) / 308.0, 0.0, 1.0);
       return texture2D(uTexHeight, uv).r * 48.0 - 4.0;
     }
 
@@ -22280,7 +22670,7 @@ const AW_MASTERY = (() => {
     },
   ];
 
-  const ARENA_ROSTER = ['cinder_titan', 'frost_colossus', 'storm_archon', 'umbra_sovereign'];
+  const ARENA_ROSTER = ['rose_knight','sky_reaper','cinder_titan', 'frost_colossus', 'storm_archon', 'umbra_sovereign'];
 
   const state = {
     styleIdx: 0,
@@ -22557,8 +22947,8 @@ const AW_MASTERY = (() => {
       player.dashTimer = 0;
       player.vx = player.vz = 0;
       const dist = 5.5;
-      const nx = clamp(player.x + dx * dist, -98, 98);
-      const nz = clamp(player.z + dz * dist, -98, 98);
+      const nx = clamp(player.x + dx * dist, -PLAY_RADIUS, PLAY_RADIUS);
+      const nz = clamp(player.z + dz * dist, -PLAY_RADIUS, PLAY_RADIUS);
       const ny = Math.max(getTerrainHeight(nx, nz), WATER_LEVEL - 0.5);
       if (typeof AW_ULTRA !== 'undefined') {
         AW_ULTRA.emitSwarmBurst({
@@ -22590,8 +22980,8 @@ const AW_MASTERY = (() => {
     } else if (dg.id === 'thunder') {
       // Thunder Step: Electrified high-speed dash leaving crackling lightning arc + hitting foes!
       player.dashTimer = dg.dur;
-      const endX = clamp(startX + dx * 6.0, -98, 98);
-      const endZ = clamp(startZ + dz * 6.0, -98, 98);
+      const endX = clamp(startX + dx * 6.0, -PLAY_RADIUS, PLAY_RADIUS);
+      const endZ = clamp(startZ + dz * 6.0, -PLAY_RADIUS, PLAY_RADIUS);
       const endY = Math.max(getTerrainHeight(endX, endZ), WATER_LEVEL) + 0.8;
       strikeRealLightning(startX, startY + 0.3, startZ, endX, endY, endZ, dg.col, true);
       if (typeof AW_ULTRA !== 'undefined') {
@@ -22958,7 +23348,8 @@ const AW_MASTERY = (() => {
     const bossId = ARENA_ROSTER[state.arenaWave];
     const bx = player.x + Math.sin(player.yaw) * 16;
     const bz = player.z + Math.cos(player.yaw) * 16;
-    AW_ULTRA.spawnBoss(bossId, clamp(bx, -82, 82), clamp(bz, -82, 82));
+    const k=Math.min(1,(PLAY_RADIUS-1)/Math.max(1,Math.hypot(bx,bz)));
+    AW_ULTRA.spawnBoss(bossId,bx*k,bz*k).arena=true;
     if (typeof showToast === 'function') showToast(`⚔ ARENA WAVE ${state.arenaWave + 1}/${ARENA_ROSTER.length}!`);
     updateDockUI();
   }
@@ -22966,7 +23357,7 @@ const AW_MASTERY = (() => {
   function onBossDefeated(boss) {
     addUltCharge(50);
     state.arenaCleared++;
-    if (state.arenaActive) {
+    if (state.arenaActive && boss.arena) {
       state.arenaWave = (state.arenaWave + 1) % ARENA_ROSTER.length;
       if (typeof showToast === 'function') showToast(`Wave Clear! Press N for Next Boss (${state.arenaWave + 1}/${ARENA_ROSTER.length})`);
     }
@@ -23372,7 +23763,7 @@ const AW_CINEMA = (() => {
     const cs = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY.getStyle() : { fullName: 'Vanguard', icon: '🔥', col: [1, 0.5, 0.1], col2: [1, 0.9, 0.4] };
     return playSpecialCutscene({
       technique:sp?.technique,
-      onRelease:sp?.technique ? ()=>releaseTechnique(sp,getAimDirection(),Math.round(sp.dmg*1.55),sp.radius*1.3) : null,
+      onRelease:sp?.fusion?.id==='black_hole' ? ()=>openSingularity(sp,getAimDirection(),sp.dmg*1.5,sp.radius*1.35) : sp?.technique ? ()=>releaseTechnique(sp,getAimDirection(),Math.round(sp.dmg*1.55),sp.radius*1.3) : null,
       title: (sp && sp.name) || 'Astral Convergence',
       subtitle: `${cs.fullName} · Special Cast`,
       crest: techniqueFor(sp?.technique)?.icon || (sp && sp.el && sp.el.icon) || cs.icon || '✦',
