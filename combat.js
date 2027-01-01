@@ -22,6 +22,7 @@ const bladeStyles={
 const blade={active:false,power:0,next:0,step:0,stage:-1,held:false,buffer:false,age:0,focus:0,kick:0,bursts:[]};
 function resetBlade(){
   blade.bursts.length=0;
+  blade.scar=null;stopPhase();
   blade.wave=null;blade.loft=0;blade.targeted=blade.last=null;
   Object.assign(blade,{active:false,held:false,buffer:false,power:0,next:0,confirmed:0,stage:-1,focus:0,kick:0});
 }
@@ -58,7 +59,12 @@ function startStrike(b){
     st:computeSpellStats(spellSlots[player.activeSlot]),landed:false,second:false,
     buffer:false,parried:false,connected:false,link:stage>0&&cs.id!==b.previous});
   player.castAnim=0;
-  audio.combatCue('slice',player,'reaver');
+  if(stage===2&&!plunge&&!rush&&canPhase(b.last)){
+    beginPhase(b,b.last);
+  }else{
+    b.infused=null;
+    audio.combatCue('slice',player,'reaver');
+  }
 }
 function strikeImpact(b){
   const end=b.final&&(!b.echo||b.second),cs=b.cs,fx=Math.sin(b.yaw),fz=Math.cos(b.yaw);
@@ -148,6 +154,7 @@ function updateBlade(dt){
     resetBlade();return;
   }
   if(b.wave&&(b.wave.age+=dt)>.73)b.wave=null;
+  if(b.scar&&(b.scar.age+=dt)>.52)b.scar=null;
   if(!AW_MASTERY.getDebugStats().dashAttackReady)b.usedRush=false;
   b.loft=Math.max(0,(b.loft||0)-dt);
   if(player.grounded)b.loft=0;
@@ -157,10 +164,11 @@ function updateBlade(dt){
   if(prev&&!b.next)AW_MASTERY.updateDockUI();
   b.focus=Math.max(0,b.focus-dt);b.kick=Math.max(0,b.kick-4.5*dt);
   if(player.dashTimer>0||charging||pendingCasts.length){
-    b.active=false;b.loft=0;return;
+    stopPhase();b.active=false;b.loft=0;return;
   }
   if(!b.active&&(b.buffer||b.held)&&player.castAnim<.18)startStrike(b);
   if(!b.active)return;
+  if(b.phase&&tickPhase(b,dt))return;
   // Show exact contact during hit-stop even if a slow frame crossed the beat.
   b.age+=dt;b.frame=b.age;
   if(b.move==='fall'&&!b.landed&&!player.grounded&&(!b.plunge||b.age>.105)){
@@ -185,6 +193,7 @@ function spinAngle(b,t){
   return -2*Math.PI*(t-b.contact)/(b.echo-b.contact);
 }
 function poseBlade(p,arms){
+  if(blade.phase)return phasePose(p,arms);
   if(blade.special)return poseTide(p,arms);
   const b=blade,t=b.frame/b.duration,a=bladeArc(b,b.frame);
   const w=smoothStep01(b.frame/(b.contact*.64))*smoothStep01((1-t)/.27);
@@ -335,7 +344,7 @@ function drawSurge(anchor,point,low){
   const b=blade,{sin,cos,PI}=Math;
   const n=low?16:30;
   const room=()=>artCount+(n+2)*16<artVerts.length;
-  if(b.active&&b.special){
+  if(b.active&&!b.phase&&b.special){
     const t=b.frame/b.duration,roll=b.move==='wheel'||b.move==='weave';
     const fly=b.move==='weave',rise=b.move==='lift',fall=b.move==='fall';
     const strength=smoothStep01(t/.24)*smoothStep01((1-t)/.34);
@@ -398,6 +407,190 @@ function drawSurge(anchor,point,low){
     for(let i=0;i<=3;i++){
       const d=i*.11;
       point(i,3,(r+d)*sin(a),.22+(1.86+sin(j*7))*lift+d*(1-2*u),(r+d)*cos(a),.064,cs.col2);
+    }
+  }
+}
+
+// Phantom Break bridges the second and third melee moves. Its power is
+// independent of spell casting and has one optional input per chain.
+const shade={ink:[.58,.18,1],edge:[.42,1,1],wind:.096,exit:.308,life:.405};
+function canPhase(e){
+  return e&&!e.dead&&e.state!=='dying'&&!(e.spawnAnim>.39)&&
+    Math.hypot(e.x-player.x,e.z-player.z)<e.rad+3.8&&Math.abs(e.y-player.y)<3+e.rad;
+}
+function burstReady(){
+  const b=blade;
+  return !b.infused&&!!(b.phase?!b.phase.fired:
+    b.next>0&&b.confirmed===2&&b.stage===1&&canPhase(b.last)&&!b.rush);
+}
+function queueBurst(){
+  if(!burstReady()||charging||charStudioOpen||grimoireOpen||AW_CINEMA.isActive()||AW_ZENITH.isSkillModalOpen())return;
+  blade.infused=computeSpellStats(spellSlots[player.activeSlot]);
+  if(!blade.phase)queueStrike();
+  audio.combatCue('draw',player,'tide');
+  showBurstPrompt();
+}
+function showBurstPrompt(){
+  const active=burstReady();
+  if(blade.prompt===active)return;
+  blade.prompt=active;
+  document.body.classList.toggle('burst-ready',active);
+}
+function stopPhase(){
+  if(blade.infused&&!blade.phase)blade.buffer=false;
+  blade.phase=blade.infused=null;
+  if(blade.confirmed===2)blade.next=0;
+  showBurstPrompt();
+}
+function beginPhase(b,e){
+  const x=player.x,z=player.z;
+  b.phase={age:0,progress:0,dir:cam.reverse?-1:1,target:e,
+    path:[{x,y:player.y+1,z}],fired:false};
+  b.frame=0;b.step=0;b.focus=.81;b.targeted=e;
+  b.yaw=Math.atan2(e.x-x,e.z-z);
+  audio.combatCue('vanish',player,b.cs.id);
+}
+function vanished(){
+  const p=blade.phase;
+  return !!p&&p.age>=shade.wind&&p.age<shade.exit;
+}
+function phantomHit(b,p){
+  const foe=p.target;
+  p.fired=true;
+  if(!canPhase(foe))return;
+  const inf=b.infused;
+  const x=foe.x,z=foe.z,y=foe.y+(foe.def?1.72:.18);
+  const col=inf?inf.rgb:shade.ink,rim=inf?inf.rgb2:shade.edge;
+  b.scar={x,y,z,age:0,col,rim,powered:!!inf,yaw:cam.yaw,path:p.path};
+  const el=inf?inf.el:byId(ELEMENTS,'darkness');
+  const dmg=Math.round((inf?36:14)*AW_MASTERY.getDmgMul());
+  for(const e of enemies.concat(AW_ULTRA.getBosses())){
+    if(e.dead||e.state==='dying'||e.spawnAnim>.39)continue;
+    if(e!==foe&&(!inf||Math.hypot(e.x-x,e.y-foe.y,e.z-z)>3.35+e.rad))continue;
+    if(e.def)AW_ULTRA.damageBoss(e,dmg,el.id);
+    else{
+      applyDamage(e,dmg,el,{id:'none'},{id:'balanced'},null,false);
+      if(!e.dead&&e.type!=='dummy'){
+        e.stunTimer=Math.max(e.stunTimer,.31);e.atkTelegraph=0;
+        e.vx*=.15;e.vz*=.15;
+      }
+    }
+  }
+  b.label=inf?inf.el.name+' Burst':'Phantom Break';
+  b.kick=inf?1:.63;b.power=1.65;b.focus=.72;
+  spawnGPUBurst(x,y,z,col,inf?27:14,12,31,.37,4,2,{kind:4,c2:rim});
+  spawnMuzzleFlash(x,y,z,1.85,col,rim,.145);
+  if(inf){
+    spawnElementalVFX(el.id,x,y,z,col,rim,1.22,true);
+    spawnShockwave(x,getTerrainHeight(x,z)+.22,z,col,4.25,.36);
+    AW_ULTRA.spawnTerrainRing(x,z,4.6,rim,.49,2,1);
+  }
+  audio.combatCue('rend',foe,b.cs.id);
+  const motion=!reduceCastMotion.matches;
+  triggerHitStop(inf?.069:.036,motion?.18:0,motion?.31:0,0,motion?.14:0);
+}
+function tickPhase(b,dt){
+  const p=b.phase,e=p.target;
+  if(!p.fired&&!canPhase(e)){
+    b.phase=b.infused=null;b.active=false;b.next=0;
+    return true;
+  }
+  const before=p.age;
+  p.age+=dt;
+  if(before<shade.wind&&p.age>=shade.wind){
+    AW_ULTRA.spawnDashGhost(shade.ink,.42);
+    spawnGPUBurst(player.x,player.y+1,player.z,shade.ink,17,8,29,.36,1,2,{kind:4,c2:shade.edge});
+  }
+  // Follow a short arc around the opponent. The usual world collision pass
+  // still runs on every step. Never assign a destination through a wall.
+  if(before<shade.exit){
+    const u=smoothStep01((p.age-shade.wind)/(shade.exit-shade.wind));
+    const dx=player.x-e.x,dz=player.z-e.z,d=Math.hypot(dx,dz);
+    // Keep both sides of a surrounding group within Reaver's spinning arc.
+    const sweep=b.move==='spin'?.64:2.13;
+    const turn=p.dir*Math.min((u-p.progress)*sweep,dt*35/Math.max(1,d));
+    p.progress=u;
+    const x=e.x+dx*Math.cos(turn)+dz*Math.sin(turn);
+    const z=e.z+dz*Math.cos(turn)-dx*Math.sin(turn);
+    if(Math.abs(getTerrainHeight(x,z)-groundUnderHero())<.94){
+      player.x=x;player.z=z;b.yaw=Math.atan2(e.x-x,e.z-z);
+    }
+    if(turn&&p.path.length<44)p.path.push({x:player.x,y:player.y+1+.4*Math.sin(Math.PI*u),z:player.z});
+  }
+  if(!p.fired&&p.age>=shade.exit){
+    cam.reverse=!cam.reverse;
+    phantomHit(b,p);
+    showBurstPrompt();
+  }
+  if(p.age<shade.life)return true;
+  b.phase=b.infused=null;
+  audio.combatCue('slice',player,'reaver');
+  return false;
+}
+function phasePose(p,arms){
+  const t=blade.phase.age,exit=t>=shade.exit;
+  const w=exit?smoothStep01((shade.life-t)/.097):smoothStep01(t/.08);
+  p.lean+=w*(exit?.55:.33);p.crouch+=w*.32;p.bank+=w*(exit?-.26:.23);
+  p.turn+=w*(exit?-.96:.67);p.step+=.36*w;p.clothLift+=w*.83;
+  if(exit)arms(w,.93,1.43,.25,-.84,.89,-.24,1.15,1.24);
+  else arms(w,-.11,1.41,.52,.11,1.06,.49,-.75,-.83);
+}
+function phaseArt(anchor,point,low){
+  const b=blade,p=b.phase,m=b.scar;
+  const {sin,cos,PI}=Math;
+  const room=n=>artCount+16*(n+2)<artVerts.length;
+  const n=low?12:24;
+  // Climbing aura flames and loose embers build on the first connected cut.
+  if((b.next>0||p||m)&&!charging&&!vanished()){
+    const k=p?1:m?Math.max(0,1-m.age*1.5):clamp(b.next*1.6,0,1)*.64;
+    const time=simTime*(reduceCastMotion.matches?1:6);
+    anchor(player.x,player.y,player.z,player.yaw,1,k,shade.ink,shade.edge);
+    for(let j=0;j<(low?7:14)&&room(n);j++){
+      const a=j*2.4+time*.52,base=.56+.24*sin(j*4+time*.85);
+      const h=1.45+.88*cos(time+j*7)+.57*k;
+      for(let i=0;i<=n;i++){
+        const f=i/n,angle=a+.73*f+.14*sin(time+9*f+j);
+        const r=base*(1-.54*f)+.39*f*f+.077*sin(11*f+time*1.8);
+        point(i,n,r*cos(angle),.08+h*f,r*sin(angle),j%3?.145:.052,j%3?shade.ink:shade.edge);
+      }
+    }
+  }
+  const path=p?.path||m?.path;
+  if(path?.length>1){
+    const tail=p&&!p.fired?1:clamp(1-(m?.age||0)*3.7,0,1);
+    const last=path.length-1;
+    anchor(0,0,0,0,1,tail,shade.ink,shade.edge);
+    for(let j=0;j<(low?5:9)&&room(last);j++){
+      for(let i=0;i<=last;i++){
+        const t=i/last,pt=path[i],a=6*t+j*2.4;
+        point(i,last,pt.x+.27*cos(a),pt.y+.54*sin(a)+.09*j-.46,pt.z+.27*sin(a),j===0?.85:j%2?.17:.05,j%2?shade.edge:shade.ink);
+      }
+    }
+  }
+  if(p&&!p.fired){
+    const e=p.target,t=p.age/shade.exit;
+    anchor(e.x,e.y+(e.def?1.83:.14),e.z,cam.yaw,1,t,shade.ink,shade.edge);
+    for(let j=0;j<3&&room(n);j++)for(let i=0;i<=n;i++){
+      const f=i/n,a=2*PI*j/3+t*4+f*1.73,r=3.7-2.21*t-.42*f;
+      point(i,n,r*cos(a),r*sin(a),.64*cos(a*2),.23,j===1?shade.edge:shade.ink);
+    }
+  }
+  if(!m)return;
+  const u=clamp(m.age/.47,0,1);
+  anchor(m.x,m.y,m.z,m.yaw,1,(1-u)**1.4,m.col,m.rim);
+  for(let j=0;j<(m.powered?6:3)&&room(n);j++){
+    const a=.62+j*PI/(m.powered?6:3),r=(j%3===0?5:3.55)*(.74+.9*u);
+    for(let i=0;i<=n;i++){
+      const f=2*i/n-1;
+      point(i,n,r*f*cos(a),r*f*sin(a),.88+.33*sin(j+4*f),j%2?.21:.49,j%2?m.rim:m.col);
+    }
+  }
+  if(m.powered){
+    for(let j=0;j<(low?3:6)&&room(n);j++){
+      for(let i=0;i<=n;i++){
+        const f=i/n,a=j*PI/3+f*PI*1.43+u*3.8,r=(.91+u*2.9)*(1-.41*f);
+        point(i,n,r*sin(a),f*5-1.4,r*cos(a),j%2?.12:.31,j%2?m.rim:m.col);
+      }
     }
   }
 }

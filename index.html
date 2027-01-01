@@ -600,6 +600,22 @@
   @media(max-width:900px),(max-height:540px){
     #btn-strike {right:109px;bottom:61px;width:49px;height:49px;font-size:10px}
   }
+  #btn-burst {
+    display:none;right:135px;bottom:135px;width:62px;height:62px;
+    font-size:11px;letter-spacing:.4px;color:#fff;border:2px solid #beffff;
+    background:radial-gradient(circle at 40% 76%,#7334d4,#21134e);
+    box-shadow:inset 0 0 13px #9165ff,0 0 13px #5bd8ff99;
+  }
+  .burst-ready #btn-burst {display:grid}
+  #burst-key {
+    display:none;position:fixed;left:50%;top:65%;transform:translateX(-50%);
+    color:white;background:#24114de0;border:1px solid #b6fcff;border-radius:6px;
+    box-shadow:0 0 18px #754bea80;padding:7px 13px;font:bold 13px system-ui;pointer-events:none;
+  }
+  body.burst-ready:not(.touch-mode) #burst-key {display:block}
+  @media(max-width:900px),(max-height:540px){
+    #btn-burst {right:107px;bottom:117px;width:52px;height:52px;font-size:10px}
+  }
   #btn-cast {
     right: 6px;
     bottom: 6px;
@@ -2811,9 +2827,11 @@
     <b>1–4</b> Cast &middot; <b>Shift</b> Dodge (<b>X</b>) &middot; <b>Q</b> Style &middot; <b>T</b> Lock &middot; <b>V</b> Ult &middot; <b>Z</b> Special &middot; <b>N</b> Boss &middot; <b>K</b> Skills
   </div>
 
+  <div id="burst-key">H · ELEMENT BURST</div>
   <div id="touch-controls">
     <div id="joy-zone"><div id="joy-knob"></div></div>
     <div id="action-pad">
+      <button class="touch-btn" id="btn-burst" aria-label="Element Burst">BURST</button>
       <button class="touch-btn" id="btn-strike" title="Weapon combo (J)">STRIKE</button>
       <button class="touch-btn" id="btn-cast">CAST</button>
       <button class="touch-btn" id="btn-jump">JUMP</button>
@@ -3047,7 +3065,7 @@
   </div>
 </div>
 
-<script src="./combat.js?v=tide1"></script>
+<script src="./combat.js?v=phantom1"></script>
 <script>
 'use strict';
 
@@ -3882,7 +3900,15 @@ class AudioFX {
       this._tone('sine',t+delay,dur,a,b,vol,x,y,z,0.19,0.005);
     const hiss = (a,b,vol,dur) =>
       this._noiseBurst(this.noiseBuf,t,dur,'bandpass',a,b,1.5,vol,x,y,z,0.16);
-    if(action==='contact'||action==='smash'){
+    if(action==='vanish'||action==='draw'||action==='rend'){
+      if(action==='vanish'){
+        hiss(430,6300,.13,.215);tone(420,58,.12,.19);
+      }else if(action==='draw'){
+        tone(350,1380,.072,.16);hiss(250,2500,.08,.14);
+      }else{
+        hiss(6900,360,.19,.21);tone(158,39,.24,.36);tone(1660,360,.09,.12,.024);
+      }
+    }else if(action==='contact'||action==='smash'){
       const k=action==='smash',hz=({vanguard:310,spellblade:880,archon:640,frost:1170,reaver:410,tide:740})[kind];
       hiss(4800,430,k?.24:.155,k?.18:.081);
       tone(k?168:232,k?34:62,k?.28:.19,k?.36:.16);
@@ -9186,7 +9212,7 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
       showToast('Low mana — wait or shatter a blue Geode!');
       return;
     }
-    blade.active=false;blade.buffer=false;blade.power=blade.next=blade.focus=blade.loft=0;
+    stopPhase();blade.active=false;blade.buffer=false;blade.power=blade.next=blade.focus=blade.loft=0;
     player.mp -= cost;
     if (slotIdx >= 0) player.castCd[slotIdx] = player.castCdTotal[slotIdx] = st.cd;
     const type = st.fireTornado ? 'fire_tornado' : st.form.id;
@@ -9617,7 +9643,7 @@ function clearAllInputs() {
   if (typeof joyKnob !== 'undefined' && joyKnob) joyKnob.style.transform = 'translate(0, 0)';
   if (typeof dragPtrId !== 'undefined') dragPtrId = null;
   if (typeof gDrawing !== 'undefined') gDrawing = false;
-  ['btn-strike','btn-cast', 'btn-jump', 'btn-dash', 'btn-lock'].forEach(id => {
+  ['btn-burst','btn-strike','btn-cast', 'btn-jump', 'btn-dash', 'btn-lock'].forEach(id => {
     const btn = document.getElementById(id);
     if (btn) btn.classList.remove('pressed');
   });
@@ -9653,6 +9679,7 @@ window.addEventListener('keydown', e => {
     updateSpellBar();
     castSpell(idx);
   }
+  if(k==='h'&&!e.repeat)queueBurst();
   if(k==='j'&&!e.repeat){blade.held=true;queueStrike()}
   if (k === 'e') triggerInteract();
   if (k === 't' && !e.repeat) toggleLockOn();
@@ -9820,6 +9847,13 @@ bindTouchBtn('btn-cast', () => {
     if (started && !grimoireOpen && !charStudioOpen) castSpell(chargeSlot, false, c);
   }
 });
+bindTouchBtn('btn-burst',queueBurst);
+// One-thumb activation while STRIKE owns pointer capture.
+document.getElementById('btn-strike').addEventListener('pointermove',e=>{
+  if(!blade.held||!burstReady()||!e.buttons)return;
+  const r=document.getElementById('btn-burst').getBoundingClientRect();
+  if(r.width&&Math.hypot(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)<r.width*.54)queueBurst();
+});
 bindTouchBtn('btn-strike',()=>{blade.held=true;queueStrike()},()=>{blade.held=false});
 bindTouchBtn('btn-jump', () => { touchJumpHeld = true; triggerJump(); }, () => { touchJumpHeld = false; });
 bindTouchBtn('btn-dash', () => triggerDash());
@@ -9895,6 +9929,7 @@ function update(dt) {
   }
 
   updateBlade(dt);
+  showBurstPrompt();
   updateTechniques(dt);
   // Charge compression -> fast release queue
   for (let i = pendingCasts.length - 1; i >= 0; i--) {
@@ -9936,7 +9971,9 @@ function update(dt) {
       }
     }
 
-    if(blade.active){
+    if(blade.phase){
+      player.vx=player.vz=0;player.yaw=blade.yaw;
+    }else if(blade.active){
       player.yaw=blade.yaw;
       stepAroundTarget(blade,dt);
       const stride=blade.contact*.84;
@@ -10012,7 +10049,9 @@ function update(dt) {
     }
 
     // Soft lock-on camera assist
-    const follow=lockedEnemy||(blade.active&&blade.targeted);
+    // Counter-rotate the orbit while the player crosses the target.
+    const follow=blade.phase?.target||lockedEnemy||(blade.active&&blade.targeted);
+    if(blade.phase)cam.yaw=blade.yaw-Math.PI;
     if(follow&&!follow.dead&&follow.state!=='dying'&&dragPtrId===null){
       const lx=follow.x-player.x,lz=follow.z-player.z;
       const desiredYaw = Math.atan2(-lx, -lz);
@@ -10062,7 +10101,9 @@ function update(dt) {
   const sideView=close&&!charging&&player.castAnim<=0;
   cam.duel=castView?lerp(cam.duel||0,sideView?1:0,1-Math.exp(-(sideView?10:6)*dt)):0;
   const shoulder=focus*(portrait?.62:1.25)*(1-cam.duel);
-  const orbit=cam.yaw+cam.duel*(portrait?.56:.98);
+  if(cam.duel<.015&&!blade.phase)cam.reverse=false;
+  const flank=blade.phase?blade.phase.dir*(1-2*blade.phase.progress):cam.reverse?-1:1;
+  const orbit=cam.yaw+cam.duel*(portrait?.56:.98)*flank;
   let cx = player.x + Math.sin(orbit)*cp*range + Math.cos(cam.yaw)*shoulder;
   let cz = player.z + Math.cos(orbit)*cp*range - Math.sin(cam.yaw)*shoulder;
   let cy = baseY + sp*range - .43*focus - cam.aerial*.88;
@@ -12348,8 +12389,9 @@ function drawArts(right,up) {
     pattern(a.id,clock,u);
   }
   // Swept edges, plus world-space impact stars that stay behind on recoil.
+  phaseArt(anchor,point,low);
   drawSurge(anchor,point,low);
-  if(blade.active&&!blade.special&&artCount+1580<artVerts.length){
+  if(blade.active&&!blade.phase&&!blade.special&&artCount+1580<artVerts.length){
     const b=blade,spin=b.move==='spin',jab=b.move==='jab'||b.move==='pierce';
     const rise=b.move==='rise',drop=b.move==='slam'||b.move==='dive';
     const main=b.second?b.echo:b.contact;
@@ -12634,12 +12676,12 @@ function animateAction(p, dodge, speed) {
 }
 
 // Snapshot only the large meshes, after the roll transform. Reuse the buffers.
-const ghostParts = Array.from({length:10},()=>({mesh:null,matrix:m4.create()}));
+const ghostParts = Array.from({length:16},()=>({mesh:null,matrix:m4.create()}));
 let ghostCount = 0, recordingHero = false;
 function recordGhostPart(mesh,m) {
   if (ghostCount===ghostParts.length) return;
   const width = Math.hypot(m[0],m[1],m[2]);
-  if (mesh!==MESH.staff && mesh!==MESH.torso &&
+  if (mesh!==MESH.tideEdge && mesh!==MESH.staff && mesh!==MESH.torso &&
       !(mesh===MESH.sphere && width>.27) && !(mesh===MESH.capsule && width>.21 && width<.6)) return;
   if (mesh===MESH.torso && width<.32) return;
   const part = ghostParts[ghostCount++];
@@ -13498,6 +13540,10 @@ function render() {
 
   // Build 6 live Dynamic Magic Point Lights (Zero-GC top-6 insertion!)
   for (let i = 0; i < 6; i++) { _ltScore[i] = 1e9; _ltStr[i] = 0; }
+  if(blade.scar){
+    const m=blade.scar;
+    _pushDynLight(m.x,m.y,m.z,4.4*Math.max(0,1-m.age*2),m.col,18);
+  }
   if(blade.active)_pushDynLight(player.x+Math.sin(blade.yaw),player.y+1.56,player.z+Math.cos(blade.yaw),1.2+1.7*blade.kick,blade.cs.col,14);
   if(blade.wave){
     const m=blade.wave;
@@ -13884,8 +13930,8 @@ function render() {
     applyingRoll = true;
   }
   ghostCount=0;
-  recordingHero=!!roll || player.dashTimer>0;
-  try { drawPlayer(activeEl,roll); }
+  recordingHero=!!roll || player.dashTimer>0 || !!blade.phase;
+  try { if(!vanished()||reduceCastMotion.matches)drawPlayer(activeEl,roll); }
   finally { applyingRoll=false; recordingHero=false; }
   if (charging || (charStudioOpen && studioPose === 'charge')) {
     const cst = computeSpellStats(spellSlots[charging ? chargeSlot : player.activeSlot]);
@@ -14322,7 +14368,7 @@ function render() {
     const sx = wx + shOffX * h * 0.42, sz = wz + shOffZ * h * 0.42;
     drawGroundQuad(sx, getTerrainHeight(sx, sz) + 0.068, sz, r * (1.28 + clamp(h * 0.08, 0, 0.5)), [0.05, 0.08, 0.14], alpha * 0.52, 2, shAng);
   };
-  drawSoftShadow(player.x, player.z, 1.02, 1.8, 0.92);
+  if(!vanished()||reduceCastMotion.matches)drawSoftShadow(player.x, player.z, 1.02, 1.8, 0.92);
   const _useZCull = (typeof AW_ZENITH !== 'undefined');
   for (let ei = 0; ei < enemies.length; ei++) {
     const e = enemies[ei];
@@ -15797,6 +15843,7 @@ function closeCharStudio() {
   if(firstEntry&&Object.prototype.hasOwnProperty.call(bladeStyles,new URLSearchParams(location.search).get('duel'))){
     const foe=enemies.find(e=>e.type==='golem');
     if(foe){
+      if(new URLSearchParams(location.search).get('practice')==='1')foe.hp=foe.maxHp=500;
       player.x=foe.x;player.z=foe.z+4.6;player.y=getTerrainHeight(player.x,player.z);
       player.yaw=Math.PI;lockedEnemy=foe;
     }
@@ -15816,7 +15863,7 @@ function closeCharStudio() {
   cam.targetDist = 10.25;
   audio.playChime([392, 523, 659]);
   showToast(firstEntry
-    ? (originalPreviewSlot ? `${spellSlots[0].name} ready · Tap CAST or press 1` : `Hold STRIKE / J for a chain · Jump + STRIKE to plunge`)
+    ? (originalPreviewSlot ? `${spellSlots[0].name} ready · Tap CAST or press 1` : `Hold STRIKE / J · Tap BURST / H during the combo`)
     : `${heroName}'s look saved!`);
 }
 
@@ -19556,14 +19603,14 @@ const AW_ULTRA = (() => {
   const ghostPool = Array.from({length:GHOST_MAX},()=>({
     parts:ghostParts.map(()=>({mesh:null,matrix:m4.create()})),life:0,count:0
   }));
-  function spawnDashGhost() {
+  function spawnDashGhost(color,life=.24) {
     if (!ghostCount || reduceCastMotion.matches) return;
     const limit = qualityLevel==='low' ? 2 : GHOST_MAX;
     while (dashGhosts.length>=limit) dashGhosts.shift().life=0;
     const ghost=ghostPool.find(g=>g.life<=0);
     if (!ghost) return;
-    ghost.life=ghost.maxLife=.24;
-    ghost.col=AW_MASTERY.getDodge().col;
+    ghost.life=ghost.maxLife=life;
+    ghost.col=color||AW_MASTERY.getDodge().col;
     ghost.count=ghostCount;
     for (let i=0;i<ghostCount;i++) {
       ghost.parts[i].matrix.set(ghostParts[i].matrix);
@@ -20792,6 +20839,7 @@ const AW_ULTRA = (() => {
     damageBoss, damageBossesInRadius,
     registerComboAction,
     emitStoneCollapseDust,
+    spawnDashGhost,
     getBosses: () => bosses,
     getBossHazards: () => bossHazards,
     getBossProjectiles: () => bossProjectiles,
@@ -22868,7 +22916,7 @@ const AW_MASTERY = (() => {
     } else player.wake=null;
     state.iframeTimer = dg.iframeDur;
     state.dashAttackTimer = 0.68;
-    blade.usedRush=false;blade.loft=0;blade.active=false;
+    stopPhase();blade.usedRush=false;blade.loft=0;blade.active=false;
 
     const isPerfect = checkPerfectDodgeWindow(startX, startZ);
 
@@ -23456,11 +23504,11 @@ const AW_MASTERY = (() => {
   }
 
   function getTimeScale() {
-    return state.witchTimeTimer > 0 ? 0.32 : 1.0;
+    return state.witchTimeTimer > 0 ? 0.32 : blade.phase&&!reduceCastMotion.matches?.77:1;
   }
 
   function isInvulnerable() {
-    return state.iframeTimer > 0 || player.dashTimer > 0;
+    return vanished() || state.iframeTimer > 0 || player.dashTimer > 0;
   }
 
   function getDebugStats() {
