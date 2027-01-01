@@ -3048,9 +3048,7 @@
 <script>
 'use strict';
 
-// ============================================================
 // 1. MODULAR SPELLCRAFTING & MAGIC FUSION DATA
-// ============================================================
 const ELEMENTS = [
   { id: 'ember',    name: 'Fire',      icon: '🔥', color: '#ff6e2a', rgb: [1.0, 0.43, 0.16], accent: '#ffd166', desc: 'Burns & ignites',   status: 'BURN',    dmgMul: 1.15, manaMul: 1.0,  impMul: 1.1,  unlocked: true },
   { id: 'frost',    name: 'Ice',       icon: '❄️', color: '#38bdf8', rgb: [0.22, 0.74, 0.97], accent: '#d8f4ff', desc: 'Freezes & slows',  status: 'CHILL',   dmgMul: 0.95, manaMul: 0.95, impMul: 0.95, unlocked: true },
@@ -3504,9 +3502,7 @@ function checkReaction(prevEl, nextEl) {
   return null;
 }
 
-// ============================================================
 // 2. SPATIAL 3D PROCEDURAL WEB AUDIO ENGINE
-// ============================================================
 class AudioFX {
   constructor() {
     this.ctx = null;
@@ -3883,7 +3879,13 @@ class AudioFX {
       this._tone('sine',t+delay,dur,a,b,vol,x,y,z,0.19,0.005);
     const hiss = (a,b,vol,dur) =>
       this._noiseBurst(this.noiseBuf,t,dur,'bandpass',a,b,1.5,vol,x,y,z,0.16);
-    if (action === 'wind') {
+    if(action==='contact'||action==='smash'){
+      const k=action==='smash',hz=({vanguard:310,spellblade:880,archon:640,frost:1170,reaver:410})[kind];
+      hiss(4800,430,k?.24:.155,k?.18:.081);
+      tone(k?168:232,k?34:62,k?.28:.19,k?.36:.16);
+      tone(hz*2.1,hz,k?.095:.064,.13,.013);
+      if(k)tone(102,42,.14,.24,.061);
+    }else if (action === 'wind') {
       const dur = MOB_STRIKES[kind].wind * 0.75;
       tone(pitch*0.64,pitch*1.12,0.052,dur);
       hiss(380,2300,0.055,dur);
@@ -3939,9 +3941,7 @@ class AudioFX {
 }
 const audio = new AudioFX();
 
-// ============================================================
 // 3. MATH UTILITIES (Column-major Mat4)
-// ============================================================
 const m4 = {
   create: () => new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]),
   identity(out) {
@@ -4047,9 +4047,7 @@ const easeOutExpo = t => { const x = clamp(t, 0, 1); return x >= 1 ? 1 : 1 - Mat
 const easeOutBack = t => { const x = clamp(t, 0, 1); const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
 const easeInBack = t => { const x = clamp(t, 0, 1); const c1 = 1.70158, c3 = c1 + 1; return c3 * x * x * x - c1 * x * x; };
 
-// ============================================================
 // 4. OPEN WORLD TERRAIN, BIOMES & LANDMARKS
-// ============================================================
 const WORLD_HALF = 154, PLAY_RADIUS=134;
 const FRONTIER=[
   {x:-111,z:-24,id:'rose_knight',color:[1,.19,.45],hex:'#ff658e'},
@@ -4347,9 +4345,7 @@ function getTerrainColor(x, z, h, ny) {
   return [r * rimAO, g * rimAO, b * rimAO];
 }
 
-// ============================================================
 // 5. WEBGL SHADERS & GEOMETRY BUILDER
-// ============================================================
 const canvas = document.getElementById('game-canvas');
 const glOpts = { antialias: true, alpha: false, powerPreference: 'high-performance' };
 // Some mobile GPUs reject the multisampled context even when WebGL is supported.
@@ -6043,9 +6039,7 @@ function ensurePostFBOs(w, h) {
   }
 }
 
-// ============================================================
 // PROCEDURAL TEXTURE GENERATOR (Crisp mipmapped CanvasTextures)
-// ============================================================
 const anisoExt = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
 function uploadCanvasTex(c, repeat = true) {
   const tex = gl.createTexture();
@@ -6923,9 +6917,7 @@ function deformGroundCrater(wx, wz, radius = 4.2, depth = 0.65, elId = 'ember', 
   syncTerrainHeightTexPatch(wx, wz, r + 2.0);
 }
 
-// ============================================================
 // 6. STATIC WORLD PROPS (BATCHED FOR 60 FPS ON PHONE)
-// ============================================================
 const COLLIDERS = [];
 const SHARDS = [];
 const staticBuilder = new MeshBuilder();
@@ -7508,9 +7500,7 @@ const grassMesh = (() => {
   return gb.build();
 })();
 
-// ============================================================
 // 7. GAME STATE & ENTITIES
-// ============================================================
 const TIME_MODES = [
   { name: 'Morning', icon: '☀', lightDir: [0.58, 0.68, 0.44], sun: [0.95, 0.88, 0.74], sky: [0.40, 0.64, 0.88], ground: [0.20, 0.25, 0.18], zenith: [0.14, 0.38, 0.78], horizon: [0.64, 0.79, 0.92], fog: [0.58, 0.74, 0.88], star: 0.0, monsoon: 0.0, wetness: 0.08, gradeTint: [1.01, 1.00, 0.98], contrast: 0.95, saturation: 1.14 },
   { name: 'Sunset',  icon: '◐', lightDir: [0.80, 0.26, -0.54], sun: [1.0, 0.62, 0.34], sky: [0.80, 0.50, 0.56], ground: [0.24, 0.18, 0.20], zenith: [0.16, 0.22, 0.52], horizon: [1.0, 0.58, 0.36], fog: [0.86, 0.58, 0.46], star: 0.30, monsoon: 0.0, wetness: 0.12, gradeTint: [1.08, 0.98, 0.95], contrast: 1.05, saturation: 1.18 },
@@ -7650,9 +7640,7 @@ const echoQueue = [];
 const floatNums = [];
 let lockedEnemy = null;
 
-// ============================================================
 // PHYSICS SANDBOX & CINEMATIC VFX STATE
-// ============================================================
 const rigidBodies = [];   // Interactive boulders, crates, urns, barrels, crystal geodes
 const debris = [];        // Tumbling 3D destruction fragments
 const forceFields = [];   // Black Holes, Fire Tornados, Blizzards, Gravity Wells, Eclipses
@@ -8685,9 +8673,7 @@ function unlockByShrine(shrineId, silent = false) {
   if (!silent && names.length) showToast(`Unlocked runes: ${names.join(', ')}!`);
 }
 
-// ============================================================
 // 8. VFX & FLOATING TEXT HELPERS
-// ============================================================
 const fxLayer = document.getElementById('fx-layer');
 const MAX_FLOAT_NUMS = 24;
 function spawnFloat(wx, wy, wz, text, color = '#fff8dc', size = 15) {
@@ -8741,9 +8727,7 @@ function showToast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
 }
 
-// ============================================================
 // 9. SPELL EXECUTION ENGINE
-// ============================================================
 function getAimDirection() {
   if (lockedEnemy && !lockedEnemy.dead) {
     const dx = lockedEnemy.x - player.x;
@@ -9178,100 +9162,180 @@ function resolveFusion(fusionId, x, y, z, radius, duration, dmg, imp, source) {
   }
 }
 
-// A weapon has its own contact clock. Casting after contact cancels recovery.
-const blade={age:0,active:false,stage:-1,next:0,buffer:false,held:false,power:0};
+// Each beat defines a pose, its contact time, base damage and follow-through.
+// The same angle drives the weapon and the trail. Only connected blows chain.
+const bladeStyles={
+  vanguard:[
+    ['Wildfire','cut',.135,20,.31],['Flare lift','rise',.16,24,.35],['Caldera','slam',.26,49,.60]],
+  spellblade:[
+    ['Flash','jab',.09,14,.23],['Scissor','cross',.095,12,.33,.215],['Thunder X','cross',.13,22,.51,.285]],
+  archon:[
+    ['Sun palm','jab',.13,17,.30],['Ascend','rise',.155,23,.33],['Starfall','dive',.25,47,.56]],
+  frost:[
+    ['Low sweep','sweep',.145,20,.31],['Ice fang','jab',.14,20,.31],['Glacier','pierce',.21,43,.52]],
+  reaver:[
+    ['Half moon','back',.12,18,.28],['Undertow','sweep',.15,22,.31],['Eclipse','spin',.145,25,.59,.405]]
+};
+const blade={active:false,power:0,next:0,step:0,stage:-1,held:false,buffer:false,age:0,focus:0,kick:0,bursts:[]};
 function resetBlade(){
-  Object.assign(blade,{active:false,buffer:false,held:false,power:0,next:0,stage:-1});
+  blade.bursts.length=0;
+  Object.assign(blade,{active:false,held:false,buffer:false,power:0,next:0,confirmed:0,stage:-1,focus:0,kick:0});
 }
 function queueStrike(){
-  if(!started||charStudioOpen||grimoireOpen||AW_CINEMA.isActive()||AW_ZENITH.isSkillModalOpen())return;
-  blade.buffer=true;
+  if(started&&!charStudioOpen&&!grimoireOpen&&!AW_CINEMA.isActive()&&!AW_ZENITH.isSkillModalOpen())blade.buffer=true;
+}
+function startStrike(b){
+  const cs=AW_MASTERY.getStyle(),stage=b.next>0?b.confirmed:0;
+  const [name,move,contact,dmg,duration,echo]=bladeStyles[cs.id][stage];
+  let yaw=player.yaw,target=null,best=Infinity;
+  const fx=Math.sin(yaw),fz=Math.cos(yaw);
+  for(const e of enemies.concat(AW_ULTRA.getBosses())){
+    const x=e.x-player.x,z=e.z-player.z,d=Math.hypot(x,z);
+    if(e.dead||e.state==='dying'||e.spawnAnim>.39||d>6.1+e.rad||Math.abs(e.y-player.y)>3+e.rad)continue;
+    const align=(x*fx+z*fz)/(d||1);
+    if(align<-.08&&e!==lockedEnemy)continue;
+    const score=e===lockedEnemy?-100:d-e.rad-align-(stage&&e===b.last?1.6:0);
+    if(score<best){best=score;target=e;if(d>.01)yaw=Math.atan2(x,z)}
+  }
+  const gap=target?Math.hypot(target.x-player.x,target.z-player.z)-target.rad:0;
+  const step=clamp(gap-1.68,0,cs.id==='spellblade'?2.55:2.12);
+  Object.assign(b,{cs,stage,name,move,contact,dmg,duration,echo,step,yaw,age:0,active:true,targeted:target,
+    st:computeSpellStats(spellSlots[player.activeSlot]),landed:false,second:false,
+    buffer:false,parried:false,connected:false,link:stage>0&&cs.id!==b.previous});
+  player.castAnim=0;
+  audio.combatCue('slice',player,'reaver');
+}
+function strikeImpact(b){
+  const end=b.stage===2&&(!b.echo||b.second),cs=b.cs,fx=Math.sin(b.yaw),fz=Math.cos(b.yaw);
+  const side=(b.move==='back'||b.move==='sweep'||b.second)?-1:1;
+  const radial=b.move==='spin',pierce=b.move==='pierce';
+  const dmg=Math.round(b.dmg*AW_MASTERY.getDmgMul()*(b.link?1.2:1));
+  let count=0,mark;
+  for(const e of enemies.concat(AW_ULTRA.getBosses())){
+    if(e.dead||e.state==='dying'||e.spawnAnim>.39)continue;
+    const x=e.x-player.x,z=e.z-player.z,d=Math.hypot(x,z);
+    if(d>e.rad+(pierce?5.8:end?4.3:3.25)||Math.abs(e.y-player.y)>3+e.rad)continue;
+    if(!radial&&(x*fx+z*fz<d*(end?.12:.4)||pierce&&Math.abs(x*fz-z*fx)>1.15+e.rad))continue;
+    const nx=d?x/d:fx,nz=d?z/d:fz;
+    const reach=Math.min(e.rad*.85,d*.6);
+    const m={x:e.x-nx*reach,z:e.z-nz*reach,y:e.y+(e.def?1.68:.27),cs,side,end,age:0};
+    if(!count||e===lockedEnemy){mark=m;b.last=e}
+    if(count++<3){
+      if(b.bursts.length>=6)b.bursts.shift();
+      b.bursts.push(m);
+      spawnGPUBurst(m.x,m.y,m.z,cs.col,end?30:13,end?15:9,21,.29,7,1,{kind:4,c2:cs.col2});
+    }
+    e.recoilSide=side;
+    if(e.def){
+      AW_ULTRA.damageBoss(e,dmg,b.st.el.id);
+    }else{
+      applyDamage(e,dmg,b.st.el,{id:'none'},{id:'balanced'},player,false);
+      if(!e.dead&&e.type!=='dummy'){
+        // Replace generic spell knockback. Keep a launched target in reach.
+        const force=end?(pierce?2:16):(radial||cs.id==='reaver')?clamp((2.7-d)*4,-6,2):1.35;
+        e.vx=nx*force;e.vz=nz*force;
+        e.atkTelegraph=e.strikeTime=0;
+        e.stunTimer=Math.max(e.stunTimer,pierce?1.15:end?.53:.19);
+        if(b.move==='rise'||end&&!pierce){
+          e.airY=Math.max(.09,e.airY||0);
+          e.vy=end?(b.move==='dive'||b.move==='slam'?-16:6):cs.id==='archon'?9.7:7.3;
+        }
+        if(cs.id==='frost')e.slowTimer=2;
+      }
+    }
+  }
+  if(!count)return;
+  const {x,y,z}=mark;
+  const fresh=!b.connected;
+  b.connected=true;b.previous=cs.id;b.confirmed=(b.stage+1)%3;
+  b.next=1.16;b.power=1.65;b.focus=.62;b.kick=end?1:.56;
+  b.label=(b.link?'LINK · ':'')+b.name;
+  const badge=document.getElementById('aw-combo-badge');
+  if(!reduceCastMotion.matches){
+    badge.animate?.([{transform:'scale(1.16) skewX(-7deg)',borderColor:rgbToHex(cs.col)},{transform:'scale(1)'}],{duration:185});
+  }
+  AW_MASTERY.updateDockUI();
+  if(fresh){
+    player.mp=Math.min(player.maxMp,player.mp+(b.stage===2?9:4));
+    AW_MASTERY.addUltCharge(b.stage===2?7:3);
+  }
+  audio.combatCue(end?'smash':'contact',mark,cs.id);
+  const motion=!reduceCastMotion.matches;
+  triggerHitStop(end?.084:b.echo?.027:.043,motion?(end?.38:.13):0,motion?.30:0,0,motion?(end?.29:.09):0);
+  if(cs.id==='spellblade')spawnLightning(player.x,player.y+1.3,player.z,x,y,z,cs.col,.14,.34);
+  if(!end)return;
+  const h=getTerrainHeight(x,z)+.15;
+  spawnShockwave(x,h,z,cs.col,5.4,.38);
+  AW_ULTRA.damageRuinsInRadius(x,h,z,4,45,17,b.st.el.id);
+  if(pierce)spawnIceSpikes(x,h,z,2.8,cs.col,7,.85);
+  else if(radial)AW_ULTRA.spawnTerrainRing(player.x,player.z,5,cs.col,.45,2,1);
+  else if(cs.id==='spellblade')spawnLightning(x+.65,y+11,z,x,y,z,cs.col,.32,1.35);
+  else if(cs.id==='archon'){
+    for(let i=-1;i<=1;i++)spawnLightning(x+3*i,y+8,z+1,x,h,z,cs.col,.26,.12);
+  }else spawnFireVFX(x,h,z,cs.col,cs.col2,1.32,true);
 }
 function updateBlade(dt){
+  const b=blade;
   if(!started||charStudioOpen||grimoireOpen||AW_CINEMA.isActive()||AW_ZENITH.isSkillModalOpen()){
     resetBlade();return;
   }
-  blade.power=Math.max(0,blade.power-dt);
-  blade.next=Math.max(0,blade.next-dt);
-  if(player.dashTimer>0||charging||pendingCasts.length){blade.active=false;return}
-  if(!blade.active && (blade.buffer||blade.held) && player.castAnim<.18){
-    player.castAnim=0;
-    const stage=blade.next?(blade.stage+1)%3:0;
-    let yaw=player.yaw, nearest=8;
-    const fx=Math.sin(yaw),fz=Math.cos(yaw);
-    for(const e of enemies.concat(AW_ULTRA.getBosses())){
-      const dx=e.x-player.x,dz=e.z-player.z,d=Math.hypot(dx,dz);
-      if(e.dead||e.state==='dying'||d>nearest||d<.1)continue;
-      if(e!==lockedEnemy && dx*fx+dz*fz<-.1*d)continue;
-      yaw=Math.atan2(dx,dz);nearest=d;
-      if(e===lockedEnemy)break;
-    }
-    const st=computeSpellStats(spellSlots[player.activeSlot]);
-    Object.assign(blade,{stage,st,yaw,age:0,active:true,buffer:false,landed:false,parried:false,
-      contact:[.14,.15,.245][stage],duration:[.36,.39,.6][stage],next:1.08,
-      step:Math.min(1.25,Math.max(0,nearest-3.1))});
-  }
-  if(!blade.active)return;
-  const b=blade;
-  b.age+=dt;
-  if(!b.landed&&b.age>=b.contact){
-    b.landed=true;
-    const end=b.stage===2, st=b.st;
-    const fx=Math.sin(b.yaw),fz=Math.cos(b.yaw);
-    const dmg=Math.round([19,24,43][b.stage]*AW_MASTERY.getDmgMul());
-    audio.combatCue(end?'cleave':'slice',player,'reaver');
-    let hits=0;
-    for(const e of enemies.concat(AW_ULTRA.getBosses())){
-      if(e.dead||e.state==='dying')continue;
-      const x=e.x-player.x,z=e.z-player.z,d=Math.hypot(x,z);
-      if(d>(end?4.1:3.45)+e.rad||Math.abs(e.y-player.y)>2.6+e.rad||x*fx+z*fz<d*(end?.08:.33))continue;
-      if(e.def){
-        AW_ULTRA.damageBoss(e,dmg,st.el.id);
-        e.recoilSide=b.stage===1?-1:1;
-      }else{
-        applyDamage(e,dmg,st.el,{id:'none'},{id:'balanced'},player,false);
-        if(!e.dead&&e.type!=='dummy'){
-          e.vx+=fx*(end?12:2); e.vz+=fz*(end?12:2);
-          if(b.stage===1){e.vy=5;e.airY=.08}
-          if(end){e.stunTimer=.52;e.atkTelegraph=0}
-        }
-      }
-      hits++;
-      spawnGPUBurst(e.x-fx*e.rad,e.y+1.3,e.z-fz*e.rad,st.rgb,12,9,26,.25,4,1,{kind:4,c2:st.rgb2});
-    }
-    if(end){
-      const x=player.x+fx*2.8,z=player.z+fz*2.8,y=getTerrainHeight(x,z);
-      spawnShockwave(x,y+.21,z,st.rgb,4,.37);
-      spawnElementalVFX(st.el.id,x,y+.54,z,st.rgb,st.rgb2,1,true);
-      AW_ULTRA.damageRuinsInRadius(x,y,z,4,45,17,st.el.id);
-    }
-    if(hits){
-      b.power=1.65;
-      player.mp=Math.min(player.maxMp,player.mp+(end?9:4));
-      AW_MASTERY.addUltCharge(end?7:3);
-      spawnFloat(player.x,player.y+2.7,player.z,end?'FINISH · CAST +30%':'CUT '+(b.stage+1)+' · CAST +30%',st.hex2,14);
-      triggerHitStop(end?.068:.028,.26,.34,0,.14);
-    }
-  }
-  if(b.age>=b.duration)b.active=false;
+  for(let i=b.bursts.length-1;i>=0;i--)if((b.bursts[i].age+=dt)>.31)b.bursts.splice(i,1);
+  const prev=b.next;
+  b.power=Math.max(0,b.power-dt);b.next=Math.max(0,b.next-dt);
+  if(prev&&!b.next)AW_MASTERY.updateDockUI();
+  b.focus=Math.max(0,b.focus-dt);b.kick=Math.max(0,b.kick-4.5*dt);
+  if(player.dashTimer>0||charging||pendingCasts.length){b.active=false;return}
+  if(!b.active&&(b.buffer||b.held)&&player.castAnim<.18)startStrike(b);
+  if(!b.active)return;
+  // Show exact contact during hit-stop even if a slow frame crossed the beat.
+  b.age+=dt;b.frame=b.age;
+  if(!b.landed&&b.age>=b.contact){b.landed=true;b.frame=b.contact;strikeImpact(b)}
+  if(b.echo&&!b.second&&b.age>=b.echo){b.second=true;b.frame=b.echo;strikeImpact(b)}
+  if(b.age>=b.duration){b.active=false;if(!b.connected){b.next=0;AW_MASTERY.updateDockUI()}}
+}
+// The blade crosses the aim axis at contact, then follows through.
+function bladeArc(b,time){
+  const span=Math.min(.112,b.contact*.83);
+  const first=smoothStep01(.5+(time-b.contact)/(b.echo?Math.min(span*2,b.echo-b.contact):span*2));
+  const second=b.echo?smoothStep01(.5+(time-b.echo)/Math.min(.20,b.echo-b.contact)):0;
+  return first-second;
+}
+function spinAngle(b,t){
+  if(t<b.contact)return .8*Math.sin(Math.PI*clamp(t/b.contact,0,1));
+  if(t>=b.echo)return -2*Math.PI-.67*Math.sin(Math.PI*clamp((t-b.echo)/(b.duration-b.echo),0,1));
+  return -2*Math.PI*(t-b.contact)/(b.echo-b.contact);
 }
 function poseBlade(p,arms){
-  const b=blade,t=b.age/b.duration,d=b.age/b.contact;
-  const w=smoothStep01(t/.19)*(1-smoothStep01((t-.65)/.35));
-  const arc=smoothStep01((d-.42)/1.19), side=b.stage===1?-1:1;
-  const sweep=side*(1-2*arc);
-  if(b.stage===2){
-    arms(w,.33,1.96-1.02*arc,.22+.45*arc,-.03,1.68-.71*arc,.53,-.84+3.01*arc,.27-.43*arc);
-    p.crouch+=.34*w*arc;p.lean+=w*(-.24+.77*arc);
-    p.lift+=reduceCastMotion.matches?0:.39*w*Math.sin(Math.PI*smoothStep01(d));
-    p.knee+=w*(1-arc);
+  const b=blade,t=b.frame/b.duration,a=bladeArc(b,b.frame);
+  const w=smoothStep01(b.frame/(b.contact*.64))*smoothStep01((1-t)/.27);
+  const plunge=b.move==='slam'||b.move==='dive',jab=b.move==='jab'||b.move==='pierce';
+  const turn=b.move==='spin',low=b.move==='sweep';
+  const swing=(1-2*a)*(low||b.move==='back'?-1:1);
+  const thrust=Math.sin(Math.PI*a);
+  let pitch=1.55+.48*swing,roll=swing*1.03;
+  if(b.move==='cross')pitch=1.55+.81*swing*Math.cos(Math.PI*clamp((b.frame-b.contact)/(b.echo-b.contact),0,1));
+  if(turn){
+    p.turn+=spinAngle(b,b.frame);
+    roll=0;pitch=1.58;
+    p.bank+=.26*w*Math.cos(t*6.28);
+  }else if(plunge||b.move==='rise'){
+    const up=plunge?1-a:a;
+    pitch=2.53-up*2.5;roll=.12*swing;
+    const leap=plunge?Math.sin(Math.PI*smoothStep01(b.frame/b.contact)):a;
+    if(!reduceCastMotion.matches)p.lift+=w*leap*(b.move==='dive'?1.65:b.cs.id==='archon'?.76:.72);
+    p.knee+=leap*w;p.lean+=w*(.59-.93*up);p.crouch+=.29*w*(1-up);
+  }else if(jab){
+    pitch=1.55;roll=(1-thrust)*.64;
+    p.lean+=w*(.61*thrust-.18);p.turn+=w*(.61-.89*thrust);
+    p.crouch+=w*(b.move==='pierce'?.24:.12);
   }else{
-    arms(w,.31+.49*sweep,1.38+side*(.42-.84*arc),.26+.5*Math.sin(arc*Math.PI),
-      -.69+.14*sweep,1.24+.25*sweep,.1-.37*sweep,1.48-.64*side*sweep,1.22*sweep);
-    p.turn+=w*sweep*.84;p.bank+=w*sweep*.29;p.side+=.21*sweep*w;
-    p.crouch+=w*(.18-.12*sweep);p.bodyTwist+=.35*w*sweep;
+    p.turn+=w*swing*.96;p.bank+=w*swing*(low?.39:.23);p.bodyTwist+=w*swing*.24;
+    p.crouch+=w*(low?.31:.12);p.side+=swing*w*.24;
   }
-  p.step+=.29*w;p.clothLift+=w*.53;p.hairWhip+=w*.22;
+  const height=plunge||b.move==='rise'?1.46+.56*Math.cos(pitch):low?.91:1.37;
+  arms(w,.28+.46*roll,height,jab?-.18+1.25*thrust:.83-.42*Math.abs(roll),
+    plunge?-.06:-.68,plunge?height-.15:1.1+.38*swing,plunge?.54:jab?.65-thrust:-.4*swing,pitch,roll);
+  p.step+=w*(jab?.44:.28);p.clothLift+=w*.69;p.hairWhip+=w*.36;
 }
 
 function castSpell(slotIdx, isEcho = false, chargeBoost = 0) {
@@ -9295,7 +9359,7 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
       showToast('Low mana — wait or shatter a blue Geode!');
       return;
     }
-    blade.active=false;blade.buffer=false;blade.power=0;
+    blade.active=false;blade.buffer=false;blade.power=blade.next=blade.focus=0;
     player.mp -= cost;
     if (slotIdx >= 0) player.castCd[slotIdx] = player.castCdTotal[slotIdx] = st.cd;
     const type = st.fireTornado ? 'fire_tornado' : st.form.id;
@@ -9703,9 +9767,7 @@ function triggerInteract() {
   }
 }
 
-// ============================================================
 // 10. INPUT (KEYBOARD + MOUSE + MULTI-TOUCH PHONE CONTROLS)
-// ============================================================
 const keys = {};
 const isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 if (isTouchDevice) document.body.classList.add('touch-mode');
@@ -9728,7 +9790,7 @@ function clearAllInputs() {
   if (typeof joyKnob !== 'undefined' && joyKnob) joyKnob.style.transform = 'translate(0, 0)';
   if (typeof dragPtrId !== 'undefined') dragPtrId = null;
   if (typeof gDrawing !== 'undefined') gDrawing = false;
-  ['btn-cast', 'btn-jump', 'btn-dash', 'btn-lock'].forEach(id => {
+  ['btn-strike','btn-cast', 'btn-jump', 'btn-dash', 'btn-lock'].forEach(id => {
     const btn = document.getElementById(id);
     if (btn) btn.classList.remove('pressed');
   });
@@ -9952,9 +10014,7 @@ function getMoveVector() {
   return { wx: wl > 0.001 ? wx/wl : 0, wz: wl > 0.001 ? wz/wl : 0, len: clamp(len, 0, 1) };
 }
 
-// ============================================================
 // 11. SIMULATION UPDATE LOOP
-// ============================================================
 let simTime = 0;
 
 function retireProjectile(index) {
@@ -10051,9 +10111,18 @@ function update(dt) {
 
     if(blade.active){
       player.yaw=blade.yaw;
-      const lunge=blade.step*6*Math.sin(Math.PI*clamp(blade.age/blade.contact,0,1));
-      player.vx+=Math.sin(blade.yaw)*lunge*dt*12;
-      player.vz+=Math.cos(blade.yaw)*lunge*dt*12;
+      const stride=blade.contact*.84;
+      const lunge=blade.step*(smoothStep01(blade.age/stride)-smoothStep01((blade.age-dt)/stride));
+      player.x+=Math.sin(blade.yaw)*lunge;
+      player.z+=Math.cos(blade.yaw)*lunge;
+      // Cap forward input at striking distance. Keep strafing and retreats free.
+      const foe=blade.targeted;
+      if(foe&&!foe.dead&&foe.state!=='dying'){
+        const dx=foe.x-player.x,dz=foe.z-player.z,d=Math.hypot(dx,dz)||1;
+        const advance=(dx*player.vx+dz*player.vz)/d;
+        const excess=Math.max(0,advance-Math.max(0,d-foe.rad-1.36)/Math.max(dt,.001));
+        player.vx-=dx/d*excess;player.vz-=dz/d*excess;
+      }
     }
     // Jump & Arcane Glide
     const glideHeld = (keys[' '] || touchJumpHeld) && !player.grounded && player.vy < 0;
@@ -10146,7 +10215,7 @@ function update(dt) {
   // A damped shoulder view keeps the caster readable during a normal tap.
   // Leave aiming, collision, studio and the separate Special Cast camera alone.
   const castView = !charStudioOpen && !AW_CINEMA.isActive() && !reduceCastMotion.matches;
-  const framing = !castView ? 0 : charging ? .98 :
+  const framing = !castView ? 0 : (blade.active&&blade.targeted)||blade.focus>.2 ? 1 : charging ? .98 :
     player.castAnim > 0 ? smoothStep01(player.castAnim / .42) : 0;
   const rate = framing > (cam.castFocus || 0) ? 8 : 5;
   cam.castFocus = castView ? lerp(cam.castFocus || 0,framing,1-Math.exp(-rate*dt)) : 0;
@@ -10156,9 +10225,15 @@ function update(dt) {
   const baseY = charStudioOpen ? (player.y + 1.48) : (player.y + 2.1);
   const focus = cam.castFocus;
   const range = cam.dist - Math.min(Math.max(cam.dist-6.3,0),cam.dist*.248)*focus;
-  const shoulder = focus*(canvas.clientWidth < canvas.clientHeight ? .62 : 1.25);
-  let cx = player.x + Math.sin(cam.yaw)*cp*range + Math.cos(cam.yaw)*shoulder;
-  let cz = player.z + Math.cos(cam.yaw)*cp*range - Math.sin(cam.yaw)*shoulder;
+  // Swing to the flank to separate the two silhouettes. Leave aim yaw intact.
+  const close=blade.focus>.19||(blade.active&&blade.targeted);
+  const portrait=canvas.clientWidth<canvas.clientHeight;
+  const sideView=close&&!charging&&player.castAnim<=0;
+  cam.duel=castView?lerp(cam.duel||0,sideView?1:0,1-Math.exp(-(sideView?10:6)*dt)):0;
+  const shoulder=focus*(portrait?.62:1.25)*(1-cam.duel);
+  const orbit=cam.yaw+cam.duel*(portrait?.56:.98);
+  let cx = player.x + Math.sin(orbit)*cp*range + Math.cos(cam.yaw)*shoulder;
+  let cz = player.z + Math.cos(orbit)*cp*range - Math.sin(cam.yaw)*shoulder;
   let cy = baseY + sp*range - .43*focus;
   cam.shoulder = shoulder;
   const camGround = getTerrainHeight(cx, cz) + (charStudioOpen ? 0.85 : 1.1);
@@ -10198,6 +10273,7 @@ function update(dt) {
     }
     e.strikeTime = Math.max(0, (e.strikeTime || 0) - dt);
     e.hitFlash = Math.max(0, e.hitFlash - dt * 4.5);
+    if(!e.hitFlash)e.recoilSide=0;
     e.hitStagger = Math.max(0, (e.hitStagger || 0) - dt * 3.8);
     if (e.statusTimer > 0) {
       e.statusTimer -= dt;
@@ -11578,9 +11654,7 @@ function gainXp(amt) {
   }
 }
 
-// ============================================================
 // 12. WEBGL RENDERER
-// ============================================================
 const projMat = m4.create(), viewMat = m4.create(), vpMat = m4.create(), modelMat = m4.create(), normMat = new Float32Array(9);
 
 function extractNormalMat(m) {
@@ -12442,17 +12516,47 @@ function drawArts(right,up) {
     anchor(a.x,cy,a.z,a.yaw,r,.74*fade,a.st.rgb,a.st.rgb2);
     pattern(a.id,clock,u);
   }
-  // Tapered ink arcs and contact sparks for the three attack planes.
-  if(blade.active && artCount+1100<artVerts.length){
-    const b=blade,t=b.age/b.contact,sign=b.stage===1?-1:1;
-    const k=smoothStep01((t-.46)/1.16);
-    const power=smoothStep01((t-.44)/.45)*(1-smoothStep01((t-1.17)/.88));
-    anchor(player.x,player.y+1.27,player.z,b.yaw,1,power,b.st.rgb,b.st.rgb2);
-    for(let j=0;j<3;j++)for(let i=0;i<=20;i++){
-      const f=i/20, arc=(k-.5-(1-f)*.72)*2.7, a=-sign*arc;
-      const rr=3.34-j*.23;
-      if(b.stage===2)point(i,20,(j-1)*.14,-rr*sin(arc),rr*cos(arc),.34-j*.08,j?accent:primary);
-      else point(i,20,rr*sin(a),.39*a-.14*j,rr*cos(a),.33-j*.09,j?accent:primary);
+  // Swept edges, plus world-space impact stars that stay behind on recoil.
+  if(blade.active&&artCount+1580<artVerts.length){
+    const b=blade,spin=b.move==='spin',jab=b.move==='jab'||b.move==='pierce';
+    const rise=b.move==='rise',drop=b.move==='slam'||b.move==='dive';
+    const main=b.second?b.echo:b.contact;
+    const strength=smoothStep01((b.frame-b.contact*.34)/.07)*smoothStep01((b.duration-b.frame)/.13);
+    anchor(player.x,player.y+1.28,player.z,b.yaw,1,strength,b.cs.col,b.cs.col2);
+    for(let j=0;j<4;j++)for(let i=0;i<=21;i++){
+      const f=i/21,time=b.frame-(1-f)*(spin?.19:b.echo?.098:.145);
+      const a=bladeArc(b,time),r=(b.stage===2?4.08:3.28)-.18*j;
+      let theta=(1-2*a)*(b.move==='back'||b.move==='sweep'?-1:1)*2.02;
+      let h=theta*.33+.09*j;
+      if(b.move==='cross')h*=-Math.cos(Math.PI*clamp((time-b.contact)/(b.echo-b.contact),0,1));
+      if(spin){theta=spinAngle(b,time);h=.38*sin(theta*2)-.18*j}
+      if(b.move==='sweep')h=-.54+.32*cos(theta)+.08*j;
+      const col=j===0?accent:primary,w=j===1?.62:j===3?.07:.19;
+      if(jab){
+        const t=f*6+b.frame*26+j*1.57;
+        point(i,21,.37*cos(t),.37*sin(t),f*(b.move==='pierce'?5.94:3.7)*smoothStep01(b.frame/main),w*.57,col);
+      }else if(drop||rise){
+        const v=(.5-a)*2.7*(rise?-1:1);
+        point(i,21,(j-1)*.16+.21*v,r*sin(v)+.34,r*cos(v),w,col);
+      }else point(i,21,r*sin(theta),h,r*cos(theta),w,col);
+    }
+  }
+  for(const m of blade.bursts){
+    if(artCount+1750>artVerts.length)break;
+    const u=m.age/(m.end?.31:.22);
+    if(u>=1)continue;
+    const r=(m.end?2.7:1.52)*(.44+.72*(1-(1-u)**3));
+    anchor(m.x,m.y,m.z,cam.yaw,r,1-u*u,m.cs.col,m.cs.col2);
+    for(let j=0;j<(low?9:16);j++){
+      const a=j*2.4+m.side*.54,dx=cos(a),dy=sin(a);
+      for(let i=0;i<=3;i++){
+        const d=(u*.7+i/3)*(j<2?1.38:.4+.4*sin(j*18.3)**2);
+        point(i,3,dx*d,dy*d,-.23*d,j<2?.21:.074,j%3?primary:accent);
+      }
+    }
+    for(let i=0;i<=24;i++){
+      const a=i*TAU/24;
+      point(i,24,.64*cos(a),.64*sin(a),0,.11*(1-u),accent);
     }
   }
   // Orbiting needle particles, drawn in the same strip as the cast.
@@ -13173,6 +13277,12 @@ function drawPlayer(activeEl, _dp) {
   const tipH = 2.48;
   const tipX = stX+dx*tipH, tipY = stY+dy*tipH, tipZ = stZ+dz*tipH;
   sampleCastRig(castPose, lIK.end, tipX, tipY, tipZ);
+  if(blade.active){
+    const r=blade.stage===2?3.29:2.53;
+    const end=[rIK.end[0]+dx*r,rIK.end[1]+dy*r,rIK.end[2]+dz*r];
+    drawBoneSeg(rIK.end,end,.125,.125,blade.cs.col,0,.014,.87);
+    drawBoneSeg([tipX,tipY,tipZ],end,.078,.078,blade.cs.col2,0,0,1);
+  }
 
   if (heroWeaponStyle === 'staff') {
     for (const sgn of [-1, 1]) {
@@ -13332,7 +13442,7 @@ function drawMobRig(e, yaw, wind, recoil, airPitch, flash) {
   const x=e.x+sy*surge, z=e.z+cy*surge, y=e.y+ground;
   const drop = (heavy ? 0.33 : 0.19)*wind + recoil*0.26;
   const pitch = airPitch + attack*0.31 - wind*0.16 - recoil*0.32 + stride*0.08;
-  const roll = (heavy ? 0 : Math.sin(phase)*.11) + Math.sin(e.phase)*recoil*.62 + (wind-attack)*.13;
+  const roll = (heavy ? 0 : Math.sin(phase)*.11) + (e.recoilSide||Math.sin(e.phase))*recoil*.94 + (wind-attack)*.13;
   const detail = (player.x-x)**2 + (player.z-z)**2 < (qualityLevel === 'low' ? 23**2 : 42**2);
   const glow = 0.74 + 0.21*wind + 0.05*Math.cos(phase*2);
   const color = MOB_STRIKES[e.type].color;
@@ -13494,10 +13604,15 @@ function render() {
   const tm = TIME_MODES[timeModeIdx];
   const activeEl = byId(ELEMENTS, spellSlots[player.activeSlot].element);
 
-  const _fov = charStudioOpen ? 46 : (56 + (typeof AW_ZENITH !== 'undefined' ? AW_ZENITH.getFovOffset() : 0));
+  const _fov = charStudioOpen ? 46 : (56 - (reduceCastMotion.matches?0:5*blade.kick**2) + (typeof AW_ZENITH !== 'undefined' ? AW_ZENITH.getFovOffset() : 0));
   m4.perspective(projMat, clamp(_fov, 40, 74) * Math.PI / 180, w / Math.max(1, h), 0.4, 340);
   let eyeX = cam.x + shakeDirX * 0.4, eyeY = cam.y + shakeDirY * 0.35 + recoilOffset * 0.2, eyeZ = cam.z;
   let tgtX = player.x, tgtY = player.y + (charStudioOpen ? 1.48 : 1.85), tgtZ = player.z;
+  if (!charStudioOpen && cam.duel) {
+    tgtX-=Math.sin(cam.yaw)*cam.duel*1.49;
+    tgtZ-=Math.cos(cam.yaw)*cam.duel*1.49;
+    tgtY-=.33*cam.duel;
+  }
   if (!charStudioOpen && cam.shoulder) {
     // Converge on the aim line downrange rather than orbiting the reticle.
     tgtX += Math.cos(cam.yaw)*cam.shoulder*.70;
@@ -14653,9 +14768,7 @@ function render() {
   }
 }
 
-// ============================================================
 // 13. HUD, RADAR & SPELLWEAVE GRIMOIRE UI
-// ============================================================
 const spellBar = document.getElementById('spell-bar');
 function updateSpellBar() {
   const cast = document.getElementById('btn-cast');
@@ -15532,9 +15645,7 @@ document.getElementById('btn-weave').addEventListener('click', () => {
   spawnGPUBurst(player.x, player.y + 1.8, player.z, st.rgb, 28, 9, 48, 0.55, 2, 2);
 });
 
-// ============================================================
 // GESTURE-BASED RUNE CASTING (Custom Runes + ○, —, @, Z, ∧!)
-// ============================================================
 const gestureCanvas = document.getElementById('gesture-canvas');
 const gestureHint = document.getElementById('gesture-hint');
 const gCtx = gestureCanvas.getContext('2d');
@@ -15735,9 +15846,7 @@ document.getElementById('btn-play-fs').addEventListener('click', () => {
   closeCharStudio();
 });
 
-// ============================================================
 // CHARACTER DESIGN STUDIO CONTROLLER (First Screen & Press C)
-// ============================================================
 function renderCharStudio() {
   const nameIn = document.getElementById('hero-name-input');
   if (nameIn && document.activeElement !== nameIn) nameIn.value = heroName;
@@ -15839,6 +15948,13 @@ function closeCharStudio() {
   const nameIn = document.getElementById('hero-name-input');
   if (nameIn && nameIn.value.trim()) heroName = nameIn.value.trim().slice(0, 18);
   const firstEntry = !started;
+  if(firstEntry&&Object.prototype.hasOwnProperty.call(bladeStyles,new URLSearchParams(location.search).get('duel'))){
+    const foe=enemies.find(e=>e.type==='golem');
+    if(foe){
+      player.x=foe.x;player.z=foe.z+4.6;player.y=getTerrainHeight(player.x,player.z);
+      player.yaw=Math.PI;lockedEnemy=foe;
+    }
+  }
   charStudioOpen = false;
   studioPose = 'idle';
   started = true;
@@ -15854,7 +15970,7 @@ function closeCharStudio() {
   cam.targetDist = 10.25;
   audio.playChime([392, 523, 659]);
   showToast(firstEntry
-    ? (originalPreviewSlot ? `${spellSlots[0].name} ready · Tap CAST or press 1` : `Hold STRIKE or J · Hit, then CAST for +30% · ⚔ marks bosses`)
+    ? (originalPreviewSlot ? `${spellSlots[0].name} ready · Tap CAST or press 1` : `Hold STRIKE / J · Switch style mid-chain for +20% · CAST after hit +30%`)
     : `${heroName}'s look saved!`);
 }
 
@@ -15899,11 +16015,9 @@ cam.pitch = studioCamPitch;
 cam.dist = studioCamDist;
 cam.targetDist = studioCamDist;
 
-// ============================================================
 // 14. AETHERWEAVE ULTRA ENGINE — GPU PARTICLES, WEATHER,
 //     AURORA, RIBBONS, DESTRUCTIBLE RUINS, ECOSYSTEM,
 //     BOSS GUARDIANS, COMBO SYSTEM & AMBIENT AUDIO
-// ============================================================
 const AW_ULTRA = (() => {
   'use strict';
 
@@ -15994,11 +16108,9 @@ const AW_ULTRA = (() => {
     }
   }
 
-  // ============================================================
   // 14A. STATELESS GPU VERTEX-SIMULATED PARTICLE SWARM (16,384 PTS)
   //      All physics, curl turbulence, force-field attraction,
   //      heightmap bounce, size curves & color ramps run on GPU!
-  // ============================================================
   const GPU_SWARM_VS = `${FPREC}
     attribute vec4 aOrigin;   // xyz = birth pos, w = birthTime
     attribute vec4 aVel;      // xyz = initial velocity, w = lifetime
@@ -16244,10 +16356,8 @@ const AW_ULTRA = (() => {
     }
   `;
 
-  // ============================================================
   // 14B. PERSISTENT GPU WEATHER LAYER (4,096 ZERO-CPU PARTICLES!)
   //      Toroidal GPU box wrapped seamlessly around camera/player!
-  // ============================================================
   const GPU_WEATHER_VS = `${FPREC}
     attribute vec4 aSeed;     // xyz = random 0..1 box offset, w = speed/size seed
 
@@ -16371,9 +16481,7 @@ const AW_ULTRA = (() => {
     }
   `;
 
-  // ============================================================
   // 14C. MULTI-CURTAIN AURORA BOREALIS SKY SHADER
-  // ============================================================
   const AURORA_VS = `${FPREC}
     attribute vec3 aPos;
     attribute vec2 aUV;
@@ -16410,9 +16518,7 @@ const AW_ULTRA = (() => {
     }
   `;
 
-  // ============================================================
   // 14D. CAMERA-FACING ENERGY RIBBON TRAIL SHADER
-  // ============================================================
   const RIBBON_VS = `${FPREC}
     attribute vec3 aPos;
     attribute vec2 aUV;
@@ -16444,9 +16550,7 @@ const AW_ULTRA = (() => {
     }
   `;
 
-  // ============================================================
   // 14E. TERRAIN-HUGGING SHOCKWAVE & BOSS TELEGRAPH RING SHADER
-  // ============================================================
   const TRING_VS = `${FPREC}
     attribute vec2 aGrid; // local -1..1 disc quad
     uniform mat4 uVP;
@@ -16952,10 +17056,8 @@ const AW_ULTRA = (() => {
     });
   }
 
-  // ============================================================
   // 14F. DESTRUCTIBLE MULTI-PART ARCHITECTURAL RUINS &
   //      STRUCTURAL COLLAPSE RIGID-BODY PHYSICS ENGINE
-  // ============================================================
   const RUIN_BLOCK_MAX = 420;
   const ruinStructures = [];
   const ruinBlocks = [];
@@ -17442,9 +17544,7 @@ const AW_ULTRA = (() => {
     }
   }
 
-  // ============================================================
   // ARCHITECTURAL STRUCTURE BUILDERS
-  // ============================================================
 
   // 1. Four-Tier Sandstone Watchtower with Pillars, Lintels, Battlements & Brazier!
   function spawnWatchtower(x, z, yaw = 0, sc = 1.0) {
@@ -18177,11 +18277,9 @@ const AW_ULTRA = (() => {
     return { intact, fallen, total, intactStructs, totalStructs: ruinStructures.length, shards: ruinShards.length };
   }
 
-  // ============================================================
   // 14G. LIVING BIOME ECOSYSTEM — KOI FISH, BUTTERFLIES,
   //      SPIRIT FOXES & STAGS, WILDFLOWERS, GLOW MUSHROOMS
   //      & MONSOON SKY LANTERNS
-  // ============================================================
   const koiSchool = [];
   const butterflies = [];
   const spiritCreatures = [];
@@ -18781,11 +18879,9 @@ const AW_ULTRA = (() => {
     }
   }
 
-  // ============================================================
   // 14H. COLOSSAL MULTI-PART BIOME BOSS GUARDIANS
   //      3-Phase AI, Terrain-Hugging Danger Telegraphs,
   //      Phase-Shift Explosions, Boss Health Bar & Death Shower
-  // ============================================================
   const BOSS_DEFS = {
     rose_knight:{name:'Vesper, Thorn Knight',short:'Vesper',elId:'darkness',hp:780,scale:2.05,speed:6.4,
       bodyCol:[.25,.08,.22],armorCol:[.51,.21,.39],coreCol:[1,.14,.34],glowCol:[1,.7,.87],
@@ -19195,6 +19291,7 @@ const AW_ULTRA = (() => {
         }
       }
       if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt * 3.8);
+      else b.recoilSide=0;
       if (b.stagger > 0) b.stagger = Math.max(0, b.stagger - dt * 2.5);
       if (b.staggerBreakTimer > 0) {
         b.staggerBreakTimer = Math.max(0, b.staggerBreakTimer - dt);
@@ -19383,8 +19480,8 @@ const AW_ULTRA = (() => {
       }
 
       // Armored Head + Crown Horns!
-      const hx = b.x + sy * 0.16 * s;
-      const hz = b.z + cy * 0.16 * s;
+      const hx = b.x + (sy*.16+cy*.27*b.hitFlash*(b.recoilSide||0))*s;
+      const hz = b.z + (cy*.16-sy*.27*b.hitFlash*(b.recoilSide||0))*s;
       const hy = by + (1.02-.35*impact-.18*b.hitFlash)*s;
       m4.trs(tmpMat, hx, hy, hz, 0, b.yaw, 0, 0.52 * s, 0.54 * s, 0.52 * s);
       drawMesh(MESH.sphere, tmpMat, def.armorCol, 0.14, b.hitFlash, 1.0, 0, 2, 0.35, 0.022);
@@ -19475,10 +19572,8 @@ const AW_ULTRA = (() => {
     }
   }
 
-  // ============================================================
   // 14I. COMBO / STYLE RANK ENGINE (D -> C -> B -> A -> S -> SS -> SSS)
   //      Tracks spell hits, fusions, collapses, geodes & boss kills!
-  // ============================================================
   const COMBO_RANKS = [
     { key: 'D',   min: 1,   label: 'Spark',        mpMul: 1.00, grad: 'linear-gradient(180deg, #e2e8f0, #94a3b8)', notes: [392, 494] },
     { key: 'C',   min: 5,   label: 'Conjurer',     mpMul: 1.12, grad: 'linear-gradient(180deg, #bae6fd, #38bdf8)', notes: [440, 554] },
@@ -19599,16 +19694,14 @@ const AW_ULTRA = (() => {
       rankEl.style.backgroundImage = rk.grad;
     }
     if (countEl) countEl.textContent = `${comboState.hits} HIT${comboState.hits === 1 ? '' : 'S'}`;
-    if (labelEl) labelEl.textContent = `${rk.label} · ${rk.mpMul.toFixed(1)}× MP`;
+    if (labelEl) labelEl.textContent = blade.next>0 ? blade.label+(blade.confirmed===2?' · FINISH!':'') : `${rk.label} · ${rk.mpMul.toFixed(1)}× MP`;
     if (fillEl) {
       fillEl.style.width = `${ultraClamp((comboState.timer / comboState.maxTimer) * 100, 0, 100).toFixed(1)}%`;
     }
   }
 
-  // ============================================================
   // 14J. DASH AFTERIMAGE GHOSTS, ENERGY RIBBON TRAILS &
   //      SANDBOX METEORS / FORCE-FIELD SINGULARITIES
-  // ============================================================
   const ghostSpawnState = { cd: 0, trail: null };
   const ultraMeteors = [];
   const ultraForceFields = [];
@@ -19826,9 +19919,7 @@ const AW_ULTRA = (() => {
     }
   }
 
-  // ============================================================
   // 14K. ELEMENTAL TERRAIN CHEMISTRY & LIVE WEATHER DRIVER
-  // ============================================================
   let chemTick = 0;
   let starfallTimer = 1.6;
   let auroraFlash = 0;
@@ -19928,9 +20019,7 @@ const AW_ULTRA = (() => {
     }
   }
 
-  // ============================================================
   // 14L. AMBIENT WEB AUDIO SYNTHESIZER & PROCEDURAL FOLEY
-  // ============================================================
   const ambAudio = {
     started: false,
     rainGain: null,
@@ -20112,9 +20201,7 @@ const AW_ULTRA = (() => {
     }
   }
 
-  // ============================================================
   // 14M. GPU FORCE-FIELD SYNC, SANDBOX SHOWCASES & UI WIRING
-  // ============================================================
   function syncGPUForceFields() {
     fieldUniformData.fill(0);
     fieldParamData.fill(0);
@@ -20345,12 +20432,10 @@ const AW_ULTRA = (() => {
     });
   }
 
-  // ============================================================
   // 14O. AMBIENT LANDMARK ATMOSPHERIC GPU FX & WATER MIST
   //      Living ember plumes on Watchtower beacons, cyan motes on
   //      Mana Geodes, violet wisps on the Obsidian Obelisk, and
   //      drifting low mist over Azure Basin in Monsoon/Thunder!
-  // ============================================================
   let ambientFxTimer = 0;
 
   function updateAmbientLandmarkFX(dt) {
@@ -20446,9 +20531,7 @@ const AW_ULTRA = (() => {
     });
   }
 
-  // ============================================================
   // 14N. RENDER PIPELINE, LIFECYCLE HOOKS & PUBLIC API
-  // ============================================================
   let initialized = false;
   let compassTimer = 0;
 
@@ -20870,7 +20953,6 @@ const AW_ULTRA = (() => {
   };
 })();
 
-// ============================================================
 // 15. AETHERWEAVE ZENITH ENGINE
 //     - Branching Arcane Skill Tree (15 nodes, 3 paths, saved)
 //     - Gribb-Hartmann 6-Plane Frustum Culling
@@ -20878,7 +20960,6 @@ const AW_ULTRA = (() => {
 //     - Dynamic Resolution Scaling (0.62x - 1.00x hysteresis)
 //     - Responsive Controls (Coyote Time + Input Buffers + Air Vault)
 //     - Cinematic Camera Director (FOV Punch, Letterbox, Kill-Cam)
-// ============================================================
 const AW_ZENITH = (() => {
   'use strict';
 
@@ -21819,7 +21900,6 @@ const AW_ZENITH = (() => {
   };
 })();
 
-// ============================================================
 // 16. AETHERWEAVE RADIANCE ENGINE
 //     - Half-Res Temporal Hybrid Path-Traced GI & Bounce Pass
 //     - 5 Live Cinema Color Grading Presets (Lift/Gamma/Gain)
@@ -21827,7 +21907,6 @@ const AW_ZENITH = (() => {
 //     - Continuous Custom-Colored Weapon-Tip Elemental Aura
 //     - Sweeping Valley Wind Streaks & Biome Spirit Motes
 //     - Boss Footstep Tremors & Adaptive Particle Throttling
-// ============================================================
 const AW_RADIANCE = (() => {
   'use strict';
 
@@ -22560,7 +22639,6 @@ const AW_RADIANCE = (() => {
   };
 })();
 
-// ============================================================
 // 17. AETHERWEAVE MASTERY ENGINE
 //     - Combat Styles (Vanguard / Spellblade / Archon)
 //     - Dodge Styles (Shadow Roll / Phase Blink / Thunder Step)
@@ -22568,7 +22646,6 @@ const AW_RADIANCE = (() => {
 //     - 3-Stage Combo Pose Animation & Curved Slash Arcs
 //     - Boss Arena Rush + Stagger/Break Bar
 //     - Fractal Branching Thunder Bolts + Realistic Audio SFX
-// ============================================================
 const AW_MASTERY = (() => {
   'use strict';
 
@@ -22673,7 +22750,7 @@ const AW_MASTERY = (() => {
   const ARENA_ROSTER = ['rose_knight','sky_reaper','cinder_titan', 'frost_colossus', 'storm_archon', 'umbra_sovereign'];
 
   const state = {
-    styleIdx: 0,
+    styleIdx: Math.max(0,COMBAT_STYLES.findIndex(s=>s.id===new URLSearchParams(location.search).get('duel'))),
     dodgeIdx: 0,
     comboStep: 0,
     comboWindow: 0,
@@ -23366,7 +23443,7 @@ const AW_MASTERY = (() => {
 
   // --- 17G. CYCLE & WIRE COMBAT DOCK UI ---
   function cycleCombatStyle() {
-    const _midCombo = state.comboWindow > 0;
+    const _midCombo = state.comboWindow > 0&&!(blade.next&&blade.confirmed);
     state.styleIdx = (state.styleIdx + 1) % COMBAT_STYLES.length;
     const st = getStyle();
     if (_midCombo) {
@@ -23388,7 +23465,7 @@ const AW_MASTERY = (() => {
     } else {
       if (audio && audio.playChime) audio.playChime([440, 554, 659]);
       if (typeof AW_ULTRA !== 'undefined') AW_ULTRA.spawnTerrainRing(player.x, player.z, 3.8, st.col, 0.45, 2, 1.0);
-      if (typeof showToast === 'function') showToast(`Style: ${st.fullName} — ${st.desc}`);
+      if(typeof showToast==='function')showToast((blade.next&&blade.confirmed?'LINK +20% · ':'')+bladeStyles[st.id].map(m=>m[0]).join(' → '));
     }
     updateDockUI();
   }
@@ -23416,15 +23493,15 @@ const AW_MASTERY = (() => {
     const compact = document.body.classList.contains('touch-mode');
     const styleButton = document.getElementById('aw-btn-style');
     styleButton.style.setProperty('--style-color',rgbToHex(cs.col));
-    styleButton.title = `${cs.fullName} (Q) · ${cs.desc}`;
+    styleButton.title = `${cs.fullName} (Q) · ${bladeStyles[cs.id].map(m=>m[0]).join(' → ')} · ${cs.desc}`;
     if (sLbl) sLbl.textContent = compact ? (cs.id === 'frost' ? 'Frost' : cs.name) : `${cs.icon} ${cs.name}`;
     if (dLbl) dLbl.textContent = compact ? dg.name : `${dg.icon} ${dg.name}`;
     if (uFill) uFill.style.width = `${Math.round(state.ultCharge)}%`;
     if (uBtn) uBtn.classList.toggle('ready', state.ultCharge >= 100);
     if (uLbl) uLbl.textContent = state.ultCharge >= 100 ? 'ULT READY' : `Ult ${Math.round(state.ultCharge)}%`;
     if (aLbl) aLbl.textContent = state.arenaActive ? `Wave ${state.arenaWave + 1}/4` : (compact ? 'Boss' : '⚔ Boss Fight');
-    const hits = state.comboWindow > 0 ? (state.comboStep || 3) : 0;
-    if (tag) tag.textContent = state.counterReady ? 'Counter 1.75×!' :
+    const hits = blade.next>0 ? blade.confirmed||3 : state.comboWindow > 0 ? (state.comboStep || 3) : 0;
+    if (tag) tag.textContent = blade.next>0 ? blade.label : state.counterReady ? 'Counter 1.75×!' :
       hits === 3 ? 'Finisher!' : hits === 2 ? 'Finisher ready' : hits ? 'Chain 1 / 3' : cs.fullName;
     for (let i = 0; i < 3; i++) {
       const pip = document.getElementById(`aw-pip-${i}`);
@@ -23566,6 +23643,7 @@ const AW_MASTERY = (() => {
     playFireRoar,
     playPerfectDodge,
     playStaggerBreak,
+    updateDockUI,
     getStyle,
     getDodge,
     getDmgMul,
@@ -23593,10 +23671,8 @@ AW_ULTRA.init();
 AW_ZENITH.init();
 AW_RADIANCE.init();
 
-// ============================================================
 // 18. AETHERWEAVE CINEMA — SPECIAL CAST CUTSCENES, SPOTLIGHT
 //     CAMERA DIRECTOR & ELEMENT-SPECIFIC CAST CHOREOGRAPHY
-// ============================================================
 const AW_CINEMA = (() => {
   'use strict';
 
