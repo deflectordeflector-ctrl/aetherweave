@@ -21,6 +21,7 @@ const bladeStyles={
 };
 const blade={active:false,power:0,next:0,step:0,stage:-1,held:false,buffer:false,age:0,focus:0,kick:0,bursts:[]};
 function resetBlade(){
+  endScene();blade.rift=blade.dashPointer=null;blade.dashHold=false;
   blade.bursts.length=0;
   blade.riposte=blade.scar=null;stopPhase();
   if(blade.canParry){blade.canParry=false;const btn=document.getElementById('btn-strike');btn.classList.remove('guard');btn.textContent='STRIKE';}
@@ -162,6 +163,7 @@ function updateBlade(dt){
   if(!started||charStudioOpen||grimoireOpen||AW_CINEMA.isActive()||AW_ZENITH.isSkillModalOpen()){
     resetBlade();return;
   }
+  if(b.rift&&(b.rift.age+=dt)>.67)b.rift=null;
   if(b.wave&&(b.wave.age+=dt)>.73)b.wave=null;
   if(b.scar&&(b.scar.age+=dt)>.52)b.scar=null;
   if(!AW_MASTERY.getDebugStats().dashAttackReady)b.usedRush=false;
@@ -175,7 +177,14 @@ function updateBlade(dt){
   if(player.dashTimer>0||charging||pendingCasts.length){
     stopPhase();b.active=false;b.riposte=null;b.loft=0;return;
   }
-  if(!b.active&&(b.buffer||b.held)&&player.castAnim<.18)startStrike(b);
+  if(!b.active&&(b.buffer||b.held||b.dashHold)&&player.castAnim<.18){
+    const counter=!b.riposte&&counterTarget();
+    if(counter){
+      if(AW_MASTERY.getDodgePose())return;
+      beginScene(counter,false);
+    }else startStrike(b);
+  }
+  if(b.scene)return tickScene(b,dt);
   if(!b.active)return;
   if(b.phase&&tickPhase(b,dt))return;
   // Show exact contact during hit-stop even if a slow frame crossed the beat.
@@ -202,6 +211,7 @@ function spinAngle(b,t){
   return -2*Math.PI*(t-b.contact)/(b.echo-b.contact);
 }
 function poseBlade(p,arms){
+  if(blade.scene)return scenePose(p,arms);
   if(blade.phase)return phasePose(p,arms);
   if(blade.special)return poseTide(p,arms);
   if(duelArt(blade))return martialPose(p,arms,blade);
@@ -340,6 +350,7 @@ function forgeSaber(){
   MESH.tideEdge=edge.build();MESH.tideGrip=hilt.build();
 }
 function drawSabers(b,right,left,yaw,pitch,roll){
+  if(b.scene)return sceneBlades(b,right,left,yaw,pitch,roll);
   if(!b.phase&&duelArt(b)&&b.move!=='riposte')return duelWeapon(b,right,left,yaw,pitch,roll);
   if(!MESH.tideEdge)forgeSaber();
   const dual=b.special||b.cs.id==='spellblade'||b.cs.id==='reaver';
@@ -438,12 +449,16 @@ function canPhase(e){
     Math.hypot(e.x-player.x,e.z-player.z)<e.rad+3.8&&Math.abs(e.y-player.y)<3+e.rad;
 }
 function burstReady(){
+  if(blade.scene)return false;
+  if(breakTarget())return true;
   const b=blade;
   return !b.infused&&!!(b.phase?!b.phase.fired:
     b.next>0&&b.confirmed===2&&b.stage===1&&canPhase(b.last)&&!b.rush);
 }
 function queueBurst(){
   if(!burstReady()||charging||charStudioOpen||grimoireOpen||AW_CINEMA.isActive()||AW_ZENITH.isSkillModalOpen())return;
+  const foe=breakTarget();
+  if(foe){beginScene(foe,true);return;}
   blade.infused=computeSpellStats(spellSlots[player.activeSlot]);
   if(!blade.phase)blade.buffer=true;
   audio.combatCue('draw',player,'tide');
@@ -451,11 +466,18 @@ function queueBurst(){
 }
 function showBurstPrompt(){
   const active=burstReady();
-  if(blade.prompt===active)return;
-  blade.prompt=active;
+  const mode=active?(breakTarget()?'FINISH':'BURST'):'';
+  if(blade.prompt===mode)return;
+  blade.prompt=mode;
+  document.body.classList.toggle('execute-ready',mode==='FINISH');
+  const button=document.getElementById('btn-burst');
+  button.textContent=mode||'BURST';
+  button.setAttribute('aria-label',mode==='FINISH'?'Eclipse Verdict':'Element Burst');
+  document.getElementById('burst-key').textContent=mode==='FINISH'?'H · ECLIPSE VERDICT':'H · ELEMENT BURST';
   document.body.classList.toggle('burst-ready',active);
 }
 function stopPhase(){
+  endScene();
   if(blade.infused&&!blade.phase)blade.buffer=false;
   blade.phase=blade.infused=null;
   if(blade.confirmed===2)blade.next=0;
@@ -716,7 +738,7 @@ function duelWeapon(b,right,left,yaw,pitch,roll){
 }
 function martialTrails(anchor,point,low){
   const b=blade;
-  if(!b.active||b.phase||!duelArt(b)||b.move==='fall')return;
+  if(!b.active||b.phase||b.scene||!duelArt(b)||b.move==='fall')return;
   const t=b.frame,cs=b.cs,n=low?14:25;
   const spear=cs.id==='lance',riposte=b.move==='riposte';
   const round=['pole','hook','heel'].includes(b.move);
@@ -752,7 +774,7 @@ function martialTrails(anchor,point,low){
 
 // A fresh press in the gold window can interrupt a blade, never a spell.
 function parryTarget(){
-  if(!started||charStudioOpen||grimoireOpen||player.dashTimer>0||charging||pendingCasts.length||blade.phase||
+  if(blade.scene||!started||charStudioOpen||grimoireOpen||player.dashTimer>0||charging||pendingCasts.length||blade.phase||
      !player.grounded||AW_CINEMA.isActive()||AW_ZENITH.isSkillModalOpen())return null;
   return AW_ULTRA.getBosses().find(b=>b.state==='cleave'&&b.stateTimer>.24&&b.stateTimer<=.49&&
     Math.hypot(b.targetX-player.x,b.targetZ-player.z)<4.2&&canPhase(b));
@@ -869,5 +891,204 @@ function bossWeapon(b,hand,s,side,sweep,reach,smash,q){
   }else{
     edge(MESH.crystal,1.39,.39,2.49,.18,def.coreCol,.69);
     edge(MESH.crystal,1.68,.13,2.15,.21,def.glowCol,.93);
+  }
+}
+
+// Context attacks only consume an earned opening. Both follow the world clock.
+const mirrorHits=[.132,.304],eclipseHits=[.228,.409,.754];
+function inReach(e,r){
+  return !!e&&!(e.spawnAnim>.39)&&!e.dead&&e.state!=='dying'&&Math.abs(e.y-player.y)<4+e.rad&&
+    Math.hypot(e.x-player.x,e.z-player.z)<=r+e.rad;
+}
+function breakTarget(){
+  if(blade.scene||blade.phase||blade.infused||player.dashTimer>0||charging||pendingCasts.length||
+    !started||charStudioOpen||grimoireOpen||AW_CINEMA.isActive()||AW_ZENITH.isSkillModalOpen())return null;
+  const ready=e=>e?.def&&e.staggerBreakTimer>.84&&!e.verdictUsed&&inReach(e,4.9);
+  return ready(lockedEnemy)?lockedEnemy:AW_ULTRA.getBosses().find(ready);
+}
+function counterTarget(){
+  if(!AW_MASTERY.getDebugStats().counterReady)return null;
+  if(inReach(lockedEnemy,11))return lockedEnemy;
+  let target=null,best=11;
+  for(const e of enemies.concat(AW_ULTRA.getBosses())){
+    if(!inReach(e,best))continue;
+    const d=Math.hypot(e.x-player.x,e.z-player.z)-e.rad;
+    if(d<best){best=d;target=e}
+  }
+  return target;
+}
+function endScene(){
+  if(!blade.scene)return;
+  blade.scene=null;blade.active=false;
+  document.body.classList.remove('scene-live');
+}
+function beginScene(e,heavy){
+  const b=blade,cs=AW_MASTERY.getStyle();
+  const col=heavy?[1,.29,.07]:[.14,.63,1],edge=heavy?[1,.93,.5]:[.56,1,1];
+  if(heavy)e.verdictUsed=true;
+  else AW_MASTERY.takeCounter();
+  const name=heavy?'Eclipse Verdict':'Mirror Fang';
+  const yaw=Math.atan2(e.x-player.x,e.z-player.z);
+  Object.assign(b,{age:0,frame:0,contact:heavy?.754:.304,duration:heavy?1.07:.528,move:heavy?'verdict':'mirror',
+     active:true,cs,stage:0,name,label:name,targeted:e,final:heavy,focus:heavy?1.37:.87,
+     next:0,buffer:false,step:0,confirmed:0,loft:0,rush:false,connected:false,
+     special:false,echo:0,second:false,parried:true,riposte:null,usedRush:true,
+     yaw,scene:{heavy,e,col,edge,hits:heavy?eclipseHits:mirrorHits,index:0,
+       x:e.x,y:e.y+(e.def?1.84:.3),z:e.z,el:computeSpellStats(spellSlots[player.activeSlot]).el}});
+  if(e.def)lockedEnemy=e;
+  player.castAnim=0;player.yaw=yaw;
+  const title=document.getElementById('scene-title');
+  title.textContent=name;
+  document.body.classList.add('scene-live');
+  title.animate?.(reduceCastMotion.matches?[{opacity:.9},{opacity:1}]:
+    [{opacity:0,transform:'translateX(-22px)'},{opacity:1,transform:'translateX(0)'}],{duration:130});
+  audio.combatCue(heavy?'draw':'vanish',player,cs.id);
+  if(heavy)AW_ULTRA.spawnTerrainRing(e.x,e.z,5.1,edge,.78,1,.14);
+  showBurstPrompt();showParry();
+}
+function sceneHit(b,p,last){
+  const {e,heavy,el,x,y,z,col,edge}=p;
+  const slam=last&&heavy;
+  const dmg=Math.round((heavy?(last?69:14):(last?36:23))*b.cs.dmgMul);
+  e.recoilSide=p.index%2?-1:1;
+  if(e.def)AW_ULTRA.damageBoss(e,dmg,el.id);
+  else{
+    applyDamage(e,dmg,el,{id:'none'},{id:'balanced'},player,false);
+    if(!e.dead&&e.type!=='dummy'){
+      e.stunTimer=Math.max(e.stunTimer,.56);
+      e.atkTelegraph=e.strikeTime=0;
+      e.vx*=.09;e.vz*=.09;
+      e.vy=last?5.9:2.8;e.airY=Math.max(.08,e.airY||0);
+    }
+  }
+  b.connected=true;b.power=1.65;b.kick=last?1:.55;
+  b.last=e;b.previous=b.cs.id;
+  if(last){
+    AW_MASTERY.addUltCharge(8);
+    b.confirmed=heavy?0:1;
+    b.next=heavy?0:1.2;
+    AW_MASTERY.updateDockUI();
+  }
+  spawnGPUBurst(x,y,z,col,slam?41:13,slam?16:9,33,.43,5,3,{kind:4,c2:edge});
+  spawnMuzzleFlash(x,y,z,slam?2.77:1.15,edge,col,.107);
+  if(slam){
+    const h=getTerrainHeight(x,z)+.18;
+    spawnShockwave(x,h,z,edge,7.1,.5);
+    AW_ULTRA.spawnTerrainRing(x,z,6.63,col,.55,2,1);
+    AW_ULTRA.emitStoneCollapseDust?.(x,h,z,1.32);
+    AW_ULTRA.damageRuinsInRadius(x,h,z,5,44,18,el.id);
+    b.rift={x,y:h,z,col,edge,age:0};
+  }
+  audio.combatCue(slam?'smash':last?'rend':'contact',e,b.cs.id);
+  const k=reduceCastMotion.matches?0:slam?.45:last?.21:.08;
+  triggerHitStop(slam?.103:last?.055:.026,k,k,0,k*.6);
+}
+function tickScene(b,dt){
+  const p=b.scene,e=p.e;
+  if(p.index<p.hits.length){
+    if(!inReach(e,p.heavy?5.4:11.5)||e.def&&!AW_ULTRA.getBosses().includes(e)||!e.def&&!enemies.includes(e)){
+      endScene();return;
+    }
+    p.x=e.x;p.z=e.z;p.y=e.y+(e.def?1.84:.3);
+    b.yaw=Math.atan2(e.x-player.x,e.z-player.z);
+  }
+  b.age+=dt;b.frame=b.age;
+  if(p.index<p.hits.length&&b.age>=p.hits[p.index]){
+    b.frame=p.hits[p.index++];
+    sceneHit(b,p,p.index===p.hits.length);
+  }
+  if(b.age>=b.duration)endScene();
+}
+function scenePose(p,arms){
+  const b=blade,t=b.frame,u=t/b.duration;
+  const w=smoothStep01(u/.128)*smoothStep01((1-u)/.22);
+  if(b.scene.heavy){
+    const raise=smoothStep01((t-.16)/.36),drop=smoothStep01((t-.59)/.178);
+    const height=raise*(1-drop),coil=1-raise;
+    p.turn+=w*(1.17*coil-.63*drop);
+    p.bank+=w*(.42*coil-.26*height);p.lean+=w*(.51*coil-.36*height+.88*drop);
+    p.lift+=height*(reduceCastMotion.matches?.42:1.85);p.knee+=w*height*1.28;
+    p.crouch+=w*(.33*coil+.38*drop);p.step+=w*(.25+.25*drop);
+    const y=.98+1.18*height,z=.36+.41*drop;
+    arms(w,.17,y,z,-.19,y-.13,z+.13,2.22-2.64*height+.12*drop,.33*coil);
+  }else{
+    const a=smoothStep01((t-.043)/.156),c=smoothStep01((t-.213)/.18),f=1-2*a+2*c;
+    p.turn+=w*1.17*f;p.lean+=w*(.48-.31*c);p.bank+=w*.42*f;
+    p.crouch+=w*.22;p.step+=w*.44;
+    arms(w,.74*f,1.28+.56*f,.71,-.75*f,1.33-.57*f,.66,1.49+.77*f,1.06*f);
+  }
+  p.hairWhip+=w*.87;p.clothLift+=w*.94;
+}
+function sceneBlades(b,right,left,yaw,pitch,roll){
+  if(!MESH.tideEdge)forgeSaber();
+  const {edge,col,heavy}=b.scene;
+  const w=heavy?1+1.32*smoothStep01((b.frame-.1)/.49)*smoothStep01((b.duration-b.frame)/.27):1.09;
+  for(const hand of heavy?[right]:[right,left]){
+    const dir=hand===right?1:-1;
+    m4.trs(modelMat,...hand,pitch,yaw,-dir*roll,1,1,1);
+    drawMesh(MESH.tideGrip,modelMat,edge,.58);
+    m4.trs(modelMat,...hand,pitch,yaw,-dir*roll,w,w,w);
+    drawMesh(MESH.tideEdge,modelMat,edge,.92);
+    m4.trs(modelMat,...hand,pitch,yaw,-dir*roll,1.75*w,w,1.43*w);
+    drawMesh(MESH.tideEdge,modelMat,col,.81,0,.32);
+  }
+}
+// Camera-facing cross cuts, falling lances, and a ring of angular ground cracks.
+function sceneArt(anchor,point,low){
+  const b=blade,p=b.scene,m=b.rift;
+  if(!p&&!m)return;
+  const {sin,cos,PI}=Math,n=low?12:23;
+  const room=()=>artCount+(n+2)*16<artVerts.length;
+  if(p){
+    const {x,y,z,col,edge,heavy}=p,t=b.frame;
+    const d=Math.hypot(player.x-x,player.z-z);
+    for(let j=0;j<2;j++){
+      const age=t-p.hits[j],sgn=j?1:-1;
+      if(age<-.18||age>.285)continue;
+      const a=smoothStep01((age+.18)/.18),fade=smoothStep01((.285-age)/.2);
+      const h=heavy?(1-a)*5.8:0;
+      anchor(x,y+h,z,b.yaw,1,fade*a,col,edge);
+      for(let k=0;k<(low?4:8)&&room();k++){
+        const f=k%2;
+        for(let i=0;i<=n;i++){
+          const u=i/n,r=(u-.5)*7.7;
+          const side=sgn*(r*.78+.083*k+(1-a)*2.5);
+          const depth=-(1-a)*d-sin(PI*u)*1.54-.09*k;
+          point(i,n,side,r*(heavy?-.96:.74)+k*.045,depth,k===0?.71:k===1?.24:.059,f?edge:col);
+        }
+      }
+    }
+    if(heavy){
+      const rise=smoothStep01(t/.49),fall=smoothStep01((t-.596)/.158),fade=smoothStep01((1.06-t)/.29);
+      anchor(x,y,z,b.yaw,1,rise*fade,col,edge);
+      for(let j=0;j<(low?7:13)&&room();j++){
+        const angle=j*2.4+t*5.4;
+        for(let i=0;i<=n;i++){
+          const f=i/n,a=angle+f*1.54,r=(2.87-.66*f)*(1-.9*fall);
+          point(i,n,r*cos(a),-1.27+rise*(4.5+2.27*f)*(1-fall)+.59*f,r*sin(a),j%3?.09:.28,j%3?col:edge);
+        }
+      }
+      if(t>.51)for(let k=0;k<(low?5:10)&&room();k++)for(let i=0;i<=n;i++){
+        const v=i/n,a=(1-v)*1.61+fall*1.23;
+        point(i,n,.107*(k-4),5.38*cos(a),-d+5.63*sin(a),k===0?.79:k===1?.28:.072,k%2?edge:col);
+      }
+    }else{
+      anchor(player.x,player.y+1.31,player.z,b.yaw,1,smoothStep01(t/.12)*smoothStep01((.49-t)/.19),col,edge);
+      for(let j=0;j<(low?5:10)&&room();j++)for(let i=0;i<=n;i++){
+        const f=i/n,a=PI*f+2.4*j+t*7,r=.52+1.06*sin(PI*f);
+        point(i,n,cos(a)*r,sin(a)*r,f*d,j%3?.08:.24,j%2?col:edge);
+      }
+    }
+  }
+  if(!m)return;
+  const u=m.age/.67,k=1-.54*(1-u)**4;
+  anchor(m.x,m.y,m.z,0,1,1-u,m.col,m.edge);
+  for(let j=0;j<(low?13:24)&&room();j++){
+    const a=j*2.4;
+    for(let i=0;i<=n;i++){
+      const f=i/n,r=k*f*(4.9+1.65*sin(j*7)),ang=a+.055*sin(14*f+j*3);
+      const h=j%2?.19+4.16*sin(PI*f)*(1-u):.13;
+      point(i,n,r*cos(ang),h,r*sin(ang),j%2?.29:.49*(1-f),j%2?m.edge:m.col);
+    }
   }
 }
