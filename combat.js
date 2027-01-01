@@ -1,0 +1,403 @@
+'use strict';
+// Each beat defines a pose, its contact time, base damage and follow-through.
+// The same angle drives the weapon and the trail. Only connected blows chain.
+const bladeStyles={
+  tide:[
+    ['Skim','skim',.13,15,.285],
+    ['Twin current','wheel',.11,10,.335,.239],
+    ['High tide','lift',.165,20,.335],
+    ['Sky weave','weave',.105,11,.32,.224],
+    ['Moonfall','fall',.285,43,.705]],
+  vanguard:[
+    ['Wildfire','cut',.135,20,.31],['Flare lift','rise',.16,24,.35],['Caldera','slam',.26,49,.60]],
+  spellblade:[
+    ['Flash','jab',.09,14,.23],['Scissor','cross',.095,12,.33,.215],['Thunder X','cross',.13,22,.51,.285]],
+  archon:[
+    ['Sun palm','jab',.13,17,.30],['Ascend','rise',.155,23,.33],['Starfall','dive',.25,47,.56]],
+  frost:[
+    ['Low sweep','sweep',.145,20,.31],['Ice fang','jab',.14,20,.31],['Glacier','pierce',.21,43,.52]],
+  reaver:[
+    ['Half moon','back',.12,18,.28],['Undertow','sweep',.15,22,.31],['Eclipse','spin',.145,25,.59,.405]]
+};
+const blade={active:false,power:0,next:0,step:0,stage:-1,held:false,buffer:false,age:0,focus:0,kick:0,bursts:[]};
+function resetBlade(){
+  blade.bursts.length=0;
+  blade.wave=null;blade.loft=0;blade.targeted=blade.last=null;
+  Object.assign(blade,{active:false,held:false,buffer:false,power:0,next:0,confirmed:0,stage:-1,focus:0,kick:0});
+}
+function queueStrike(){
+  if(started&&!charStudioOpen&&!grimoireOpen&&!AW_CINEMA.isActive()&&!AW_ZENITH.isSkillModalOpen())blade.buffer=true;
+}
+function startStrike(b){
+  const cs=AW_MASTERY.getStyle(),chain=bladeStyles[cs.id];
+  const stage=b.next>0?Math.min(b.confirmed,chain.length-1):0;
+  const plunge=!player.grounded&&(player.y-groundUnderHero()>.32||player.vy>5)&&!(b.loft>0);
+  const rush=!plunge&&AW_MASTERY.getDebugStats().dashAttackReady&&!b.usedRush;
+  const [name,move,contact,dmg,duration,echo]=plunge
+    ? ['Sky break','fall',.25,38,.61]
+    :rush?['Slipstream','wheel',.12,14,.365,.25]:chain[stage];
+  if(rush)b.usedRush=true;
+  let yaw=player.yaw,target=null,best=Infinity;
+  const fx=Math.sin(yaw),fz=Math.cos(yaw);
+  for(const e of enemies.concat(AW_ULTRA.getBosses())){
+    const x=e.x-player.x,z=e.z-player.z,d=Math.hypot(x,z);
+    if(e.dead||e.state==='dying'||e.spawnAnim>.39||d>6.1+e.rad||Math.abs(e.y-player.y)>3+e.rad)continue;
+    const align=(x*fx+z*fz)/(d||1);
+    if(align<-.08&&e!==lockedEnemy)continue;
+    const score=e===lockedEnemy?-100:d-e.rad-align-(stage&&e===b.last?1.6:0);
+    if(score<best){best=score;target=e;if(d>.01)yaw=Math.atan2(x,z)}
+  }
+  const gap=target?Math.hypot(target.x-player.x,target.z-player.z)-target.rad:0;
+  const tide=cs.id==='tide';
+  const step=clamp(gap-1.56,0,tide||rush?3.45:cs.id==='spellblade'?2.55:2.12);
+  const special=tide||plunge||rush;
+  const final=plunge||stage===chain.length-1;
+  if(b.loft>0&&!special)b.loft=0;
+  if(move==='fall')b.loft=0;
+  Object.assign(b,{cs,stage,tide,special,plunge,rush,final,prevStep:0,name,move,contact,dmg,duration,echo,step,yaw,age:0,active:true,targeted:target,
+    st:computeSpellStats(spellSlots[player.activeSlot]),landed:false,second:false,
+    buffer:false,parried:false,connected:false,link:stage>0&&cs.id!==b.previous});
+  player.castAnim=0;
+  audio.combatCue('slice',player,'reaver');
+}
+function strikeImpact(b){
+  const end=b.final&&(!b.echo||b.second),cs=b.cs,fx=Math.sin(b.yaw),fz=Math.cos(b.yaw);
+  const side=(b.move==='back'||b.move==='sweep'||b.second)?-1:1;
+  const radial=b.move==='spin'||b.move==='fall'||b.move==='wheel',pierce=b.move==='pierce';
+  const rise=b.move==='lift',air=b.move==='weave',fall=b.move==='fall';
+  if(fall)breakWave(b);
+  const element=b.tide?byId(ELEMENTS,'water'):b.st.el;
+  const dmg=Math.round(b.dmg*AW_MASTERY.getDmgMul()*(b.link?1.2:1));
+  let count=0,mark;
+  for(const e of enemies.concat(AW_ULTRA.getBosses())){
+    if(e.dead||e.state==='dying'||e.spawnAnim>.39)continue;
+    const x=e.x-player.x,z=e.z-player.z,d=Math.hypot(x,z);
+    if(d>e.rad+(fall?5.65:pierce?5.8:end?4.3:3.25)||Math.abs(e.y-player.y)>3+e.rad)continue;
+    if(!radial&&(x*fx+z*fz<d*(end?.12:.4)||pierce&&Math.abs(x*fz-z*fx)>1.15+e.rad))continue;
+    const nx=d?x/d:fx,nz=d?z/d:fz;
+    const reach=Math.min(e.rad*.85,d*.6);
+    const m={x:e.x-nx*reach,z:e.z-nz*reach,y:e.y+(e.def?1.68:.27),cs,side,end,age:0};
+    if(!count||e===lockedEnemy){mark=m;b.last=e}
+    if(count++<3){
+      if(b.bursts.length>=6)b.bursts.shift();
+      b.bursts.push(m);
+      spawnGPUBurst(m.x,m.y,m.z,cs.col,end?30:13,end?15:9,21,.29,7,1,{kind:4,c2:cs.col2});
+    }
+    e.recoilSide=side;
+    if(e.def){
+      AW_ULTRA.damageBoss(e,dmg,element.id);
+    }else{
+      applyDamage(e,dmg,element,{id:'none'},{id:'balanced'},player,false);
+      if(!e.dead&&e.type!=='dummy'){
+        // Replace generic spell knockback. Keep a launched target in reach.
+        const force=end?(pierce?2:16):(radial||cs.id==='reaver')?clamp((2.7-d)*4,-6,2):1.35;
+        e.vx=nx*force;e.vz=nz*force;
+        e.atkTelegraph=e.strikeTime=0;
+        e.stunTimer=Math.max(e.stunTimer,pierce?1.15:end?.53:.19);
+        if(rise||air||fall){
+          e.airY=Math.max(.08,e.airY||0);
+          e.vy=rise?11.6:air?2.2:-18;
+          e.stunTimer=Math.max(e.stunTimer,fall?.63:.49);
+          if(!fall){e.vx=nx*.3;e.vz=nz*.3}
+        }else if(b.move==='rise'||end&&!pierce){
+          e.airY=Math.max(.09,e.airY||0);
+          e.vy=end?(b.move==='dive'||b.move==='slam'?-16:6):cs.id==='archon'?9.7:7.3;
+        }
+        if(cs.id==='frost')e.slowTimer=2;
+      }
+    }
+  }
+  if(!count)return;
+  const {x,y,z}=mark;
+  const fresh=!b.connected;
+  if(rise&&player.grounded){
+    b.loft=.77;player.vy=11.5;player.grounded=false;
+  }
+  if(air&&b.loft>0)player.vy=1.5;
+  b.connected=true;b.previous=cs.id;b.confirmed=b.final?0:b.stage+1;
+  b.next=1.16;b.power=1.65;b.focus=.62;b.kick=end?1:.56;
+  b.label=(b.link?'LINK · ':'')+b.name;
+  const badge=document.getElementById('aw-combo-badge');
+  if(!reduceCastMotion.matches){
+    badge.animate?.([{transform:'scale(1.16) skewX(-7deg)',borderColor:rgbToHex(cs.col)},{transform:'scale(1)'}],{duration:185});
+  }
+  AW_MASTERY.updateDockUI();
+  if(fresh){
+    player.mp=Math.min(player.maxMp,player.mp+(b.final?9:4));
+    AW_MASTERY.addUltCharge(b.final?7:3);
+  }
+  audio.combatCue(end?'smash':'contact',mark,cs.id);
+  const motion=!reduceCastMotion.matches;
+  triggerHitStop(end?.084:b.echo?.027:.043,motion?(end?.38:.13):0,motion?.30:0,0,motion?(end?.29:.09):0);
+  if(cs.id==='spellblade')spawnLightning(player.x,player.y+1.3,player.z,x,y,z,cs.col,.14,.34);
+  if(!end)return;
+  const h=getTerrainHeight(x,z)+.15;
+  spawnShockwave(x,h,z,cs.col,5.4,.38);
+  AW_ULTRA.damageRuinsInRadius(x,h,z,4,45,17,b.st.el.id);
+  if(fall)return;
+  if(pierce)spawnIceSpikes(x,h,z,2.8,cs.col,7,.85);
+  else if(radial)AW_ULTRA.spawnTerrainRing(player.x,player.z,5,cs.col,.45,2,1);
+  else if(cs.id==='spellblade')spawnLightning(x+.65,y+11,z,x,y,z,cs.col,.32,1.35);
+  else if(cs.id==='archon'){
+    for(let i=-1;i<=1;i++)spawnLightning(x+3*i,y+8,z+1,x,h,z,cs.col,.26,.12);
+  }else spawnFireVFX(x,h,z,cs.col,cs.col2,1.32,true);
+}
+function updateBlade(dt){
+  const b=blade;
+  if(!started||charStudioOpen||grimoireOpen||AW_CINEMA.isActive()||AW_ZENITH.isSkillModalOpen()){
+    resetBlade();return;
+  }
+  if(b.wave&&(b.wave.age+=dt)>.73)b.wave=null;
+  if(!AW_MASTERY.getDebugStats().dashAttackReady)b.usedRush=false;
+  b.loft=Math.max(0,(b.loft||0)-dt);
+  if(player.grounded)b.loft=0;
+  for(let i=b.bursts.length-1;i>=0;i--)if((b.bursts[i].age+=dt)>.31)b.bursts.splice(i,1);
+  const prev=b.next;
+  b.power=Math.max(0,b.power-dt);b.next=Math.max(0,b.next-dt);
+  if(prev&&!b.next)AW_MASTERY.updateDockUI();
+  b.focus=Math.max(0,b.focus-dt);b.kick=Math.max(0,b.kick-4.5*dt);
+  if(player.dashTimer>0||charging||pendingCasts.length){
+    b.active=false;b.loft=0;return;
+  }
+  if(!b.active&&(b.buffer||b.held)&&player.castAnim<.18)startStrike(b);
+  if(!b.active)return;
+  // Show exact contact during hit-stop even if a slow frame crossed the beat.
+  b.age+=dt;b.frame=b.age;
+  if(b.move==='fall'&&!b.landed&&!player.grounded&&(!b.plunge||b.age>.105)){
+    // Dive at a bounded speed. Hit only after collision with the floor.
+    player.vy=-Math.min(32,Math.max(4,(player.y-groundUnderHero())/Math.max(.012,b.contact-b.age)));
+    if(b.age>=b.contact)b.age=b.frame=b.contact-.001;
+  }
+  if(!b.landed&&b.age>=b.contact){b.landed=true;b.frame=b.contact;strikeImpact(b)}
+  if(b.echo&&!b.second&&b.age>=b.echo){b.second=true;b.frame=b.echo;strikeImpact(b)}
+  if(b.age>=b.duration){b.active=false;if(!b.connected){b.next=0;AW_MASTERY.updateDockUI()}}
+}
+// The blade crosses the aim axis at contact, then follows through.
+function bladeArc(b,time){
+  const span=Math.min(.112,b.contact*.83);
+  const first=smoothStep01(.5+(time-b.contact)/(b.echo?Math.min(span*2,b.echo-b.contact):span*2));
+  const second=b.echo?smoothStep01(.5+(time-b.echo)/Math.min(.20,b.echo-b.contact)):0;
+  return first-second;
+}
+function spinAngle(b,t){
+  if(t<b.contact)return .8*Math.sin(Math.PI*clamp(t/b.contact,0,1));
+  if(t>=b.echo)return -2*Math.PI-.67*Math.sin(Math.PI*clamp((t-b.echo)/(b.duration-b.echo),0,1));
+  return -2*Math.PI*(t-b.contact)/(b.echo-b.contact);
+}
+function poseBlade(p,arms){
+  if(blade.special)return poseTide(p,arms);
+  const b=blade,t=b.frame/b.duration,a=bladeArc(b,b.frame);
+  const w=smoothStep01(b.frame/(b.contact*.64))*smoothStep01((1-t)/.27);
+  const plunge=b.move==='slam'||b.move==='dive',jab=b.move==='jab'||b.move==='pierce';
+  const turn=b.move==='spin',low=b.move==='sweep';
+  const swing=(1-2*a)*(low||b.move==='back'?-1:1);
+  const thrust=Math.sin(Math.PI*a);
+  let pitch=1.55+.48*swing,roll=swing*1.03;
+  if(b.move==='cross')pitch=1.55+.81*swing*Math.cos(Math.PI*clamp((b.frame-b.contact)/(b.echo-b.contact),0,1));
+  if(turn){
+    p.turn+=spinAngle(b,b.frame);
+    roll=0;pitch=1.58;
+    p.bank+=.26*w*Math.cos(t*6.28);
+  }else if(plunge||b.move==='rise'){
+    const up=plunge?1-a:a;
+    pitch=2.53-up*2.5;roll=.12*swing;
+    const leap=plunge?Math.sin(Math.PI*smoothStep01(b.frame/b.contact)):a;
+    if(!reduceCastMotion.matches)p.lift+=w*leap*(b.move==='dive'?1.65:b.cs.id==='archon'?.76:.72);
+    p.knee+=leap*w;p.lean+=w*(.59-.93*up);p.crouch+=.29*w*(1-up);
+  }else if(jab){
+    pitch=1.55;roll=(1-thrust)*.64;
+    p.lean+=w*(.61*thrust-.18);p.turn+=w*(.61-.89*thrust);
+    p.crouch+=w*(b.move==='pierce'?.24:.12);
+  }else{
+    p.turn+=w*swing*.96;p.bank+=w*swing*(low?.39:.23);p.bodyTwist+=w*swing*.24;
+    p.crouch+=w*(low?.31:.12);p.side+=swing*w*.24;
+  }
+  const height=plunge||b.move==='rise'?1.46+.56*Math.cos(pitch):low?.91:1.37;
+  arms(w,.28+.46*roll,height,jab?-.18+1.25*thrust:.83-.42*Math.abs(roll),
+    plunge?-.06:-.68,plunge?height-.15:1.1+.38*swing,plunge?.54:jab?.65-thrust:-.4*swing,pitch,roll);
+  p.step+=w*(jab?.44:.28);p.clothLift+=w*.69;p.hairWhip+=w*.36;
+}
+
+// Local movement is integrated before the game's world and prop collision pass.
+function groundUnderHero(){
+  return Math.max(getTerrainHeight(player.x,player.z),WATER_LEVEL-.85);
+}
+function stepAroundTarget(b,dt){
+  const e=b.targeted;
+  if(!e||e.dead||e.state==='dying')return;
+  const x=e.x-player.x,z=e.z-player.z,d=Math.hypot(x,z);
+  if(d<.08||d>9)return;
+  let turn=Math.atan2(x,z)-b.yaw;
+  turn=Math.atan2(Math.sin(turn),Math.cos(turn));
+  if(Math.abs(turn)<1.32)b.yaw+=clamp(turn,-dt*9,dt*9);
+  if(b.special){
+    const phase=smoothStep01(b.age/b.duration);
+    const side={skim:.40,wheel:-.81,lift:.23,weave:.47,fall:-.20}[b.move];
+    const a=clamp(side*(phase-b.prevStep),-dt*13/d,dt*13/d);
+    b.prevStep=phase;
+    player.x=e.x-x*Math.cos(a)-z*Math.sin(a);
+    player.z=e.z-z*Math.cos(a)+x*Math.sin(a);
+    b.yaw+=a;
+  }
+  player.yaw=b.yaw;
+}
+function breakWave(b){
+  const {x,z}=player,y=groundUnderHero()+.15;
+  b.wave={x,y,z,cs:b.cs,age:0,yaw:b.yaw};
+  spawnShockwave(x,y,z,b.cs.col2,6.35,.49);
+  spawnGPUBurst(x,y,z,b.cs.col,36,13,28,.63,13,5,{kind:4,c2:b.cs.col2});
+  AW_ULTRA.spawnTerrainRing(x,z,5.68,b.cs.col,.54,2,1);
+  if(b.tide)audio.playSplash(.86,x,y,z);
+}
+// Choreography is sampled at the animation clock and again along both blade paths.
+function tideAngle(b,t){
+  const spin=b.move==='wheel'||b.move==='weave';
+  if(spin){
+    if(t<b.contact)return 1.84*(1-smoothStep01(t/b.contact));
+    if(t>b.echo)return -Math.PI-1.6*smoothStep01((t-b.echo)/(b.duration-b.echo));
+    return -Math.PI*(t-b.contact)/(b.echo-b.contact);
+  }
+  return (1-2*bladeArc(b,t))*1.76;
+}
+function poseTide(p,arms){
+  const b=blade,t=b.frame/b.duration,u=bladeArc(b,b.frame);
+  const s=tideAngle(b,b.frame),load=smoothStep01(b.frame/(b.contact*.52)),w=load*smoothStep01((1-t)/.31);
+  const swing=Math.sin(Math.PI*t);
+  let pitch=1.54,roll=0;
+  if(b.move==='skim'){
+    p.turn+=s*.78*w;p.lean+=w*.50;p.crouch+=.30*w;
+    p.bank+=.38*w*Math.sin(s);p.side+=.29*w*Math.sin(s);
+    roll=.51*s;pitch=1.68-.33*s;
+    arms(w,.42+.34*roll,.92,.74,-.71,1.22,-.42,pitch,roll);
+  }else if(b.move==='wheel'||b.move==='weave'){
+    const fly=b.move==='weave';
+    const phi=s-1.57;
+    p.turn+=phi*load-(Math.PI*2+phi)*(smoothStep01((t-.86)/.14));
+    p.bank+=w*(fly?.58:.3)*Math.sin(phi+.66);
+    p.knee+=w*(fly?1.34:.52);p.lean+=w*(fly?.30:.16);
+    if(!fly)p.lift+=.22*swing;
+    pitch=1.57+.44*Math.sin(s);
+    arms(w,.93,1.48,.13,-.93,1.29,-.12,pitch,1.49);
+  }else if(b.move==='lift'){
+    p.turn-=w*s*.54;p.crouch+=w*.32*(1-u);
+    p.lean+=w*(.51-.99*u);p.knee+=u*w;p.bank-=w*.32;
+    arms(w,.51,.81+1.14*u,.66,-.48,1.65-.77*u,-.39,2.84-2.6*u,-.21);
+  }else{
+    const down=smoothStep01((b.frame-b.contact+.145)/.19);
+    p.turn+=w*1.32*(1-down);p.crouch+=w*.32*down;
+    p.lean+=w*(1.05*down-.28);p.knee+=w*(1-down);
+    arms(w,.44,1.97-1.18*down,.52,-.43,1.97-1.18*down,.52,.24+2.28*down,.19);
+  }
+  p.step+=.41*w;p.clothLift+=.87*swing;p.hairWhip+=.62*swing;
+}
+// Two reusable meshes. Sweep a faceted blade profile along a shallow curve.
+function forgeSaber(){
+  const edge=new MeshBuilder(),hilt=new MeshBuilder();
+  const gold=[1,.71,.25],ink=[.06,.08,.18],ivory=[.97,1,1];
+  hilt.addBox(0,-.06,0,.083,.67,.084,ink);
+  hilt.addBox(0,.245,0,.53,.057,.15,gold);
+  for(let i=0;i<5;i++)hilt.addBox(0,-.37+i*.132,0,.095,.028,.092,gold);
+  const ring=(t,w)=>{
+    const y=.26+2.17*t,x=.41*t*t*t;
+    return [[x-w,y,0],[x,y,.057],[x+w,y,0],[x,y,-.057]];
+  };
+  let lo=ring(0,.094);
+  for(let i=1;i<=14;i++){
+    const hi=ring(i/14,i===14?.001:i===13?.067:.108+.045*Math.sin(Math.PI*i/14));
+    for(let k=0;k<4;k++){
+      const a=lo[k],b=lo[(k+1)%4],c=hi[(k+1)%4],d=hi[k];
+      edge.pushQuad(a,b,c,d,faceNormal(a,b,c),k===0||k===3?ivory:[.28,.44,.85]);
+    }
+    lo=hi;
+  }
+  MESH.tideEdge=edge.build();MESH.tideGrip=hilt.build();
+}
+function drawSabers(b,right,left,yaw,pitch,roll){
+  if(!MESH.tideEdge)forgeSaber();
+  const dual=b.special||b.cs.id==='spellblade'||b.cs.id==='reaver';
+  const spin=b.move==='wheel'||b.move==='weave';
+  const length=b.final?1.21:dual?.96:1.08;
+  function draw(hand,p,r,scale){
+    m4.trs(modelMat,...hand,p,yaw,-r,1,1,1);
+    drawMesh(MESH.tideGrip,modelMat,[1,1,1],.23);
+    m4.trs(modelMat,...hand,p,yaw,-r,1,scale,1);
+    drawMesh(MESH.tideEdge,modelMat,b.cs.col2,.86,0,1,0,0,.32,.019);
+  }
+  draw(right,pitch,roll,length);
+  if(dual){
+    if(spin||b.move==='fall')draw(left,pitch,-roll,length);
+    else draw(left,b.move==='skim'?-1.5:Math.PI-pitch,-1.04-roll*.28,length*.83);
+  }
+}
+// Layer translucent sweeps, a sharp rim, separated crests and orbiting droplets.
+// Each curve uses the existing bounded GPU strip, without a draw call per strand.
+function drawSurge(anchor,point,low){
+  const b=blade,{sin,cos,PI}=Math;
+  const n=low?16:30;
+  const room=()=>artCount+(n+2)*16<artVerts.length;
+  if(b.active&&b.special){
+    const t=b.frame/b.duration,roll=b.move==='wheel'||b.move==='weave';
+    const fly=b.move==='weave',rise=b.move==='lift',fall=b.move==='fall';
+    const strength=smoothStep01(t/.24)*smoothStep01((1-t)/.34);
+    const count=roll||fall||rise?2:1;
+    const p=player;
+    for(let arm=0;arm<count;arm++){
+      for(let j=0;j<(low?4:7)&&room();j++){
+        const rim=j===1||j===3,foam=j>3;
+        anchor(p.x,p.y+(b.move==='skim'?.93:1.34),p.z,b.yaw,1,strength*(rim?.94:foam?.56:.74),b.cs.col,b.cs.col2);
+        for(let i=0;i<=n;i++){
+          const f=i/n,time=Math.max(0,b.frame-(1-f)*(roll?.19:fall?.21:.175));
+          const a=tideAngle(b,time)+arm*PI;
+          const v=bladeArc(b,time);
+          const r=3.59+.23*sin(PI*f)-j*.13+(foam?.28*sin(11*f+j):0);
+          const w=j===0?.88:j===2?.43:j===1?.13:foam?.056:.093;
+          let x=r*sin(a),z=r*cos(a),h=.13*cos(a*3)+.11*j;
+          if(fall||rise){
+            const q=1.36*(1-2*v)*(fall?1:-1);
+            h=r*sin(q)+.24;
+            x=(arm?-1:1)*(.23+1.22*Math.abs(sin(q)))+.09*j;
+            z=r*cos(q);
+          }else if(roll)h+=(fly?1.48:.79)*sin(a+arm*.7);
+          else h+=.42*sin(a);
+          point(i,n,x,h,z,w,rim?b.cs.col2:b.cs.col);
+        }
+      }
+    }
+  }
+  if(!b.wave)return;
+  const {x,y,z,yaw,cs,age}=b.wave,u=age/.73;
+  const radius=.9+5.1*(1-(1-u)**3),lift=Math.sin(PI*u);
+  for(let k=0;k<3;k++){
+    for(let j=0;j<(low?4:8)&&room();j++){
+      anchor(x,y,z,yaw,1,(1-u*u)*(j<2?.94:.67),cs.col,cs.col2);
+      for(let i=0;i<=n;i++){
+        const f=i/n,theta=k*2*PI/3+5.7*u-f*2.95;
+        const r=radius*(1-.34*f)-j*.088;
+        const crest=lift*(1-f)**2;
+        const h=.19+.28*j*lift+crest*(2.35*sin(f*5.5)+.32*sin(15*f+j*.42));
+        point(i,n,r*sin(theta),h,r*cos(theta),j===0?.65:j===1?.21:j===3?.47:.07,j===1||j===6?cs.col2:cs.col);
+      }
+    }
+  }
+  // Two opposing curls form over the impact, crest and then break apart.
+  if(cs.id==='tide'){
+    for(let side=0;side<2;side++)for(let j=0;j<(low?3:6)&&room();j++){
+      const sign=side*2-1;
+      anchor(x,y,z,yaw,Math.min(1,.22+3.6*u),.86*(1-u*u),cs.col,cs.col2);
+      for(let i=0;i<=n;i++){
+        const f=i/n,a=f*(3.9+1.92*u)-.78,rad=2.18-1.5*f+.088*j;
+        const rx=sign*(1.66+rad*cos(a));
+        const ry=.24+lift*(1.41+rad*sin(a)+.103*j);
+        point(i,n,rx,ry,1.65+sign*(2*f-1)*1.87,j===0?.71:j===1?.21:j===3?.52:.064,j%2?cs.col2:cs.col);
+      }
+    }
+  }
+  anchor(x,y,z,yaw,1,1-u,cs.col,cs.col2);
+  for(let j=0;j<(low?12:28)&&room();j++){
+    const a=j*2.4+u*.48,r=radius*(.72+.41*sin(j*7.2));
+    for(let i=0;i<=3;i++){
+      const d=i*.11;
+      point(i,3,(r+d)*sin(a),.22+(1.86+sin(j*7))*lift+d*(1-2*u),(r+d)*cos(a),.064,cs.col2);
+    }
+  }
+}
