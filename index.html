@@ -2942,7 +2942,7 @@
       <button id="book-arts" aria-pressed="false">✧ Anime Arts</button>
     </div>
     <div id="tech-book">
-      <p>Pick an art and a slot, then tap Equip Art. All eight are ready to cast.</p>
+      <p>Pick an art and a slot, then tap Equip Art. All 12 are ready to cast.</p>
       <div id="tech-grid"></div>
     </div>
     <div class="grim-body">
@@ -3083,6 +3083,7 @@
 </div>
 
 <script src="./combat.js?v=eclipse1"></script>
+<script src="./anime-arts.js?v=stars1"></script>
 <script>
 'use strict';
 
@@ -3338,6 +3339,7 @@ function spellForm(r) {
 // Anime Arts are fixed techniques. The element supplies damage affinity,
 // while the form supplies base rig timing only. No fusion recipe is involved.
 const TECHNIQUES = {
+  ...Celestial.arts,
   moon_sever: {name:'Moon Sever', icon:'☾', el:'space', form:'bolt', color:'#75baff', glow:'#eeeaff',
     mana:15, cd:.82, damage:47, radius:3, life:.64, cue:.16, desc:'Send a piercing crescent through an entire line of enemies.',
     path:'M36 5A20 20 0 1 0 43 34Q21 42 15 26Q13 12 36 5Z M4 39L43 11'},
@@ -3396,6 +3398,7 @@ function releaseTechnique(st,aim,dmg,radius) {
   const y=Math.max(getTerrainHeight(x,z),WATER_LEVEL)+1;
   liveTechniques.push({id,st,dmg,radius,dx,dz,yaw,x,y,z,ox,oz,age:0,beat:0,life:def.life,
     struck:new Set(),lastX:ox,lastY:player.y+1.4,lastZ:oz});
+  if(Celestial.has(id))Celestial.launch(liveTechniques[liveTechniques.length-1],target);
   audio.playCast(st.el.id,st.form.id,ox,player.y,oz,.6);
   AW_ULTRA.onSpellCast(st,ox,player.y+1.3,oz,aim);
   spawnMuzzleFlash(ox,player.y+1.3,oz,2,st.rgb,st.rgb2,.19);
@@ -3424,7 +3427,8 @@ function updateTechniques(dt) {
     const prev=a.age;
     a.age=Math.min(a.life,a.age+dt);
     const u=a.age/a.life;
-    if(id==='moon_sever'||id==='wyrm') {
+    if(Celestial.has(id))Celestial.tick(a,dt);
+    else if(id==='moon_sever'||id==='wyrm') {
       // Sweep the full path between simulation ticks, even on slow phones.
       const reach=id==='wyrm'?27:34, dist=reach*u;
       a.x=ox+dx*dist; a.z=oz+dz*dist;
@@ -10130,7 +10134,9 @@ function update(dt) {
   const wide=rival&&!rival.dead&&rival.state!=='dying'&&!charStudioOpen&&castView&&!charging;
   cam.rival=lerp(cam.rival||0,wide?(rival.state==='dive'?3.10:rival.spawnAnim>.4?1.59:1):0,1-Math.exp(-6*dt));
   const closeUp=blade.scene&&castView?Math.sin(Math.PI*clamp(blade.frame/blade.duration,0,1)):0;
-  const range = cam.dist-1.66*closeUp+cam.rival*2.55+cam.aerial*1.44 - Math.min(Math.max(cam.dist-6.3,0),cam.dist*.248)*focus;
+  const wideCast=castView&&liveTechniques.some(a=>Celestial.has(a.id));
+  cam.artWide=lerp(cam.artWide||0,wideCast?1:0,1-Math.exp(-7*dt));
+  const range = cam.dist+2.37*cam.artWide-1.66*closeUp+cam.rival*2.55+cam.aerial*1.44 - Math.min(Math.max(cam.dist-6.3,0),cam.dist*.248)*focus;
   // Swing to the flank to separate the two silhouettes. Leave aim yaw intact.
   const close=blade.focus>.19||(blade.active&&blade.targeted);
   const portrait=canvas.clientWidth<canvas.clientHeight;
@@ -12174,6 +12180,7 @@ function computeCastPose(spell, studioCast, studioCharge) {
   }
   finishCastPose(pose,pre,gather,arc);
   shapeGesture(pose);
+  Celestial.pose(pose);
   return pose;
 }
 
@@ -12417,7 +12424,9 @@ function drawArts(right,up) {
       pattern(p.secondary,-time,burst,true);
     }
   }
+  Celestial.stroke(anchor,point,low);
   for(const a of liveTechniques){
+    if(Celestial.has(a.id))continue;
     const u=a.age/a.life, fade=1-smoothStep01((u-.72)/.28);
     const r=a.id==='phoenix' ? a.radius*(.35+.65*smoothStep01(u/.56)) : a.radius;
     const cy=a.id==='still_hour' ? a.y+.42*r : a.y;
@@ -13533,7 +13542,7 @@ function render() {
     tgtZ-=Math.cos(cam.yaw)*cam.duel*1.49;
     tgtY-=.33*cam.duel;
   }
-  if(!charStudioOpen)tgtY+=(cam.rival||0)*1.24;
+  if(!charStudioOpen)tgtY+=(cam.rival||0)*1.24+(cam.artWide||0)*.71;
   if (!charStudioOpen && cam.shoulder) {
     // Converge on the aim line downrange rather than orbiting the reticle.
     tgtX += Math.cos(cam.yaw)*cam.shoulder*.70;
@@ -13977,6 +13986,7 @@ function render() {
   recordingHero=!!roll || player.dashTimer>0 || !!blade.phase;
   try { if(!vanished()||reduceCastMotion.matches)drawPlayer(activeEl,roll); }
   finally { applyingRoll=false; recordingHero=false; }
+  Celestial.bodies();
   if (charging || (charStudioOpen && studioPose === 'charge')) {
     const cst = computeSpellStats(spellSlots[charging ? chargeSlot : player.activeSlot]);
     const lv = charging ? chargeLevel : (0.62 + Math.sin(simTime * 4) * 0.14);
@@ -14906,7 +14916,7 @@ const grim = document.getElementById('grimoire');
 const sigilCtx = document.getElementById('sigil-canvas').getContext('2d');
 let sigilAnimT = 0;
 
-let artBook=false, selectedTechnique='moon_sever';
+let artBook=false, selectedTechnique='arsenal';
 function showArtBook(on){
   artBook=on;
   grim.classList.toggle('show-arts',on);
