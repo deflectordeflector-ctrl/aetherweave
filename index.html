@@ -3083,7 +3083,7 @@
 </div>
 
 <script src="./combat.js?v=eclipse1"></script>
-<script src="./anime-arts.js?v=stars1"></script>
+<script src="./anime-arts.js?v=zenith2"></script>
 <script>
 'use strict';
 
@@ -12690,6 +12690,7 @@ function animateAction(p, dodge, speed) {
     arms(stance,.74,1.05,-.15,-.68,1.24,.22,-1.30,.68);
     p.crouch+=.081*stance;p.bodyTwist-=.25*stance;
   }
+  Celestial.direct(p,arms,dodge);
   if(blade.active && !p.active)poseBlade(p,arms);
   // Hit recoil is additive and doesn't cancel a buffered attack.
   arms(hurt*free,.78,1.61,-.15,-.14,1.26,.35,-.7,.88);
@@ -13200,6 +13201,7 @@ function drawPlayer(activeEl, _dp) {
     drawSabers(blade,rIK.end,lIK.end,yaw,stPitch,roll);
     return;
   }
+  if(Celestial.hands(castPose,rIK.end,lIK.end,yaw))return;
   const stX = rIK.end[0]-dx*grip, stY = rIK.end[1]-dy*grip, stZ = rIK.end[2]-dz*grip;
   m4.trs(modelMat,stX,stY,stZ,stPitch,yaw,-roll,1,1.08,1);
   drawMesh(MESH.staff, modelMat, heroWeaponStyle === 'wand' ? [0.92, 0.88, 0.78] : [1, 1, 1], 0, 0, 1, 0, heroWeaponStyle === 'wand' ? 3 : 2, 0.3, 0.015);
@@ -13573,6 +13575,8 @@ function render() {
       tgtX += rx * 0.92; tgtZ += rz * 0.92;
     }
   }
+  const shot=Celestial.camera(eyeX,eyeY,eyeZ,tgtX,tgtY,tgtZ,w/Math.max(1,h));
+  if(shot)[eyeX,eyeY,eyeZ,tgtX,tgtY,tgtZ]=shot;
   if (typeof AW_CINEMA !== 'undefined') {
     const _cc = AW_CINEMA.getCameraOverride(eyeX, eyeY, eyeZ, tgtX, tgtY, tgtZ, _fov);
     if (_cc) {
@@ -13589,6 +13593,7 @@ function render() {
 
   // Build 6 live Dynamic Magic Point Lights (Zero-GC top-6 insertion!)
   for (let i = 0; i < 6; i++) { _ltScore[i] = 1e9; _ltStr[i] = 0; }
+  Celestial.lights();
   if(blade.scene){
     const p=blade.scene;
     _pushDynLight(p.x,p.y,p.z,1.6+3.1*blade.kick,p.col,16);
