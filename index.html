@@ -3069,7 +3069,7 @@
   </div>
 </div>
 
-<script src="./combat.js?v=duels2"></script>
+<script src="./combat.js?v=duels3"></script>
 <script>
 'use strict';
 
@@ -10104,7 +10104,7 @@ function update(dt) {
   cam.aerial=castView?lerp(cam.aerial||0,followAir?1:0,1-Math.exp(-8*dt)):0;
   const rival=lockedEnemy?.def?lockedEnemy:blade.targeted?.def&&blade.active?blade.targeted:null;
   const wide=rival&&!rival.dead&&rival.state!=='dying'&&!charStudioOpen&&castView&&!charging;
-  cam.rival=lerp(cam.rival||0,wide?(rival.state==='dive'?2.26:rival.spawnAnim>.4?1.59:1):0,1-Math.exp(-6*dt));
+  cam.rival=lerp(cam.rival||0,wide?(rival.state==='dive'?3.10:rival.spawnAnim>.4?1.59:1):0,1-Math.exp(-6*dt));
   const range = cam.dist+cam.rival*2.55+cam.aerial*1.44 - Math.min(Math.max(cam.dist-6.3,0),cam.dist*.248)*focus;
   // Swing to the flank to separate the two silhouettes. Leave aim yaw intact.
   const close=blade.focus>.19||(blade.active&&blade.targeted);
