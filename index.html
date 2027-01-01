@@ -600,6 +600,10 @@
   @media(max-width:900px),(max-height:540px){
     #btn-strike {right:109px;bottom:61px;width:49px;height:49px;font-size:10px}
   }
+  #btn-strike.guard {
+    color:#33210b;text-shadow:none;background:radial-gradient(circle,#fffbd0,#f9ad14);
+    border-color:#ffffdd;box-shadow:0 0 0 4px #ffd06b66,0 0 22px #ffcb56;
+  }
   #btn-burst {
     display:none;right:135px;bottom:135px;width:62px;height:62px;
     font-size:11px;letter-spacing:.4px;color:#fff;border:2px solid #beffff;
@@ -3065,7 +3069,7 @@
   </div>
 </div>
 
-<script src="./combat.js?v=phantom1"></script>
+<script src="./combat.js?v=duels3"></script>
 <script>
 'use strict';
 
@@ -3909,7 +3913,7 @@ class AudioFX {
         hiss(6900,360,.19,.21);tone(158,39,.24,.36);tone(1660,360,.09,.12,.024);
       }
     }else if(action==='contact'||action==='smash'){
-      const k=action==='smash',hz=({vanguard:310,spellblade:880,archon:640,frost:1170,reaver:410,tide:740})[kind];
+      const k=action==='smash',hz=({vanguard:310,spellblade:880,archon:640,frost:1170,reaver:410,tide:740,solar:211,lance:1060})[kind]||490;
       hiss(4800,430,k?.24:.155,k?.18:.081);
       tone(k?168:232,k?34:62,k?.28:.19,k?.36:.16);
       tone(hz*2.1,hz,k?.095:.064,.13,.013);
@@ -4091,6 +4095,10 @@ function drawCourts(){
     for(let j=0;j<10;j++){
       const a=j*Math.PI/5,dx=Math.sin(a),dz=Math.cos(a);
       const x=c.x+dx*18,z=c.z+dz*18,h=3+2*Math.cos(a*2);
+      // Keep the line of sight clear as the camera orbits a court.
+      const vx=player.x-cam.x,vz=player.z-cam.z;
+      const along=clamp(((x-cam.x)*vx+(z-cam.z)*vz)/Math.max(.01,vx*vx+vz*vz),0,1);
+      if(Math.hypot(x-cam.x-along*vx,z-cam.z-along*vz)<2.25)continue;
       m4.trs(modelMat,x,y+h*.5,z,0,a,0,1.5,h,1.5);
       drawMesh(MESH.box,modelMat,[.19,.21,.32],.11);
       m4.trs(modelMat,x,y+h+.92+.32*Math.sin(2*simTime+j),z,.16,simTime+a,0,.66,1.6,.66);
@@ -9212,7 +9220,7 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
       showToast('Low mana — wait or shatter a blue Geode!');
       return;
     }
-    stopPhase();blade.active=false;blade.buffer=false;blade.power=blade.next=blade.focus=blade.loft=0;
+    stopPhase();blade.riposte=null;blade.active=false;blade.buffer=false;blade.power=blade.next=blade.focus=blade.loft=0;
     player.mp -= cost;
     if (slotIdx >= 0) player.castCd[slotIdx] = player.castCdTotal[slotIdx] = st.cd;
     const type = st.fireTornado ? 'fire_tornado' : st.form.id;
@@ -10094,11 +10102,14 @@ function update(dt) {
   const focus = cam.castFocus;
   const followAir=blade.loft||blade.active&&blade.move==='fall'&&!blade.landed;
   cam.aerial=castView?lerp(cam.aerial||0,followAir?1:0,1-Math.exp(-8*dt)):0;
-  const range = cam.dist+cam.aerial*1.44 - Math.min(Math.max(cam.dist-6.3,0),cam.dist*.248)*focus;
+  const rival=lockedEnemy?.def?lockedEnemy:blade.targeted?.def&&blade.active?blade.targeted:null;
+  const wide=rival&&!rival.dead&&rival.state!=='dying'&&!charStudioOpen&&castView&&!charging;
+  cam.rival=lerp(cam.rival||0,wide?(rival.state==='dive'?3.10:rival.spawnAnim>.4?1.59:1):0,1-Math.exp(-6*dt));
+  const range = cam.dist+cam.rival*2.55+cam.aerial*1.44 - Math.min(Math.max(cam.dist-6.3,0),cam.dist*.248)*focus;
   // Swing to the flank to separate the two silhouettes. Leave aim yaw intact.
   const close=blade.focus>.19||(blade.active&&blade.targeted);
   const portrait=canvas.clientWidth<canvas.clientHeight;
-  const sideView=close&&!charging&&player.castAnim<=0;
+  const sideView=(close||wide&&dragPtrId===null&&Math.hypot(player.x-rival.x,player.z-rival.z)<10)&&!charging&&player.castAnim<=0;
   cam.duel=castView?lerp(cam.duel||0,sideView?1:0,1-Math.exp(-(sideView?10:6)*dt)):0;
   const shoulder=focus*(portrait?.62:1.25)*(1-cam.duel);
   if(cam.duel<.015&&!blade.phase)cam.reverse=false;
@@ -12390,8 +12401,9 @@ function drawArts(right,up) {
   }
   // Swept edges, plus world-space impact stars that stay behind on recoil.
   phaseArt(anchor,point,low);
+  martialTrails(anchor,point,low);
   drawSurge(anchor,point,low);
-  if(blade.active&&!blade.phase&&!blade.special&&artCount+1580<artVerts.length){
+  if(blade.active&&!blade.phase&&!blade.special&&!duelArt(blade)&&artCount+1580<artVerts.length){
     const b=blade,spin=b.move==='spin',jab=b.move==='jab'||b.move==='pierce';
     const rise=b.move==='rise',drop=b.move==='slam'||b.move==='dive';
     const main=b.second?b.echo:b.contact;
@@ -12758,6 +12770,7 @@ function drawPlayer(activeEl, _dp) {
   for (const ft of footTargets) {
     const hip = [px + cy * (0.16 * ft.sgn), py + 0.80, pz - sy * (0.16 * ft.sgn)];
     const kneePole = [sy * 0.96 + cy * 0.14 * ft.sgn, 0.14, cy * 0.96 - sy * 0.14 * ft.sgn];
+    kickFoot(ft,hip);
     const ik = solve2BoneIK(hip, [ft.x, ft.y, ft.z], legL1, legL2, kneePole);
     // Tailored dark trousers / thigh
     drawBoneSeg(hip, ik.mid, 0.165, 0.175, of.coatDark, hf, 0.022, 0.02);
@@ -13494,6 +13507,7 @@ function render() {
     tgtZ-=Math.cos(cam.yaw)*cam.duel*1.49;
     tgtY-=.33*cam.duel;
   }
+  if(!charStudioOpen)tgtY+=(cam.rival||0)*1.24;
   if (!charStudioOpen && cam.shoulder) {
     // Converge on the aim line downrange rather than orbiting the reticle.
     tgtX += Math.cos(cam.yaw)*cam.shoulder*.70;
@@ -13532,7 +13546,7 @@ function render() {
       m4.perspective(projMat, clamp(_cc.fov, 34, 80) * Math.PI / 180, w / Math.max(1, h), 0.4, 340);
     }
   }
-  const bank=cam.duel&&blade.active&&blade.special&&!reduceCastMotion.matches?
+  const bank=cam.duel&&blade.active&&(blade.special||duelArt(blade))&&!reduceCastMotion.matches?
     .068*Math.sin(Math.PI*blade.frame/blade.duration)*(blade.stage%2?1:-1):0;
   m4.lookAt(viewMat,eyeX,eyeY,eyeZ,tgtX,tgtY,tgtZ,bank*Math.cos(cam.yaw),1,-bank*Math.sin(cam.yaw));
   m4.mul(vpMat, projMat, viewMat);
@@ -14467,7 +14481,8 @@ function render() {
   drawCastMagic(right,up);
   for(const hz of AW_ULTRA.getBossHazards()){
     const t=1-hz.delay/hz.maxDelay;
-    drawGroundQuad(hz.x,getTerrainHeight(hz.x,hz.z)+.12,hz.z,hz.radius,[1,.13,.045],.82,6,0,hz.glow,t);
+    const guard=blade.canParry&&hz.mode==='slash'&&hz.radius===4.2&&hz.delay<=.25;
+    drawGroundQuad(hz.x,getTerrainHeight(hz.x,hz.z)+.12,hz.z,hz.radius,guard?[1,.85,.11]:[1,.13,.045],.82,6,0,hz.glow,t);
   }
   // Stage 2: Bright expanding release muzzle flash burst!
   for (const mf of muzzleFlashes) {
@@ -15840,7 +15855,7 @@ function closeCharStudio() {
   const nameIn = document.getElementById('hero-name-input');
   if (nameIn && nameIn.value.trim()) heroName = nameIn.value.trim().slice(0, 18);
   const firstEntry = !started;
-  if(firstEntry&&Object.prototype.hasOwnProperty.call(bladeStyles,new URLSearchParams(location.search).get('duel'))){
+  if(firstEntry&&!duelLink()&&Object.prototype.hasOwnProperty.call(bladeStyles,new URLSearchParams(location.search).get('duel'))){
     const foe=enemies.find(e=>e.type==='golem');
     if(foe){
       if(new URLSearchParams(location.search).get('practice')==='1')foe.hp=foe.maxHp=500;
@@ -15863,7 +15878,7 @@ function closeCharStudio() {
   cam.targetDist = 10.25;
   audio.playChime([392, 523, 659]);
   showToast(firstEntry
-    ? (originalPreviewSlot ? `${spellSlots[0].name} ready · Tap CAST or press 1` : `Hold STRIKE / J · Tap BURST / H during the combo`)
+    ? (lockedEnemy?.court ? 'Hold STRIKE · Tap again on gold to parry' : originalPreviewSlot ? `${spellSlots[0].name} ready · Tap CAST or press 1` : `Hold STRIKE / J · Tap BURST / H during the combo`)
     : `${heroName}'s look saved!`);
 }
 
@@ -18849,23 +18864,32 @@ const AW_ULTRA = (() => {
     for(const group of [bossHazards,bossProjectiles])
       for(let i=group.length-1;i>=0;i--)if(group[i].bossId===b.id)group.splice(i,1);
   }
-  function gateStrike(b){
+  function gateStrike(b,chain=0){
     const r=b.def.scale,angle=b.yaw,reach=r*1.86;
-    b.state='cleave';b.stateTimer=.96;b.cutYaw=angle;
+    b.state='cleave';b.chain=chain;b.cutYaw=angle;
+    b.wind=b.stateTimer=chain?.84:.96;
     b.targetX=b.x+Math.sin(angle)*reach;b.targetZ=b.z+Math.cos(angle)*reach;
-    spawnBossHazard(b,b.targetX,b.targetZ,4.2,.72,13+b.phase*3,'slash');
+    spawnBossHazard(b,b.targetX,b.targetZ,4.2,b.wind-.24,chain?12:13+b.phase*3,'slash');
     if(b.typeId==='sky_reaper')for(const side of [-1,1])
       spawnBossHazard(b,b.targetX+side*6*Math.cos(angle),b.targetZ-side*6*Math.sin(angle),2.35,1,12,'slash');
   }
   function bossArc(b){
-    const pts=[],tint=b.def.coreCol;
-    for(let j=0;j<=18;j++){
-      const t=j/18,a=b.cutYaw+1.25-2.5*t;
-      pts.push({x:b.x+Math.sin(a)*5.5,y:b.y+3.6-2.84*t,z:b.z+Math.cos(a)*5.5});
+    const pts=[],tint=b.def.coreCol,sign=b.chain===1?-1:1;
+    for(let j=0;j<=24;j++){
+      const t=j/24,a=b.cutYaw+sign*(1.25-2.5*t);
+      pts.push({x:b.x+Math.sin(a)*5.5,y:b.y+3.8-3.12*t,z:b.z+Math.cos(a)*5.5});
     }
-    spawnRibbonTrail({pts,col:tint,width:.67,life:.35,sweep:.13});
-    spawnRibbonTrail({pts,col:b.def.glowCol,width:.14,life:.26,sweep:.13});
+    spawnRibbonTrail({pts,col:tint,width:.81,life:.32,sweep:.20});
+    spawnRibbonTrail({pts,col:b.def.glowCol,width:.16,life:.25,sweep:.17});
     audio.combatCue('cleave',b,'reaver');
+  }
+  function swoop(b,dist){
+    b.state='dive';b.stateTimer=1.22;
+    b.startX=b.x;b.startZ=b.z;
+    const d=Math.min(9,Math.max(0,dist-3.35));
+    b.endX=b.x+Math.sin(b.yaw)*d;b.endZ=b.z+Math.cos(b.yaw)*d;
+    spawnBossHazard(b,player.x,player.z,4.85,.9,16+b.phase*3,'dive');
+    spawnGPUPull(b.x,b.y+3,b.z,b.x,b.y+3,b.z,b.def.coreCol,19,24,.5,{rad:4,c2:b.def.glowCol});
   }
 
   function spawnBoss(typeId, x, z) {
@@ -18993,7 +19017,7 @@ const AW_ULTRA = (() => {
     const _brkMul = boss.staggerBreakTimer > 0 ? 1.65 : 1.0;
     const dmg = Math.max(4, Math.round(rawDmg * _bMul * _brkMul));
     boss.hp = Math.max(0, boss.hp - dmg);
-    boss.hitFlash = 1.0;
+    boss.hitFlash = .61;
     boss.stagger = Math.min(1.0, boss.stagger + 0.38);
     if (typeof AW_MASTERY !== 'undefined') AW_MASTERY.addUltCharge(6);
     if (boss.staggerBreakTimer <= 0 && boss.hp > 0) {
@@ -19042,6 +19066,7 @@ const AW_ULTRA = (() => {
   }
 
   function triggerBossPhaseShift(boss) {
+    boss.surge=.8;
     emitBossPhaseExplosion(boss.x, boss.y + 2.0, boss.z, boss.def.coreCol, boss.def.glowCol);
     spawnTerrainRing(boss.x, boss.z, 13.5, boss.def.glowCol, 0.9, 0, 1.0);
     screenShake = Math.max(screenShake, 0.48);
@@ -19051,7 +19076,7 @@ const AW_ULTRA = (() => {
     showToast(`⚡ ${boss.def.short} enters PHASE ${boss.phase === 2 ? 'II' : 'III (ENRAGED)'}!`);
     // Summon elemental minion wave on Phase 2!
     if (boss.phase === 2 && enemies.length < 18 && typeof spawnEnemy === 'function') {
-      const mType = boss.typeId === 'cinder_titan' ? 'ember' : boss.typeId === 'frost_colossus' ? 'frost' : 'storm';
+      const mType = boss.typeId === 'cinder_titan' ? 'cinder' : boss.typeId === 'frost_colossus' ? 'frost' : 'storm';
       for (let i = 0; i < 2; i++) {
         const a = rand() * Math.PI * 2;
         spawnEnemy(mType, boss.x + Math.cos(a) * 6.5, boss.z + Math.sin(a) * 6.5);
@@ -19173,6 +19198,8 @@ const AW_ULTRA = (() => {
         bosses.splice(i, 1);
         continue;
       }
+      b.surge=Math.max(0,(b.surge||0)-dt);
+      b.guardBreak=Math.max(0,(b.guardBreak||0)-dt);
       if(b.spawnAnim>0){
         const before=b.spawnAnim;
         b.spawnAnim=Math.max(0,b.spawnAnim-dt);
@@ -19183,7 +19210,7 @@ const AW_ULTRA = (() => {
           audio.playExplosion(b.x,b.y,b.z,1);
         }
       }
-      if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt * 3.8);
+      if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt * 3.4);
       else b.recoilSide=0;
       if (b.stagger > 0) b.stagger = Math.max(0, b.stagger - dt * 2.5);
       if (b.staggerBreakTimer > 0) {
@@ -19236,12 +19263,34 @@ const AW_ULTRA = (() => {
       let dYaw = wantYaw - b.yaw;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-      if(b.state!=='cleave')b.yaw += dYaw * Math.min(1, dt * 4.2);
+      if(b.state!=='cleave'&&b.state!=='dive')b.yaw += dYaw*Math.min(1,dt*4.2);
+      if(b.state==='dive'){
+        const t=b.stateTimer;
+        b.stateTimer-=dt;
+        const u=smoothStep01((1.06-b.stateTimer)/.73);
+        b.x=lerp(b.startX,b.endX,u);b.z=lerp(b.startZ,b.endZ,u);
+        b.y=ruinGroundAt(b.x,b.z);
+        if(t>.32&&b.stateTimer<=.32){
+          emitStoneCollapseDust(b.x,b.y+.13,b.z,1.65);
+          audio.combatCue('smash',b,'vanguard');
+        }
+        if(b.stateTimer<=0){b.state='recover';b.stateTimer=.67}
+        continue;
+      }
       if(b.state==='cleave'){
         const t=b.stateTimer;
         b.stateTimer-=dt;
+        if(t>.49&&b.stateTimer<=.49&&Math.hypot(player.x-b.targetX,player.z-b.targetZ)<4.2&&canPhase(b)){
+          spawnFloat(b.x,b.y+3.4,b.z,'STRIKE!','#ffe083',18);
+          audio.combatCue('draw',b,'reaver');
+        }
         if(t>.33&&b.stateTimer<=.33)bossArc(b);
-        if(b.stateTimer<=0){b.state='recover';b.stateTimer=.62;b.attackCd=1.2}
+        if(b.stateTimer<=0){
+          b.yaw=wantYaw;
+          if(!b.chain&&b.typeId==='rose_knight'&&dist<7.6)gateStrike(b,1);
+          else if(b.phase>1&&dist<12&&b.typeId!=='storm_archon')swoop(b,dist);
+          else{b.state='recover';b.stateTimer=.62;b.attackCd=1.2}
+        }
         continue;
       }
       if(b.state==='volley'&&b.stateTimer>.39&&b.stateTimer-dt<=.39)
@@ -19287,6 +19336,8 @@ const AW_ULTRA = (() => {
           b.attackPattern = (b.attackPattern + 1) % 3;
           if(dist<8.4 && (b.attackPattern===0||b.typeId==='rose_knight'&&b.attackPattern===1)){
             gateStrike(b);
+          }else if(dist<13.5&&b.attackPattern===2&&b.typeId!=='storm_archon'&&b.typeId!=='umbra_sovereign'){
+            b.yaw=wantYaw;swoop(b,dist);
           }else if (b.attackPattern === 0) {
             // Pattern 0: Colossal Telegraph Slam right under player!
             b.state = 'telegraph';
@@ -19326,6 +19377,7 @@ const AW_ULTRA = (() => {
       }
     }
 
+    if(bosses.length||blade.canParry)showParry();
     if (bosses.length > 0) updateBossBarUI();
   }
 
@@ -19339,26 +19391,26 @@ const AW_ULTRA = (() => {
       if(s<.005)continue;
       const descent=smoothStep01((b.spawnAnim-.39)/1.01);
       const land=Math.sin(Math.PI*clamp(b.spawnAnim/.39,0,1));
-      const rootY=b.y+(b.typeId==='rose_knight'?-6:13)*descent;
-      const cleaving=b.state==='cleave'?smoothStep01((.96-b.stateTimer)/.32)*smoothStep01(b.stateTimer/.21):0;
-      const slash=cleaving?smoothStep01((.42-b.stateTimer)/.36):0;
+      const q=cutRig(b);
+      const rootY=b.y+(b.typeId==='rose_knight'?-6:13)*descent+q.height;
+      const cleaving=q.draw,slash=q.slice;
       const sy = Math.sin(b.yaw);
       const cy = Math.cos(b.yaw);
       const rx = cy;
       const rz = -sy;
-      const bob = Math.sin(b.walkCycle * 2.0) * 0.14 * s;
+      const bob=s*(.059*Math.sin(simTime*3.4)+.13*Math.sin(b.walkCycle*2)*clamp(Math.hypot(b.vx,b.vz)/4,0,1));
       const swing = Math.sin(b.walkCycle) * 0.52;
       const ready = b.state==='telegraph' ? smoothStep01((1.35-b.stateTimer)/.68)*smoothStep01(b.stateTimer/.16) : 0;
       const smash = b.state==='recover' ? smoothStep01(b.stateTimer/.75) :
         b.state==='telegraph' ? 1-smoothStep01(b.stateTimer/.16) : 0;
       const volley = b.state==='volley' ? Math.sin(Math.PI*clamp(b.stateTimer/.85,0,1)) : 0;
       const impact=land+fall;
-      const kneelPitch = b.staggerBreakTimer>0 ? .58 : .42*smash-.19*ready-.22*b.hitFlash+.53*impact+.27*slash;
+      const kneelPitch = q.lean+.56*q.broken+.36*smash-.19*ready-.32*b.hitFlash+.42*impact+.21*slash;
       const by = rootY + (1.38+.14*ready-.29*smash-.46*impact-(b.staggerBreakTimer>0 ? .46 : 0))*s+bob;
       const corePulse = 0.85 + 0.15 * Math.sin(simTime * (b.phase >= 3 ? 9.5 : 4.2));
 
       // Torso chest block
-      m4.trs(tmpMat, b.x, by, b.z, kneelPitch, b.yaw+cleaving*(.6-1.2*slash), .25*(b.recoilSide||1)*b.hitFlash, 1.15 * s, 1.32 * s, 0.82 * s);
+      m4.trs(tmpMat, b.x, by, b.z, kneelPitch, b.yaw+q.twist+descent*3.42, .25*(b.recoilSide||1)*b.hitFlash, 1.15 * s, 1.32 * s, 0.82 * s);
       drawMesh(b.typeId === 'frost_colossus' ? MESH.crystal : MESH.box, tmpMat, def.bodyCol, 0.12, b.hitFlash, 1.0, 0, 2, 0.36, 0.024);
 
       // Glowing elemental reactor core inside chest!
@@ -19388,48 +19440,31 @@ const AW_ULTRA = (() => {
         m4.trs(tmpMat, hx + sy * 0.44 * s + rx * side * 0.18 * s, hy + 0.06 * s, hz + cy * 0.44 * s + rz * side * 0.18 * s, 0, b.yaw, 0, 0.12 * s, 0.08 * s, 0.10 * s);
         drawMesh(MESH.sphere, tmpMat, def.glowCol, 1.0, 0, 1.0, 0, 0, 0, 0);
         // Boss shoulder pauldrons & colossal gauntlets
-        const px = b.x + rx * side * 1.08 * s;
-        const pz = b.z + rz * side * 1.08 * s;
+        const px=b.x+Math.cos(b.yaw+q.twist*.77)*side*1.08*s;
+        const pz=b.z-Math.sin(b.yaw+q.twist*.77)*side*1.08*s;
         m4.trs(tmpMat, px, by + 0.48 * s, pz, 0, b.yaw, side * -0.35, 0.62 * s, 0.54 * s, 0.62 * s);
         drawMesh(b.typeId === 'frost_colossus' ? MESH.crystal : MESH.boulder, tmpMat, def.armorCol, 0.18, b.hitFlash, 1.0, 0, 2, 0.34, 0.02);
 
         // A linked elbow and gauntlet follow the same swing as the hazard.
-        const sweep=side>0 ? slash : 0;
-        const reach=side>0 ? cleaving : 0;
-        const handR=side*1.16+(side>0?reach*(.46-2.33*sweep):0);
-        const handF=.38+.51*ready+.73*smash+.78*volley+reach*1.38*Math.sin(Math.PI*sweep);
-        const handU=-.59+1.89*ready+.81*volley-.19*smash+reach*(1.45-1.63*sweep)+.19*side*swing;
+        const sweep=side===q.sign?slash:0;
+        const reach=side===q.sign?cleaving:0;
+        const handR=side*(1.16+reach*(.48-2.45*sweep)+.75*q.rage+.39*descent-.61*q.stab);
+        const handF=.38+.51*ready+.73*smash+.78*volley+reach*1.5*Math.sin(Math.PI*sweep)+.91*q.stab+.71*land-.87*q.recoil;
+        const handU=-.59+1.89*ready+.81*volley-.19*smash+reach*(1.45-1.63*sweep)+.19*side*swing
+          +q.stab*(2.13-2.11*q.down)+.93*q.rage+.66*descent-.27*q.broken+.44*q.recoil;
         const ax=b.x+(rx*handR+sy*handF)*s,az=b.z+(rz*handR+cy*handF)*s,ay=by+handU*s;
         const joint=[(px+ax)*.5+side*rx*.32*s,(by+ay)*.5-.05*s,(pz+az)*.5+side*rz*.32*s];
         drawBoneSeg([px,by+.48*s,pz],joint,.37*s,.37*s,def.bodyCol,b.hitFlash);
         drawBoneSeg(joint,[ax,ay,az],.41*s,.41*s,def.armorCol,b.hitFlash);
         m4.trs(tmpMat,ax,ay,az,0,b.yaw,0,.35*s,.35*s,.35*s);
         drawMesh(MESH.sphere,tmpMat,def.coreCol,.92,b.hitFlash);
-        if(side>0 || b.typeId==='rose_knight'){
-          const a=b.yaw+side*(1.15-2.32*sweep)*reach+side*.47*(1-reach);
-          const tilt=.56+1.34*reach*sweep+.67*smash;
-          m4.trs(tmpMat,ax+Math.sin(a)*Math.sin(tilt)*s,ay+Math.cos(tilt)*s,az+Math.cos(a)*Math.sin(tilt)*s,tilt,a,0,.22*s,2.2*s,.21*s);
-          drawMesh(MESH.crystal,tmpMat,def.glowCol,.71,b.hitFlash);
-        }
+        bossWeapon(b,[ax,ay,az],s,side,sweep,reach,smash,q);
         // Swept crown horns
         m4.trs(tmpMat, hx + rx * side * 0.36 * s, hy + 0.46 * s, hz + rz * side * 0.36 * s, -0.25, b.yaw, side * -0.45, 0.28 * s, 0.88 * s, 0.28 * s);
         drawMesh(MESH.horn, tmpMat, def.glowCol, 0.58, b.hitFlash, 1.0, 0, 0, 0.25, 0);
       }
 
-      // Towering legs (grounded for Ignis & Glacies)
-      if (!['sky_reaper','storm_archon','umbra_sovereign'].includes(b.typeId)) {
-        for (const side of [-1, 1]) {
-          const lSwing = -side * swing * 0.45;
-          m4.trs(tmpMat, b.x + rx * side * 0.48 * s, rootY + 0.68 * s, b.z + rz * side * 0.48 * s, lSwing, b.yaw, 0, 0.44 * s, 1.28 * s, 0.44 * s);
-          drawMesh(MESH.capsule, tmpMat, def.bodyCol, 0.06, b.hitFlash, 1.0, 0, 2, 0.28, 0.016);
-        }
-      } else {
-        // Floating storm wing blades for Tempestas!
-        for (const side of [-1, 1]) {
-          m4.trs(tmpMat, b.x + rx * side * 1.4 * s, by + 0.55 * s, b.z + rz * side * 1.4 * s - cy * 0.45 * s, 0.2, b.yaw + side * 0.35, side * (.38+.54*descent+.28*volley+Math.sin(simTime*3.5)*.18), 1.4 * s, 1.1 * s, 1.4 * s);
-          drawMesh(MESH.wing, tmpMat, def.glowCol, 0.86, b.hitFlash, 1.0, 0, 0, 0, 0);
-        }
-      }
+      bossMantle(b,s,by,rootY,q,descent,land);
     }
 
     // Active Boss Projectiles
@@ -19453,7 +19488,9 @@ const AW_ULTRA = (() => {
     const phEl = document.getElementById('aw-boss-phase');
     const fillEl = document.getElementById('aw-boss-fill');
     if (nameEl) nameEl.textContent = b.def.name;
-    if (phEl) phEl.textContent = b.state === 'dying' ? 'DEFEATED' : b.staggerBreakTimer > 0 ? '⚡ STAGGERED (1.65× DMG)' : (b.phase === 1 ? 'PHASE I' : b.phase === 2 ? 'PHASE II' : 'PHASE III · ENRAGED');
+    if (phEl) phEl.textContent = blade.canParry?'PARRY · STRIKE / J':
+      b.state==='dive'?'SKYFALL · DODGE':b.state==='cleave'?(b.chain?'RETURN CUT':'CLEAVE'):
+      b.state==='volley'?'VOLLEY':b.state==='telegraph'?'MOVE OUT':b.state === 'dying' ? 'DEFEATED' : b.staggerBreakTimer > 0 ? '⚡ STAGGERED (1.65× DMG)' : (b.phase === 1 ? 'PHASE I' : b.phase === 2 ? 'PHASE II' : 'PHASE III · ENRAGED');
     const stFill = document.getElementById('aw-boss-stagger-fill');
     if (stFill) {
       stFill.classList.toggle('broken', b.staggerBreakTimer > 0);
@@ -22550,6 +22587,7 @@ const AW_MASTERY = (() => {
       col:[.08,.52,1],col2:[.42,1,.98],
       desc:'Twin blades · Launch, follow in the air and dive'
     },
+    ...duelStyles,
     {
       id: 'vanguard',
       icon: '🔥',
@@ -22916,7 +22954,7 @@ const AW_MASTERY = (() => {
     } else player.wake=null;
     state.iframeTimer = dg.iframeDur;
     state.dashAttackTimer = 0.68;
-    stopPhase();blade.usedRush=false;blade.loft=0;blade.active=false;
+    stopPhase();blade.riposte=null;blade.usedRush=false;blade.loft=0;blade.active=false;
 
     const isPerfect = checkPerfectDodgeWindow(startX, startZ);
 
@@ -23403,7 +23441,7 @@ const AW_MASTERY = (() => {
     if (uFill) uFill.style.width = `${Math.round(state.ultCharge)}%`;
     if (uBtn) uBtn.classList.toggle('ready', state.ultCharge >= 100);
     if (uLbl) uLbl.textContent = state.ultCharge >= 100 ? 'ULT READY' : `Ult ${Math.round(state.ultCharge)}%`;
-    if (aLbl) aLbl.textContent = state.arenaActive ? `Wave ${state.arenaWave + 1}/4` : (compact ? 'Boss' : '⚔ Boss Fight');
+    if (aLbl) aLbl.textContent = state.arenaActive ? `Wave ${state.arenaWave + 1}/${ARENA_ROSTER.length}` : (compact ? 'Boss' : '⚔ Boss Fight');
     const total=blade.next>0?bladeStyles[blade.cs.id].length:3;
     const hits = blade.next>0 ? blade.confirmed||total : state.comboWindow > 0 ? (state.comboStep || 3) : 0;
     if (tag) tag.textContent = blade.next>0 ? blade.label : state.counterReady ? 'Counter 1.75×!' :
@@ -23504,7 +23542,7 @@ const AW_MASTERY = (() => {
   }
 
   function getTimeScale() {
-    return state.witchTimeTimer > 0 ? 0.32 : blade.phase&&!reduceCastMotion.matches?.77:1;
+    return state.witchTimeTimer > 0 ? 0.32 : blade.canParry&&!reduceCastMotion.matches?.63:blade.phase&&!reduceCastMotion.matches?.77:1;
   }
 
   function isInvulnerable() {
