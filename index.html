@@ -604,6 +604,18 @@
     color:#33210b;text-shadow:none;background:radial-gradient(circle,#fffbd0,#f9ad14);
     border-color:#ffffdd;box-shadow:0 0 0 4px #ffd06b66,0 0 22px #ffcb56;
   }
+  .execute-ready #btn-burst {
+    background:radial-gradient(circle at 46% 65%,#ef682a,#7c131a 74%);
+    border-color:#fff193;box-shadow:0 0 0 4px #ffc35955,0 0 24px #ff7d25;
+  }
+  #scene-title {
+    display:none;position:fixed;bottom:28%;left:5%;pointer-events:none;
+    font:italic 900 clamp(14px,2.3vw,26px) system-ui;text-transform:uppercase;
+    color:#fff4d4;letter-spacing:1px;padding:.22em 1.5em .25em .6em;
+    background:linear-gradient(100deg,#141328ef 44%,transparent);
+    border-left:4px solid #ffc365;text-shadow:0 2px 4px #000;
+  }
+  .scene-live #scene-title {display:block}
   #btn-burst {
     display:none;right:135px;bottom:135px;width:62px;height:62px;
     font-size:11px;letter-spacing:.4px;color:#fff;border:2px solid #beffff;
@@ -2738,7 +2750,7 @@
   </div>
 </div>
 <div id="aw-witch-vignette"></div>
-<div id="aw-dodge-banner">⚡ Perfect Dodge · Aether Time · Counter Ready!</div>
+<div id="aw-dodge-banner">Perfect dodge · STRIKE for Mirror Fang</div>
 
 <div id="aw-combat-dock" aria-label="Combat & Dodge Controls">
   <div class="aw-cd-row">
@@ -2831,6 +2843,7 @@
     <b>1–4</b> Cast &middot; <b>Shift</b> Dodge (<b>X</b>) &middot; <b>Q</b> Style &middot; <b>T</b> Lock &middot; <b>V</b> Ult &middot; <b>Z</b> Special &middot; <b>N</b> Boss &middot; <b>K</b> Skills
   </div>
 
+  <div id="scene-title"></div>
   <div id="burst-key">H · ELEMENT BURST</div>
   <div id="touch-controls">
     <div id="joy-zone"><div id="joy-knob"></div></div>
@@ -3069,7 +3082,7 @@
   </div>
 </div>
 
-<script src="./combat.js?v=duels3"></script>
+<script src="./combat.js?v=eclipse1"></script>
 <script>
 'use strict';
 
@@ -9832,7 +9845,7 @@ const bindTouchBtn = (id, onDown, onUp) => {
     if (el.classList.contains('pressed') || AW_CINEMA.isActive()) return;
     owner=e.pointerId;
     if (owner!=null && el.setPointerCapture) el.setPointerCapture(owner);
-    audio.unlock(); el.classList.add('pressed'); onDown();
+    audio.unlock(); el.classList.add('pressed'); onDown(e);
   });
   const rel = e => {
     if (!el.classList.contains('pressed') || e.pointerId!==owner) return;
@@ -9864,7 +9877,17 @@ document.getElementById('btn-strike').addEventListener('pointermove',e=>{
 });
 bindTouchBtn('btn-strike',()=>{blade.held=true;queueStrike()},()=>{blade.held=false});
 bindTouchBtn('btn-jump', () => { touchJumpHeld = true; triggerJump(); }, () => { touchJumpHeld = false; });
-bindTouchBtn('btn-dash', () => triggerDash());
+bindTouchBtn('btn-dash', e=>{
+  triggerDash();
+  blade.dashPointer=e.pointerId;
+},()=>{blade.dashHold=false;blade.dashPointer=null});
+document.getElementById('btn-dash').addEventListener('pointermove',e=>{
+  if(!e.buttons||e.pointerId!==blade.dashPointer||(!blade.dashHold&&!AW_MASTERY.getDebugStats().counterReady))return;
+  const r=document.getElementById(blade.dashHold?'btn-burst':'btn-strike').getBoundingClientRect();
+  if(!r.width||Math.hypot(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)>r.width*.56)return;
+  if(blade.dashHold){if(burstReady())queueBurst()}
+  else{blade.dashHold=true;queueStrike()}
+});
 bindTouchBtn('btn-lock', () => toggleLockOn());
 
 function getMoveVector() {
@@ -9979,7 +10002,7 @@ function update(dt) {
       }
     }
 
-    if(blade.phase){
+    if(blade.phase||blade.scene){
       player.vx=player.vz=0;player.yaw=blade.yaw;
     }else if(blade.active){
       player.yaw=blade.yaw;
@@ -10066,7 +10089,8 @@ function update(dt) {
       let dYaw = desiredYaw - cam.yaw;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-      cam.yaw += dYaw * Math.min(1, 3.2 * dt);
+      const snap=!reduceCastMotion.matches&&(blade.scene||AW_MASTERY.getDebugStats().counterReady);
+      cam.yaw += dYaw * Math.min(1, (snap?10:3.2) * dt);
     }
 
     // Check interactables (Shrines & Altar)
@@ -10100,12 +10124,13 @@ function update(dt) {
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const baseY = charStudioOpen ? (player.y + 1.48) : (player.y + 2.1);
   const focus = cam.castFocus;
-  const followAir=blade.loft||blade.active&&blade.move==='fall'&&!blade.landed;
+  const followAir=blade.scene?.heavy||blade.loft||blade.active&&blade.move==='fall'&&!blade.landed;
   cam.aerial=castView?lerp(cam.aerial||0,followAir?1:0,1-Math.exp(-8*dt)):0;
   const rival=lockedEnemy?.def?lockedEnemy:blade.targeted?.def&&blade.active?blade.targeted:null;
   const wide=rival&&!rival.dead&&rival.state!=='dying'&&!charStudioOpen&&castView&&!charging;
   cam.rival=lerp(cam.rival||0,wide?(rival.state==='dive'?3.10:rival.spawnAnim>.4?1.59:1):0,1-Math.exp(-6*dt));
-  const range = cam.dist+cam.rival*2.55+cam.aerial*1.44 - Math.min(Math.max(cam.dist-6.3,0),cam.dist*.248)*focus;
+  const closeUp=blade.scene&&castView?Math.sin(Math.PI*clamp(blade.frame/blade.duration,0,1)):0;
+  const range = cam.dist-1.66*closeUp+cam.rival*2.55+cam.aerial*1.44 - Math.min(Math.max(cam.dist-6.3,0),cam.dist*.248)*focus;
   // Swing to the flank to separate the two silhouettes. Leave aim yaw intact.
   const close=blade.focus>.19||(blade.active&&blade.targeted);
   const portrait=canvas.clientWidth<canvas.clientHeight;
@@ -10114,7 +10139,7 @@ function update(dt) {
   const shoulder=focus*(portrait?.62:1.25)*(1-cam.duel);
   if(cam.duel<.015&&!blade.phase)cam.reverse=false;
   const flank=blade.phase?blade.phase.dir*(1-2*blade.phase.progress):cam.reverse?-1:1;
-  const orbit=cam.yaw+cam.duel*(portrait?.56:.98)*flank;
+  const orbit=cam.yaw+cam.duel*(portrait?.56:.98)*flank+closeUp*.27*flank;
   let cx = player.x + Math.sin(orbit)*cp*range + Math.cos(cam.yaw)*shoulder;
   let cz = player.z + Math.cos(orbit)*cp*range - Math.sin(cam.yaw)*shoulder;
   let cy = baseY + sp*range - .43*focus - cam.aerial*.88;
@@ -12400,10 +12425,11 @@ function drawArts(right,up) {
     pattern(a.id,clock,u);
   }
   // Swept edges, plus world-space impact stars that stay behind on recoil.
+  sceneArt(anchor,point,low);
   phaseArt(anchor,point,low);
   martialTrails(anchor,point,low);
   drawSurge(anchor,point,low);
-  if(blade.active&&!blade.phase&&!blade.special&&!duelArt(blade)&&artCount+1580<artVerts.length){
+  if(blade.active&&!blade.scene&&!blade.phase&&!blade.special&&!duelArt(blade)&&artCount+1580<artVerts.length){
     const b=blade,spin=b.move==='spin',jab=b.move==='jab'||b.move==='pierce';
     const rise=b.move==='rise',drop=b.move==='slam'||b.move==='dive';
     const main=b.second?b.echo:b.contact;
@@ -13554,6 +13580,10 @@ function render() {
 
   // Build 6 live Dynamic Magic Point Lights (Zero-GC top-6 insertion!)
   for (let i = 0; i < 6; i++) { _ltScore[i] = 1e9; _ltStr[i] = 0; }
+  if(blade.scene){
+    const p=blade.scene;
+    _pushDynLight(p.x,p.y,p.z,1.6+3.1*blade.kick,p.col,16);
+  }
   if(blade.scar){
     const m=blade.scar;
     _pushDynLight(m.x,m.y,m.z,4.4*Math.max(0,1-m.age*2),m.col,18);
@@ -18995,7 +19025,7 @@ const AW_ULTRA = (() => {
     if (!boss || boss.dead || boss.state === 'dying' || boss.staggerBreakTimer > 0 || boss.hp <= 0) return false;
     boss.staggerMeter = Math.min(100, (boss.staggerMeter || 0) + Math.max(0, amount));
     if (boss.staggerMeter >= 100) {
-      cancelHazards(boss);boss.staggerBreakTimer = 4.6;
+      cancelHazards(boss);boss.verdictUsed=false;boss.staggerBreakTimer = 4.6;
       boss.staggerMeter = 0;
       boss.state = 'recover';
       boss.stateTimer = 4.6;
@@ -19488,7 +19518,8 @@ const AW_ULTRA = (() => {
     const phEl = document.getElementById('aw-boss-phase');
     const fillEl = document.getElementById('aw-boss-fill');
     if (nameEl) nameEl.textContent = b.def.name;
-    if (phEl) phEl.textContent = blade.canParry?'PARRY · STRIKE / J':
+    if (phEl) phEl.textContent = blade.scene?.heavy&&blade.scene.e===b?'ECLIPSE VERDICT':
+      blade.prompt==='FINISH'&&b.staggerBreakTimer>0?'BREAK · FINISH NOW':blade.canParry?'PARRY · STRIKE / J':
       b.state==='dive'?'SKYFALL · DODGE':b.state==='cleave'?(b.chain?'RETURN CUT':'CLEAVE'):
       b.state==='volley'?'VOLLEY':b.state==='telegraph'?'MOVE OUT':b.state === 'dying' ? 'DEFEATED' : b.staggerBreakTimer > 0 ? '⚡ STAGGERED (1.65× DMG)' : (b.phase === 1 ? 'PHASE I' : b.phase === 2 ? 'PHASE II' : 'PHASE III · ENRAGED');
     const stFill = document.getElementById('aw-boss-stagger-fill');
@@ -22923,7 +22954,7 @@ const AW_MASTERY = (() => {
     const vig = document.getElementById('aw-witch-vignette');
     if (banner) banner.classList.add('active');
     if (vig) vig.classList.add('active');
-    if (typeof showToast === 'function') showToast('⚡ PERFECT DODGE! +24 MP & Counter Ready!');
+    if (typeof showToast === 'function') showToast('Perfect dodge · STRIKE for Mirror Fang or CAST for 1.75×');
     updateDockUI();
   }
 
@@ -23572,6 +23603,11 @@ const AW_MASTERY = (() => {
     cycleCombatStyle,
     cycleDodgeStyle,
     performStyledDash,
+    takeCounter(){
+      state.counterReady=false;state.perfectTimer=0;state.dashAttackTimer=0;
+      document.getElementById('aw-dodge-banner')?.classList.remove('active');
+      updateDockUI();
+    },
     getDodgePose,
     onCastStarted,
     getCastComboMod,
