@@ -2753,6 +2753,8 @@
       <div class="aw-cd-pip" id="aw-pip-0"></div>
       <div class="aw-cd-pip" id="aw-pip-1"></div>
       <div class="aw-cd-pip" id="aw-pip-2"></div>
+      <div class="aw-cd-pip" id="aw-pip-3"></div>
+      <div class="aw-cd-pip" id="aw-pip-4"></div>
     </div>
     <span id="aw-cd-stance-tag">Ready · Counter 1×</span>
   </div>
@@ -3045,6 +3047,7 @@
   </div>
 </div>
 
+<script src="./combat.js?v=tide1"></script>
 <script>
 'use strict';
 
@@ -3880,7 +3883,7 @@ class AudioFX {
     const hiss = (a,b,vol,dur) =>
       this._noiseBurst(this.noiseBuf,t,dur,'bandpass',a,b,1.5,vol,x,y,z,0.16);
     if(action==='contact'||action==='smash'){
-      const k=action==='smash',hz=({vanguard:310,spellblade:880,archon:640,frost:1170,reaver:410})[kind];
+      const k=action==='smash',hz=({vanguard:310,spellblade:880,archon:640,frost:1170,reaver:410,tide:740})[kind];
       hiss(4800,430,k?.24:.155,k?.18:.081);
       tone(k?168:232,k?34:62,k?.28:.19,k?.36:.16);
       tone(hz*2.1,hz,k?.095:.064,.13,.013);
@@ -9162,182 +9165,6 @@ function resolveFusion(fusionId, x, y, z, radius, duration, dmg, imp, source) {
   }
 }
 
-// Each beat defines a pose, its contact time, base damage and follow-through.
-// The same angle drives the weapon and the trail. Only connected blows chain.
-const bladeStyles={
-  vanguard:[
-    ['Wildfire','cut',.135,20,.31],['Flare lift','rise',.16,24,.35],['Caldera','slam',.26,49,.60]],
-  spellblade:[
-    ['Flash','jab',.09,14,.23],['Scissor','cross',.095,12,.33,.215],['Thunder X','cross',.13,22,.51,.285]],
-  archon:[
-    ['Sun palm','jab',.13,17,.30],['Ascend','rise',.155,23,.33],['Starfall','dive',.25,47,.56]],
-  frost:[
-    ['Low sweep','sweep',.145,20,.31],['Ice fang','jab',.14,20,.31],['Glacier','pierce',.21,43,.52]],
-  reaver:[
-    ['Half moon','back',.12,18,.28],['Undertow','sweep',.15,22,.31],['Eclipse','spin',.145,25,.59,.405]]
-};
-const blade={active:false,power:0,next:0,step:0,stage:-1,held:false,buffer:false,age:0,focus:0,kick:0,bursts:[]};
-function resetBlade(){
-  blade.bursts.length=0;
-  Object.assign(blade,{active:false,held:false,buffer:false,power:0,next:0,confirmed:0,stage:-1,focus:0,kick:0});
-}
-function queueStrike(){
-  if(started&&!charStudioOpen&&!grimoireOpen&&!AW_CINEMA.isActive()&&!AW_ZENITH.isSkillModalOpen())blade.buffer=true;
-}
-function startStrike(b){
-  const cs=AW_MASTERY.getStyle(),stage=b.next>0?b.confirmed:0;
-  const [name,move,contact,dmg,duration,echo]=bladeStyles[cs.id][stage];
-  let yaw=player.yaw,target=null,best=Infinity;
-  const fx=Math.sin(yaw),fz=Math.cos(yaw);
-  for(const e of enemies.concat(AW_ULTRA.getBosses())){
-    const x=e.x-player.x,z=e.z-player.z,d=Math.hypot(x,z);
-    if(e.dead||e.state==='dying'||e.spawnAnim>.39||d>6.1+e.rad||Math.abs(e.y-player.y)>3+e.rad)continue;
-    const align=(x*fx+z*fz)/(d||1);
-    if(align<-.08&&e!==lockedEnemy)continue;
-    const score=e===lockedEnemy?-100:d-e.rad-align-(stage&&e===b.last?1.6:0);
-    if(score<best){best=score;target=e;if(d>.01)yaw=Math.atan2(x,z)}
-  }
-  const gap=target?Math.hypot(target.x-player.x,target.z-player.z)-target.rad:0;
-  const step=clamp(gap-1.68,0,cs.id==='spellblade'?2.55:2.12);
-  Object.assign(b,{cs,stage,name,move,contact,dmg,duration,echo,step,yaw,age:0,active:true,targeted:target,
-    st:computeSpellStats(spellSlots[player.activeSlot]),landed:false,second:false,
-    buffer:false,parried:false,connected:false,link:stage>0&&cs.id!==b.previous});
-  player.castAnim=0;
-  audio.combatCue('slice',player,'reaver');
-}
-function strikeImpact(b){
-  const end=b.stage===2&&(!b.echo||b.second),cs=b.cs,fx=Math.sin(b.yaw),fz=Math.cos(b.yaw);
-  const side=(b.move==='back'||b.move==='sweep'||b.second)?-1:1;
-  const radial=b.move==='spin',pierce=b.move==='pierce';
-  const dmg=Math.round(b.dmg*AW_MASTERY.getDmgMul()*(b.link?1.2:1));
-  let count=0,mark;
-  for(const e of enemies.concat(AW_ULTRA.getBosses())){
-    if(e.dead||e.state==='dying'||e.spawnAnim>.39)continue;
-    const x=e.x-player.x,z=e.z-player.z,d=Math.hypot(x,z);
-    if(d>e.rad+(pierce?5.8:end?4.3:3.25)||Math.abs(e.y-player.y)>3+e.rad)continue;
-    if(!radial&&(x*fx+z*fz<d*(end?.12:.4)||pierce&&Math.abs(x*fz-z*fx)>1.15+e.rad))continue;
-    const nx=d?x/d:fx,nz=d?z/d:fz;
-    const reach=Math.min(e.rad*.85,d*.6);
-    const m={x:e.x-nx*reach,z:e.z-nz*reach,y:e.y+(e.def?1.68:.27),cs,side,end,age:0};
-    if(!count||e===lockedEnemy){mark=m;b.last=e}
-    if(count++<3){
-      if(b.bursts.length>=6)b.bursts.shift();
-      b.bursts.push(m);
-      spawnGPUBurst(m.x,m.y,m.z,cs.col,end?30:13,end?15:9,21,.29,7,1,{kind:4,c2:cs.col2});
-    }
-    e.recoilSide=side;
-    if(e.def){
-      AW_ULTRA.damageBoss(e,dmg,b.st.el.id);
-    }else{
-      applyDamage(e,dmg,b.st.el,{id:'none'},{id:'balanced'},player,false);
-      if(!e.dead&&e.type!=='dummy'){
-        // Replace generic spell knockback. Keep a launched target in reach.
-        const force=end?(pierce?2:16):(radial||cs.id==='reaver')?clamp((2.7-d)*4,-6,2):1.35;
-        e.vx=nx*force;e.vz=nz*force;
-        e.atkTelegraph=e.strikeTime=0;
-        e.stunTimer=Math.max(e.stunTimer,pierce?1.15:end?.53:.19);
-        if(b.move==='rise'||end&&!pierce){
-          e.airY=Math.max(.09,e.airY||0);
-          e.vy=end?(b.move==='dive'||b.move==='slam'?-16:6):cs.id==='archon'?9.7:7.3;
-        }
-        if(cs.id==='frost')e.slowTimer=2;
-      }
-    }
-  }
-  if(!count)return;
-  const {x,y,z}=mark;
-  const fresh=!b.connected;
-  b.connected=true;b.previous=cs.id;b.confirmed=(b.stage+1)%3;
-  b.next=1.16;b.power=1.65;b.focus=.62;b.kick=end?1:.56;
-  b.label=(b.link?'LINK · ':'')+b.name;
-  const badge=document.getElementById('aw-combo-badge');
-  if(!reduceCastMotion.matches){
-    badge.animate?.([{transform:'scale(1.16) skewX(-7deg)',borderColor:rgbToHex(cs.col)},{transform:'scale(1)'}],{duration:185});
-  }
-  AW_MASTERY.updateDockUI();
-  if(fresh){
-    player.mp=Math.min(player.maxMp,player.mp+(b.stage===2?9:4));
-    AW_MASTERY.addUltCharge(b.stage===2?7:3);
-  }
-  audio.combatCue(end?'smash':'contact',mark,cs.id);
-  const motion=!reduceCastMotion.matches;
-  triggerHitStop(end?.084:b.echo?.027:.043,motion?(end?.38:.13):0,motion?.30:0,0,motion?(end?.29:.09):0);
-  if(cs.id==='spellblade')spawnLightning(player.x,player.y+1.3,player.z,x,y,z,cs.col,.14,.34);
-  if(!end)return;
-  const h=getTerrainHeight(x,z)+.15;
-  spawnShockwave(x,h,z,cs.col,5.4,.38);
-  AW_ULTRA.damageRuinsInRadius(x,h,z,4,45,17,b.st.el.id);
-  if(pierce)spawnIceSpikes(x,h,z,2.8,cs.col,7,.85);
-  else if(radial)AW_ULTRA.spawnTerrainRing(player.x,player.z,5,cs.col,.45,2,1);
-  else if(cs.id==='spellblade')spawnLightning(x+.65,y+11,z,x,y,z,cs.col,.32,1.35);
-  else if(cs.id==='archon'){
-    for(let i=-1;i<=1;i++)spawnLightning(x+3*i,y+8,z+1,x,h,z,cs.col,.26,.12);
-  }else spawnFireVFX(x,h,z,cs.col,cs.col2,1.32,true);
-}
-function updateBlade(dt){
-  const b=blade;
-  if(!started||charStudioOpen||grimoireOpen||AW_CINEMA.isActive()||AW_ZENITH.isSkillModalOpen()){
-    resetBlade();return;
-  }
-  for(let i=b.bursts.length-1;i>=0;i--)if((b.bursts[i].age+=dt)>.31)b.bursts.splice(i,1);
-  const prev=b.next;
-  b.power=Math.max(0,b.power-dt);b.next=Math.max(0,b.next-dt);
-  if(prev&&!b.next)AW_MASTERY.updateDockUI();
-  b.focus=Math.max(0,b.focus-dt);b.kick=Math.max(0,b.kick-4.5*dt);
-  if(player.dashTimer>0||charging||pendingCasts.length){b.active=false;return}
-  if(!b.active&&(b.buffer||b.held)&&player.castAnim<.18)startStrike(b);
-  if(!b.active)return;
-  // Show exact contact during hit-stop even if a slow frame crossed the beat.
-  b.age+=dt;b.frame=b.age;
-  if(!b.landed&&b.age>=b.contact){b.landed=true;b.frame=b.contact;strikeImpact(b)}
-  if(b.echo&&!b.second&&b.age>=b.echo){b.second=true;b.frame=b.echo;strikeImpact(b)}
-  if(b.age>=b.duration){b.active=false;if(!b.connected){b.next=0;AW_MASTERY.updateDockUI()}}
-}
-// The blade crosses the aim axis at contact, then follows through.
-function bladeArc(b,time){
-  const span=Math.min(.112,b.contact*.83);
-  const first=smoothStep01(.5+(time-b.contact)/(b.echo?Math.min(span*2,b.echo-b.contact):span*2));
-  const second=b.echo?smoothStep01(.5+(time-b.echo)/Math.min(.20,b.echo-b.contact)):0;
-  return first-second;
-}
-function spinAngle(b,t){
-  if(t<b.contact)return .8*Math.sin(Math.PI*clamp(t/b.contact,0,1));
-  if(t>=b.echo)return -2*Math.PI-.67*Math.sin(Math.PI*clamp((t-b.echo)/(b.duration-b.echo),0,1));
-  return -2*Math.PI*(t-b.contact)/(b.echo-b.contact);
-}
-function poseBlade(p,arms){
-  const b=blade,t=b.frame/b.duration,a=bladeArc(b,b.frame);
-  const w=smoothStep01(b.frame/(b.contact*.64))*smoothStep01((1-t)/.27);
-  const plunge=b.move==='slam'||b.move==='dive',jab=b.move==='jab'||b.move==='pierce';
-  const turn=b.move==='spin',low=b.move==='sweep';
-  const swing=(1-2*a)*(low||b.move==='back'?-1:1);
-  const thrust=Math.sin(Math.PI*a);
-  let pitch=1.55+.48*swing,roll=swing*1.03;
-  if(b.move==='cross')pitch=1.55+.81*swing*Math.cos(Math.PI*clamp((b.frame-b.contact)/(b.echo-b.contact),0,1));
-  if(turn){
-    p.turn+=spinAngle(b,b.frame);
-    roll=0;pitch=1.58;
-    p.bank+=.26*w*Math.cos(t*6.28);
-  }else if(plunge||b.move==='rise'){
-    const up=plunge?1-a:a;
-    pitch=2.53-up*2.5;roll=.12*swing;
-    const leap=plunge?Math.sin(Math.PI*smoothStep01(b.frame/b.contact)):a;
-    if(!reduceCastMotion.matches)p.lift+=w*leap*(b.move==='dive'?1.65:b.cs.id==='archon'?.76:.72);
-    p.knee+=leap*w;p.lean+=w*(.59-.93*up);p.crouch+=.29*w*(1-up);
-  }else if(jab){
-    pitch=1.55;roll=(1-thrust)*.64;
-    p.lean+=w*(.61*thrust-.18);p.turn+=w*(.61-.89*thrust);
-    p.crouch+=w*(b.move==='pierce'?.24:.12);
-  }else{
-    p.turn+=w*swing*.96;p.bank+=w*swing*(low?.39:.23);p.bodyTwist+=w*swing*.24;
-    p.crouch+=w*(low?.31:.12);p.side+=swing*w*.24;
-  }
-  const height=plunge||b.move==='rise'?1.46+.56*Math.cos(pitch):low?.91:1.37;
-  arms(w,.28+.46*roll,height,jab?-.18+1.25*thrust:.83-.42*Math.abs(roll),
-    plunge?-.06:-.68,plunge?height-.15:1.1+.38*swing,plunge?.54:jab?.65-thrust:-.4*swing,pitch,roll);
-  p.step+=w*(jab?.44:.28);p.clothLift+=w*.69;p.hairWhip+=w*.36;
-}
-
 function castSpell(slotIdx, isEcho = false, chargeBoost = 0) {
   const recipe = spellSlots[slotIdx];
   if (!recipe) return;
@@ -9359,7 +9186,7 @@ function castSpellRecipe(recipe, chargeBoost = 0, isEcho = false, slotIdx = -1) 
       showToast('Low mana — wait or shatter a blue Geode!');
       return;
     }
-    blade.active=false;blade.buffer=false;blade.power=blade.next=blade.focus=0;
+    blade.active=false;blade.buffer=false;blade.power=blade.next=blade.focus=blade.loft=0;
     player.mp -= cost;
     if (slotIdx >= 0) player.castCd[slotIdx] = player.castCdTotal[slotIdx] = st.cd;
     const type = st.fireTornado ? 'fire_tornado' : st.form.id;
@@ -10111,6 +9938,7 @@ function update(dt) {
 
     if(blade.active){
       player.yaw=blade.yaw;
+      stepAroundTarget(blade,dt);
       const stride=blade.contact*.84;
       const lunge=blade.step*(smoothStep01(blade.age/stride)-smoothStep01((blade.age-dt)/stride));
       player.x+=Math.sin(blade.yaw)*lunge;
@@ -10125,9 +9953,9 @@ function update(dt) {
       }
     }
     // Jump & Arcane Glide
-    const glideHeld = (keys[' '] || touchJumpHeld) && !player.grounded && player.vy < 0;
+    const glideHeld = !(blade.active&&blade.move==='fall')&&!blade.loft&&(keys[' '] || touchJumpHeld) && !player.grounded && player.vy < 0;
     player.gliding = glideHeld;
-    const grav = glideHeld ? 3.2 : 26.0;
+    const grav = glideHeld ? 3.2 : blade.loft&&player.vy<2 ? 6 : 26.0;
     player.vy -= grav * dt;
     if (glideHeld && player.vy < -2.4) player.vy = -2.4;
 
@@ -10184,8 +10012,9 @@ function update(dt) {
     }
 
     // Soft lock-on camera assist
-    if (lockedEnemy && !lockedEnemy.dead) {
-      const lx = lockedEnemy.x - player.x, lz = lockedEnemy.z - player.z;
+    const follow=lockedEnemy||(blade.active&&blade.targeted);
+    if(follow&&!follow.dead&&follow.state!=='dying'&&dragPtrId===null){
+      const lx=follow.x-player.x,lz=follow.z-player.z;
       const desiredYaw = Math.atan2(-lx, -lz);
       let dYaw = desiredYaw - cam.yaw;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
@@ -10224,7 +10053,9 @@ function update(dt) {
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const baseY = charStudioOpen ? (player.y + 1.48) : (player.y + 2.1);
   const focus = cam.castFocus;
-  const range = cam.dist - Math.min(Math.max(cam.dist-6.3,0),cam.dist*.248)*focus;
+  const followAir=blade.loft||blade.active&&blade.move==='fall'&&!blade.landed;
+  cam.aerial=castView?lerp(cam.aerial||0,followAir?1:0,1-Math.exp(-8*dt)):0;
+  const range = cam.dist+cam.aerial*1.44 - Math.min(Math.max(cam.dist-6.3,0),cam.dist*.248)*focus;
   // Swing to the flank to separate the two silhouettes. Leave aim yaw intact.
   const close=blade.focus>.19||(blade.active&&blade.targeted);
   const portrait=canvas.clientWidth<canvas.clientHeight;
@@ -10234,7 +10065,7 @@ function update(dt) {
   const orbit=cam.yaw+cam.duel*(portrait?.56:.98);
   let cx = player.x + Math.sin(orbit)*cp*range + Math.cos(cam.yaw)*shoulder;
   let cz = player.z + Math.cos(orbit)*cp*range - Math.sin(cam.yaw)*shoulder;
-  let cy = baseY + sp*range - .43*focus;
+  let cy = baseY + sp*range - .43*focus - cam.aerial*.88;
   cam.shoulder = shoulder;
   const camGround = getTerrainHeight(cx, cz) + (charStudioOpen ? 0.85 : 1.1);
   if (cy < camGround) cy = camGround;
@@ -12517,7 +12348,8 @@ function drawArts(right,up) {
     pattern(a.id,clock,u);
   }
   // Swept edges, plus world-space impact stars that stay behind on recoil.
-  if(blade.active&&artCount+1580<artVerts.length){
+  drawSurge(anchor,point,low);
+  if(blade.active&&!blade.special&&artCount+1580<artVerts.length){
     const b=blade,spin=b.move==='spin',jab=b.move==='jab'||b.move==='pierce';
     const rise=b.move==='rise',drop=b.move==='slam'||b.move==='dive';
     const main=b.second?b.echo:b.contact;
@@ -12764,6 +12596,11 @@ function animateAction(p, dodge, speed) {
       p.clothLift += .23*k;
     }
   }
+  if(!p.active&&!dodge&&blade.focus>0){
+    const stance=smoothStep01(blade.focus/.23);
+    arms(stance,.74,1.05,-.15,-.68,1.24,.22,-1.30,.68);
+    p.crouch+=.081*stance;p.bodyTwist-=.25*stance;
+  }
   if(blade.active && !p.active)poseBlade(p,arms);
   // Hit recoil is additive and doesn't cancel a buffered attack.
   arms(hurt*free,.78,1.61,-.15,-.14,1.26,.35,-.7,.88);
@@ -12864,8 +12701,9 @@ function drawPlayer(activeEl, _dp) {
     const plant = isIdle ? castPose.weight : 0;
     const stanceX = isIdle ? ((_csId === 'reaver' ? .29 : .21)+.065*plant)*sgn : .18*sgn;
     const footForward = lerp(fOff-(.14*plant+.46*castPose.lift+castPose.step+.16*castPose.knee)*sgn,.24,tuck);
-    const fx = px + cy * stanceX + sy * footForward;
-    const fz = pz - sy * stanceX + cy * footForward;
+    const legs=blade.active?yaw-.63*pivot:yaw;
+    const fx=px+Math.cos(legs)*stanceX+Math.sin(legs)*footForward;
+    const fz=pz-Math.sin(legs)*stanceX+Math.cos(legs)*footForward;
     const groundY = player.grounded ? getTerrainHeight(fx, fz) : player.y;
     return { x: fx, y: groundY + 0.09 + castPose.lift*(sgn<0 ? 1.52 : 1.06) + lerp(lift+(sgn<0 ? .15*castPose.knee : 0),.57,tuck), z: fz, gY: groundY, sgn, nor: getTerrainNormal(fx, fz) };
   });
@@ -13267,6 +13105,11 @@ function drawPlayer(activeEl, _dp) {
   const lateral = Math.sin(roll), forward = Math.cos(roll)*Math.sin(stPitch);
   const dx = cy*lateral+sy*forward, dy = Math.cos(roll)*Math.cos(stPitch);
   const dz = cy*forward-sy*lateral;
+  if((blade.active||blade.focus>0&&!castPose.active&&!_dp&&!charging)&&!applyingRoll){
+    sampleCastRig(castPose,lIK.end,...rIK.end);
+    drawSabers(blade,rIK.end,lIK.end,yaw,stPitch,roll);
+    return;
+  }
   const stX = rIK.end[0]-dx*grip, stY = rIK.end[1]-dy*grip, stZ = rIK.end[2]-dz*grip;
   m4.trs(modelMat,stX,stY,stZ,stPitch,yaw,-roll,1,1.08,1);
   drawMesh(MESH.staff, modelMat, heroWeaponStyle === 'wand' ? [0.92, 0.88, 0.78] : [1, 1, 1], 0, 0, 1, 0, heroWeaponStyle === 'wand' ? 3 : 2, 0.3, 0.015);
@@ -13277,13 +13120,6 @@ function drawPlayer(activeEl, _dp) {
   const tipH = 2.48;
   const tipX = stX+dx*tipH, tipY = stY+dy*tipH, tipZ = stZ+dz*tipH;
   sampleCastRig(castPose, lIK.end, tipX, tipY, tipZ);
-  if(blade.active){
-    const r=blade.stage===2?3.29:2.53;
-    const end=[rIK.end[0]+dx*r,rIK.end[1]+dy*r,rIK.end[2]+dz*r];
-    drawBoneSeg(rIK.end,end,.125,.125,blade.cs.col,0,.014,.87);
-    drawBoneSeg([tipX,tipY,tipZ],end,.078,.078,blade.cs.col2,0,0,1);
-  }
-
   if (heroWeaponStyle === 'staff') {
     for (const sgn of [-1, 1]) {
       m4.trs(modelMat, tipX + cy * .20 * sgn - dx*.16, tipY - dy*.16, tipZ - sy*.20*sgn - dz*.16, stPitch, yaw, -roll-.34*sgn, 0.18, 0.44, 0.16);
@@ -13608,6 +13444,9 @@ function render() {
   m4.perspective(projMat, clamp(_fov, 40, 74) * Math.PI / 180, w / Math.max(1, h), 0.4, 340);
   let eyeX = cam.x + shakeDirX * 0.4, eyeY = cam.y + shakeDirY * 0.35 + recoilOffset * 0.2, eyeZ = cam.z;
   let tgtX = player.x, tgtY = player.y + (charStudioOpen ? 1.48 : 1.85), tgtZ = player.z;
+  if(!charStudioOpen&&cam.duel){
+    tgtY-=cam.duel*Math.min(1.18,Math.max(0,player.y-groundUnderHero())*.36);
+  }
   if (!charStudioOpen && cam.duel) {
     tgtX-=Math.sin(cam.yaw)*cam.duel*1.49;
     tgtZ-=Math.cos(cam.yaw)*cam.duel*1.49;
@@ -13651,12 +13490,19 @@ function render() {
       m4.perspective(projMat, clamp(_cc.fov, 34, 80) * Math.PI / 180, w / Math.max(1, h), 0.4, 340);
     }
   }
-  m4.lookAt(viewMat, eyeX, eyeY, eyeZ, tgtX, tgtY, tgtZ, 0, 1, 0);
+  const bank=cam.duel&&blade.active&&blade.special&&!reduceCastMotion.matches?
+    .068*Math.sin(Math.PI*blade.frame/blade.duration)*(blade.stage%2?1:-1):0;
+  m4.lookAt(viewMat,eyeX,eyeY,eyeZ,tgtX,tgtY,tgtZ,bank*Math.cos(cam.yaw),1,-bank*Math.sin(cam.yaw));
   m4.mul(vpMat, projMat, viewMat);
   if (typeof AW_ZENITH !== 'undefined') AW_ZENITH.extractFrustum(vpMat);
 
   // Build 6 live Dynamic Magic Point Lights (Zero-GC top-6 insertion!)
   for (let i = 0; i < 6; i++) { _ltScore[i] = 1e9; _ltStr[i] = 0; }
+  if(blade.active)_pushDynLight(player.x+Math.sin(blade.yaw),player.y+1.56,player.z+Math.cos(blade.yaw),1.2+1.7*blade.kick,blade.cs.col,14);
+  if(blade.wave){
+    const m=blade.wave;
+    _pushDynLight(m.x,m.y+.55,m.z,3.2*(1-m.age/.73),m.cs.col2,15);
+  }
   for (let i = 0; i < muzzleFlashes.length; i++) {
     const mf = muzzleFlashes[i];
     _pushDynLight(mf.x, mf.y, mf.z, 3.1 * clamp(mf.life / mf.maxLife, 0, 1), mf.rgb, 16);
@@ -15970,7 +15816,7 @@ function closeCharStudio() {
   cam.targetDist = 10.25;
   audio.playChime([392, 523, 659]);
   showToast(firstEntry
-    ? (originalPreviewSlot ? `${spellSlots[0].name} ready · Tap CAST or press 1` : `Hold STRIKE / J · Switch style mid-chain for +20% · CAST after hit +30%`)
+    ? (originalPreviewSlot ? `${spellSlots[0].name} ready · Tap CAST or press 1` : `Hold STRIKE / J for a chain · Jump + STRIKE to plunge`)
     : `${heroName}'s look saved!`);
 }
 
@@ -19694,7 +19540,7 @@ const AW_ULTRA = (() => {
       rankEl.style.backgroundImage = rk.grad;
     }
     if (countEl) countEl.textContent = `${comboState.hits} HIT${comboState.hits === 1 ? '' : 'S'}`;
-    if (labelEl) labelEl.textContent = blade.next>0 ? blade.label+(blade.confirmed===2?' · FINISH!':'') : `${rk.label} · ${rk.mpMul.toFixed(1)}× MP`;
+    if (labelEl) labelEl.textContent = blade.next>0 ? blade.label+(blade.confirmed===bladeStyles[blade.cs.id].length-1?' · FINISH!':'') : `${rk.label} · ${rk.mpMul.toFixed(1)}× MP`;
     if (fillEl) {
       fillEl.style.width = `${ultraClamp((comboState.timer / comboState.maxTimer) * 100, 0, 100).toFixed(1)}%`;
     }
@@ -22651,6 +22497,12 @@ const AW_MASTERY = (() => {
 
   const COMBAT_STYLES = [
     {
+      id:'tide', name:'Tide', fullName:'Tide Dancer', icon:'≋',
+      dmgMul:1.04,cdMul:.93,radMul:1.12,spdMul:1.08,
+      col:[.08,.52,1],col2:[.42,1,.98],
+      desc:'Twin blades · Launch, follow in the air and dive'
+    },
+    {
       id: 'vanguard',
       icon: '🔥',
       name: 'Vanguard',
@@ -23016,6 +22868,7 @@ const AW_MASTERY = (() => {
     } else player.wake=null;
     state.iframeTimer = dg.iframeDur;
     state.dashAttackTimer = 0.68;
+    blade.usedRush=false;blade.loft=0;blade.active=false;
 
     const isPerfect = checkPerfectDodgeWindow(startX, startZ);
 
@@ -23249,7 +23102,10 @@ const AW_MASTERY = (() => {
     const tz = target ? target.z : oz + aim.z * 9.0;
     const ty = Math.max(getTerrainHeight(tx, tz), WATER_LEVEL);
     if (step === 2 && cs.id !== 'reaver') st.finishCombo = () => {
-      if (cs.id === 'vanguard') {
+      if(cs.id==='tide'){
+        spawnShockwave(tx,ty+.3,tz,cs.col2,6,.46);
+        masteryBlast(tx,ty,tz,5.8,16,30,'water',6);
+      }else if (cs.id === 'vanguard') {
         if (typeof AW_ULTRA !== 'undefined') {
           AW_ULTRA.emitFireStorm(tx, ty + 0.6, tz, 1.05, cs.col, cs.col2);
           AW_ULTRA.spawnTerrainRing(tx, tz, 6.2, cs.col, 0.55, 0, 1.0);
@@ -23368,7 +23224,7 @@ const AW_MASTERY = (() => {
     const ty = Math.max(getTerrainHeight(tx, tz), WATER_LEVEL);
     const cs = getStyle();
 
-    const _ultEl = cs.id === 'vanguard' ? 'ember' : cs.id === 'spellblade' ? 'tempest' : cs.id === 'frost' ? 'frost' : cs.id === 'reaver' ? 'darkness' : 'light';
+    const _ultEl = cs.id==='tide'?'water':cs.id === 'vanguard' ? 'ember' : cs.id === 'spellblade' ? 'tempest' : cs.id === 'frost' ? 'frost' : cs.id === 'reaver' ? 'darkness' : 'light';
     const fireUltDetonation = () => {
       if (typeof AW_ULTRA !== 'undefined') {
         AW_ULTRA.emitRadiantSupernova(tx, ty + 2.2, tz, 1.45);
@@ -23404,7 +23260,7 @@ const AW_MASTERY = (() => {
     };
     // Ultimate executes immediately with zero cutscene hijack (cutscenes are Special Cast only!)
     const form = cs.id === 'frost' ? 'nova' : cs.id === 'spellblade' ? 'beam' : 'meteor';
-    const element = ({frost:'frost', spellblade:'tempest', archon:'light', reaver:'darkness'})[cs.id] || 'ember';
+    const element = ({tide:'water',frost:'frost', spellblade:'tempest', archon:'light', reaver:'darkness'})[cs.id] || 'ember';
     startCastMotion(form,element,null,1,0,.72,null);
     player.castRgb1 = cs.col;
     player.castRgb2 = cs.col2;
@@ -23500,14 +23356,16 @@ const AW_MASTERY = (() => {
     if (uBtn) uBtn.classList.toggle('ready', state.ultCharge >= 100);
     if (uLbl) uLbl.textContent = state.ultCharge >= 100 ? 'ULT READY' : `Ult ${Math.round(state.ultCharge)}%`;
     if (aLbl) aLbl.textContent = state.arenaActive ? `Wave ${state.arenaWave + 1}/4` : (compact ? 'Boss' : '⚔ Boss Fight');
-    const hits = blade.next>0 ? blade.confirmed||3 : state.comboWindow > 0 ? (state.comboStep || 3) : 0;
+    const total=blade.next>0?bladeStyles[blade.cs.id].length:3;
+    const hits = blade.next>0 ? blade.confirmed||total : state.comboWindow > 0 ? (state.comboStep || 3) : 0;
     if (tag) tag.textContent = blade.next>0 ? blade.label : state.counterReady ? 'Counter 1.75×!' :
       hits === 3 ? 'Finisher!' : hits === 2 ? 'Finisher ready' : hits ? 'Chain 1 / 3' : cs.fullName;
-    for (let i = 0; i < 3; i++) {
-      const pip = document.getElementById(`aw-pip-${i}`);
-      if (!pip) continue;
-      pip.classList.toggle('on', i < hits && hits < 3);
-      pip.classList.toggle('finisher', hits === 3);
+    for(let i=0;i<5;i++){
+      const pip=document.getElementById(`aw-pip-${i}`);
+      if(!pip)continue;
+      pip.style.display=i<total?'':'none';
+      pip.classList.toggle('on',i<hits&&hits<total);
+      pip.classList.toggle('finisher',hits===total);
     }
   }
 
