@@ -604,6 +604,9 @@
     color:#33210b;text-shadow:none;background:radial-gradient(circle,#fffbd0,#f9ad14);
     border-color:#ffffdd;box-shadow:0 0 0 4px #ffd06b66,0 0 22px #ffcb56;
   }
+  @media(max-height:540px) {
+    .link-open #scene-title,.scene-live #scene-title {bottom:43%;left:3%}
+  }
   .execute-ready #btn-burst {
     background:radial-gradient(circle at 46% 65%,#ef682a,#7c131a 74%);
     border-color:#fff193;box-shadow:0 0 0 4px #ffc35955,0 0 24px #ff7d25;
@@ -615,7 +618,10 @@
     background:linear-gradient(100deg,#141328ef 44%,transparent);
     border-left:4px solid #ffc365;text-shadow:0 2px 4px #000;
   }
-  .scene-live #scene-title {display:block}
+  .scene-live #scene-title,.link-open #scene-title {display:block}
+  .link-open #scene-title {font-size:clamp(12px,1.7vw,19px);border-color:var(--link)}
+  .link-open #scene-title:after {content:"";position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--link);transform-origin:left;transform:scaleX(var(--left))}
+  .link-open #btn-strike:not(.guard){border-color:white;color:white;background:#18253d;box-shadow:0 0 0 3px var(--link),0 0 18px var(--link)}
   #btn-burst {
     display:none;right:135px;bottom:135px;width:62px;height:62px;
     font-size:11px;letter-spacing:.4px;color:#fff;border:2px solid #beffff;
@@ -2843,7 +2849,7 @@
     <b>1–4</b> Cast &middot; <b>Shift</b> Dodge (<b>X</b>) &middot; <b>Q</b> Style &middot; <b>T</b> Lock &middot; <b>V</b> Ult &middot; <b>Z</b> Special &middot; <b>N</b> Boss &middot; <b>K</b> Skills
   </div>
 
-  <div id="scene-title"></div>
+  <div id="scene-title" aria-live="polite"></div>
   <div id="burst-key">H · ELEMENT BURST</div>
   <div id="touch-controls">
     <div id="joy-zone"><div id="joy-knob"></div></div>
@@ -3082,8 +3088,9 @@
   </div>
 </div>
 
-<script src="./combat.js?v=eclipse1"></script>
-<script src="./anime-arts.js?v=zenith2"></script>
+<script src="./combat.js?v=reprise1"></script>
+<script src="./anime-arts.js?v=reprise1"></script>
+<script src="./reprise.js?v=1"></script>
 <script>
 'use strict';
 
@@ -10007,6 +10014,7 @@ function update(dt) {
     }
 
     if(blade.phase||blade.scene){
+      if(blade.scene?.art)Reprise.advance(blade,dt);
       player.vx=player.vz=0;player.yaw=blade.yaw;
     }else if(blade.active){
       player.yaw=blade.yaw;
@@ -13364,12 +13372,14 @@ function drawMobRig(e, yaw, wind, recoil, airPitch, flash) {
   const heavy = e.type === 'golem';
   const stride = clamp(Math.hypot(e.vx,e.vz)/e.spd,0,1) * (1-wind);
   const step = Math.sin(t*5.6+e.phase) * stride;
+  const snap=Reprise.flinch(e),sideHit=snap*(e.impactSide||0);
+  yaw+=sideHit*.38;
   const sy = Math.sin(yaw), cy = Math.cos(yaw);
-  const surge = attack*(heavy ? .48 : .85)-wind*.38-.76*recoil;
+  const surge = attack*(heavy ? .48 : .85)-wind*.38-.76*recoil-.24*snap;
   const ground = heavy ? Math.abs(step)*0.09 : Math.sin(phase)*0.06;
   const x=e.x+sy*surge, z=e.z+cy*surge, y=e.y+ground;
-  const drop = (heavy ? 0.33 : 0.19)*wind + recoil*0.26;
-  const pitch = airPitch + attack*0.31 - wind*0.16 - recoil*0.32 + stride*0.08;
+  const drop = (heavy ? 0.33 : 0.19)*wind + recoil*0.26+(e.impactDown?.31*snap:0);
+  const pitch = airPitch + snap*(e.impactDown?.76:-.32) + attack*0.31 - wind*0.16 - recoil*0.32 + stride*0.08;
   const roll = (heavy ? 0 : Math.sin(phase)*.11) + (e.recoilSide||Math.sin(e.phase))*recoil*.94 + (wind-attack)*.13;
   const detail = (player.x-x)**2 + (player.z-z)**2 < (qualityLevel === 'low' ? 23**2 : 42**2);
   const glow = 0.74 + 0.21*wind + 0.05*Math.cos(phase*2);
@@ -13394,7 +13404,7 @@ function drawMobRig(e, yaw, wind, recoil, airPitch, flash) {
     for(const s of [-1,1]) {
       const lift = Math.max(0,s*step);
       part(MOB_MESH.boot,s*0.53,-0.60+lift*0.26,s*step*0.31,1,1,1,white,0.06,step*s*0.22,0,0,0,true);
-      const armLift = wind*1.56-attack*.87+s*step*.18;
+      const armLift = wind*1.56-attack*.87+s*step*.18+snap*.42-s*sideHit*.47;
       part(MOB_MESH.gauntlet,s*(1.48-attack*0.42),0.43+armLift,0.23+wind*0.52+attack*0.96-step*s*0.28,
         1,1,1,white,0.09,-wind*1.8-attack*0.47+step*s*0.32,s*0.13,0,detail?0.018:0);
     }
@@ -13988,7 +13998,7 @@ function render() {
     applyingRoll = true;
   }
   ghostCount=0;
-  recordingHero=!!roll || player.dashTimer>0 || !!blade.phase;
+  recordingHero=!!roll || player.dashTimer>0 || !!blade.phase || !!blade.scene?.art;
   try { if(!vanished()||reduceCastMotion.matches)drawPlayer(activeEl,roll); }
   finally { applyingRoll=false; recordingHero=false; }
   Celestial.bodies();
