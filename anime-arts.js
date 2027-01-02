@@ -4,16 +4,16 @@ const Celestial=(()=>{
   const {sin,cos,PI,hypot,atan2}=Math,TAU=2*PI;
   const arts={
     arsenal:{name:'Sevenfold Arsenal',icon:'⚔',el:'light',form:'bolt',color:'#fac24d',glow:'#fff6bd',
-      mana:27,cd:3.1,damage:91,radius:3,life:1.48,cue:.24,desc:'Summon a fan of seven blades. Each tracks your marked foe.',
+      mana:27,cd:3.1,damage:91,radius:3,life:1.48,cue:.24,desc:'Summon a fan of seven blades. Hit, then STRIKE for Crown Splitter.',
       path:'M24 3L20 25L24 32L28 25ZM24 32V45M15 32H33M14 28L4 10L6 24ZM34 28L44 10L42 24Z'},
     titan_fist:{name:'Titan Knuckle',icon:'✊',el:'earth',form:'meteor',color:'#ff7434',glow:'#ffed82',
-      mana:21,cd:2.15,damage:78,radius:4.35,life:1.16,cue:.265,desc:'Punch through the ground and launch nearby enemies for an aerial follow-up.',
+      mana:21,cd:2.15,damage:78,radius:4.35,life:1.16,cue:.265,desc:'Launch enemies. STRIKE to smash them back down with Sky Anvil.',
       path:'M12 42L9 32L4 21L8 17L16 23V8H22V19V4H28V19V7H34V20V12H40V29L35 42ZM13 34H35M16 23H28L22 30'},
     twin_koi:{name:'Twin Koi',icon:'☯',el:'water',form:'spiral',color:'#16b7ff',glow:'#ffae55',
-      mana:24,cd:3.3,damage:74,radius:6.2,life:1.77,cue:.23,desc:'Two spirits spiral around a target, draw enemies together and erupt in a geyser.',
+      mana:24,cd:3.3,damage:74,radius:6.2,life:1.77,cue:.23,desc:'Pull enemies into a geyser. STRIKE for the three cuts of Riptide Waltz.',
       path:'M24 4C48 4 41 26 27 24C8 21 12 44 24 44C0 44 7 22 21 24C40 27 36 4 24 4ZM17 9L9 6L11 15M31 39L39 42L37 33M24 13H26M22 35H24'},
     red_sun:{name:'Crimson Sun',icon:'◉',el:'ember',form:'orb',color:'#fd315e',glow:'#ffcb61',
-      mana:34,cd:5.1,damage:116,radius:5.25,life:1.87,cue:.28,desc:'Hang a burning sun above the target. A pillar of fire strikes three times.',
+      mana:34,cd:5.1,damage:116,radius:5.25,life:1.87,cue:.28,desc:'Hang a burning sun above the target. After the third pulse, STRIKE for Dusk Divide.',
       path:'M5 22A19 19 0 0 1 43 22ZM11 18A13 13 0 0 1 37 18ZM20 25L24 44L28 25M4 31L16 29M44 31L32 29'}
   };
   const times={arsenal:[.56,.67,.78,.89,1,1.11,1.22],titan_fist:[.386],twin_koi:[.77,1.28],red_sun:[.895,1.115,1.335]};
@@ -55,6 +55,7 @@ const Celestial=(()=>{
     p.hairWhip+=w*(.29+.53*swing);p.clothLift+=.41*release+.31*w*swing;
   }
   function launch(a,target){
+    a.lastHit=times[a.id].at(-1);
     a.sequence=player.castSequence;a.cine=1;a.cut=false;
     a.mark=target;a.oy=player.y+1.36;
     a.yaw=atan2(a.x-a.ox,a.z-a.oz);a.dx=sin(a.yaw);a.dz=cos(a.yaw);
@@ -65,11 +66,13 @@ const Celestial=(()=>{
     const {id,x,y,z,st,radius:r}=a,final=i===times[id].length-1;
     const scale=id==='arsenal'?1/7:id==='twin_koi'?i?.72:.28:id==='red_sun'?final?.5:.25:1;
     const force=id==='titan_fist';
-    let struck=0;
+    let struck=0,mark=null;
     for(const e of enemies.concat(AW_ULTRA.getBosses())){
       if(!alive(e)||hypot(e.x-x,e.z-z)>r+e.rad||Math.abs(e.y-y)>5+e.rad)continue;
       if(id==='arsenal'&&alive(a.mark)&&e!==a.mark)continue;
       techniqueHit(a,e,Math.round(a.dmg*scale));struck++;
+      Reprise.react(e,i%2?-1:1,final?.92:.4,id==='red_sun'||id==='arsenal'&&final);
+      if(final&&Reprise.eligible(e)&&(!mark||e===a.mark||e===lockedEnemy))mark=e;
       if(!alive(e)||e.def||e.type==='dummy')continue;
       if(force||id==='twin_koi'&&final){
         e.vx*=.17;e.vz*=.17;e.airY=Math.max(.1,e.airY||0);
@@ -77,6 +80,7 @@ const Celestial=(()=>{
       }else if(id==='arsenal'){e.vx*=.3;e.vz*=.3}
       else if(id==='red_sun'){e.hitStagger=1;e.hitDirX=a.dx;e.hitDirZ=a.dz}
     }
+    if(mark)Reprise.arm(a,mark);
     spawnMuzzleFlash(x,a.cy,z,final?2.21:.91,st.rgb2,st.rgb,.119);
     if(id!=='arsenal'||final)spawnShockwave(x,y-.73,z,st.rgb,r*(final?1.18:.68),.42);
     if(final){
@@ -522,6 +526,7 @@ const Celestial=(()=>{
     return true;
   }
   function camera(ex,ey,ez,tx,ty,tz,aspect){
+    if(blade.scene?.art)return Reprise.camera(ex,ey,ez,tx,ty,tz,aspect);
     const a=liveTechniques[liveTechniques.length-1];
     if(!a||!has(a.id)||reduceCastMotion.matches||charStudioOpen||grimoireOpen||AW_CINEMA.isActive()||a.cine<=0)return null;
     const t=a.age,solar=a.id==='red_sun',koi=a.id==='twin_koi',titan=a.id==='titan_fist';
@@ -541,8 +546,10 @@ const Celestial=(()=>{
     const y=base+(solar?3.51:titan?2.24+1.21*ease(t,.25,.57):koi?2.27:3.26);
     const height=titan?1.1+3.7*ease(t,.32,.67):koi?3.9+3.4*sin(PI*t/a.life):solar?1.83+2.62*ease(t,.85,1.49):4.1;
     const ox=lerp(ex,x+sin(theta)*r,weight),oz=lerp(ez,z+cos(theta)*r,weight);
-    return [ox,Math.max(getTerrainHeight(ox,oz)+1.05,lerp(ey,base+height,weight)),oz,
+    a.shotTime=simTime;
+    a.shot=[ox,Math.max(getTerrainHeight(ox,oz)+1.05,lerp(ey,base+height,weight)),oz,
       lerp(tx,x,weight),lerp(ty,y,weight),lerp(tz,z,weight)];
+    return a.shot;
   }
   function lights(){
     for(const a of liveTechniques){
