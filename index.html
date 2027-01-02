@@ -1286,6 +1286,10 @@
   #grimoire.show-arts #tech-book {display:block}
   #grimoire.show-arts .grim-body,#grimoire.show-arts #btn-save-spell,#grimoire.show-arts #btn-unlock-all {display:none}
   #tech-book p {font-size:12px;color:#cccae5;margin:0 0 10px}
+  #art-groups {display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px;touch-action:pan-x;position:sticky;top:0;background:#111226;z-index:2}
+  #art-groups button {font:600 12px system-ui;padding:10px 13px;color:#d6d4ef;border:1px solid #48465b;background:#22223b;border-radius:18px;cursor:pointer;white-space:nowrap}
+  #art-groups button[aria-pressed=true] {color:#17142c;background:#ffe4a8;border-color:#ffe4a8}
+  .tech-card em {display:block;color:#ffe4a8;font:600 11px system-ui;margin-top:4px}
   #tech-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
   .tech-card {position:relative;display:grid;grid-template-columns:48px 1fr;align-items:center;gap:10px;
     padding:12px;border-radius:14px;text-align:left;color:#fff;background:linear-gradient(122deg,var(--tint),#1b1b33 68%);
@@ -2948,7 +2952,8 @@
       <button id="book-arts" aria-pressed="false">✧ Anime Arts</button>
     </div>
     <div id="tech-book">
-      <p>Pick an art and a slot, then tap Equip Art. All 12 are ready to cast.</p>
+      <p>36 Anime Arts · Pick an art and a slot, then equip. Use SPECIAL for its cinematic cast.</p>
+      <div id="art-groups" role="group" aria-label="Filter arts"></div>
       <div id="tech-grid"></div>
     </div>
     <div class="grim-body">
@@ -3091,6 +3096,8 @@
 <script src="./combat.js?v=reprise1"></script>
 <script src="./anime-arts.js?v=reprise1"></script>
 <script src="./reprise.js?v=1"></script>
+<script src="./mythic.js?v=1"></script>
+<script src="./techniques.js?v=1"></script>
 <script>
 'use strict';
 
@@ -3341,147 +3348,6 @@ function isFireTornado(r) {
 }
 function spellForm(r) {
   return r.form==='blink' && isFireTornado(r) ? 'orb' : r.form;
-}
-
-// Anime Arts are fixed techniques. The element supplies damage affinity,
-// while the form supplies base rig timing only. No fusion recipe is involved.
-const TECHNIQUES = {
-  ...Celestial.arts,
-  moon_sever: {name:'Moon Sever', icon:'☾', el:'space', form:'bolt', color:'#75baff', glow:'#eeeaff',
-    mana:15, cd:.82, damage:47, radius:3, life:.64, cue:.16, desc:'Send a piercing crescent through an entire line of enemies.',
-    path:'M36 5A20 20 0 1 0 43 34Q21 42 15 26Q13 12 36 5Z M4 39L43 11'},
-  petal_blades: {name:'Petal Blades', icon:'❀', el:'wind', form:'spiral', color:'#ff74b1', glow:'#ffe8fa',
-    mana:23, cd:2.4, damage:72, radius:6, life:1.25, cue:.22, desc:'Orbit yourself with three waves of cutting petals.',
-    path:'M24 24Q6 3 24 4Q42 3 24 24Q45 6 44 24Q45 42 24 24Q42 45 24 44Q6 45 24 24Q3 42 4 24Q3 6 24 24Z'},
-  sky_lances: {name:'Sky Lances', icon:'♢', el:'light', form:'meteor', color:'#ffcc54', glow:'#fff8d7',
-    mana:26, cd:2.8, damage:93, radius:4, life:1.16, cue:.27, desc:'Mark a target for three falling spears of sunlight.',
-    path:'M24 4L20 31L24 44L28 31Z M4 12L13 36L14 24Z M44 12L35 36L34 24Z'},
-  still_hour: {name:'Still Hour', icon:'◷', el:'frost', form:'orb', color:'#53ebd4', glow:'#cbfff8',
-    mana:28, cd:4, damage:62, radius:6, life:1.85, cue:.23, desc:'Stop nearby mobs inside a distant clock, then shatter it.',
-    path:'M24 4A20 20 0 1 0 24.01 4M24 11V24L36 30M7 24H12M36 24H41M24 36V41'},
-  phoenix: {name:'Phoenix Wake', icon:'♨', el:'ember', form:'nova', color:'#ff7752', glow:'#ffdf74',
-    mana:32, cd:6, damage:58, radius:7, life:.96, cue:.25, desc:'Unfurl fire wings, blast enemies back and recover 18 HP.',
-    path:'M24 43L18 27L7 23L3 6L19 15L24 23L29 15L45 6L41 23L30 27ZM8 16L18 22M40 16L30 22'},
-  thunder_thread: {name:'Thunder Thread', icon:'ϟ', el:'tempest', form:'beam', color:'#b797ff', glow:'#fdf0ff',
-    mana:20, cd:1.9, damage:42, radius:3, life:.92, cue:.13, desc:'Arc to the nearest foe ahead and chain to three more.',
-    path:'M29 3L8 27H22L17 45L40 19H26ZM6 17L15 7M33 41L42 31'},
-  night_cross: {name:'Night Cross', icon:'✧', el:'darkness', form:'bolt', color:'#ef59e1', glow:'#d2b1ff',
-    mana:18, cd:1.45, damage:76, radius:4, life:.85, cue:.18, desc:'Carve two delayed diagonal cuts into the same target.',
-    path:'M4 4L28 20L44 44L20 28ZM4 44L20 20L44 4L28 28Z'},
-  wyrm: {name:'Jade Wyrm', icon:'♆', el:'water', form:'beam', color:'#46ef97', glow:'#d5ff85',
-    mana:24, cd:2.45, damage:62, radius:3.6, life:1.02, cue:.24, desc:'Launch a serpentine spirit that lifts foes along its path.',
-    path:'M6 42Q44 39 22 25T32 9L42 5L39 17L28 19L32 13Q9 11 28 24T6 42Z'}
-};
-function techniqueFor(id) {
-  return Object.prototype.hasOwnProperty.call(TECHNIQUES,id) ? TECHNIQUES[id] : null;
-}
-function techniqueRecipe(id) {
-  const a=techniqueFor(id);
-  return {technique:id, name:a.name, element:a.el, form:a.form, color1:a.color, color2:a.glow,
-    element2:'none', modifier:'none', catalyst:'balanced', movement:'default', impact:'default',
-    amount:1, speed:1, size:1, density:1, duration:1, runePts:null};
-}
-
-const liveTechniques=[];
-function releaseTechnique(st,aim,dmg,radius) {
-  const id=st.technique, def=TECHNIQUES[id];
-  const yaw=Math.atan2(aim.x,aim.z), dx=Math.sin(yaw), dz=Math.cos(yaw);
-  const ox=player.x, oz=player.z;
-  let target=aim.target && !aim.target.dead ? aim.target : null;
-  const foes=enemies.concat(AW_ULTRA.getBosses());
-  if(!target) {
-    let score=Infinity;
-    for(const e of foes){
-      const x=e.x-ox,z=e.z-oz,d=x*dx+z*dz,side=Math.abs(x*dz-z*dx);
-      if(e.dead || e.state==='dying' || d<0 || d>28 || side>2+d*.32)continue;
-      if(side*3+d<score){target=e; score=side*3+d}
-    }
-  }
-  const self=id==='phoenix'||id==='petal_blades';
-  const lane=id==='moon_sever'||id==='wyrm';
-  const dist=self||lane ? 0 : target ? Math.min(32,Math.hypot(target.x-ox,target.z-oz)) : 12;
-  const angle=target && !lane ? Math.atan2(target.x-ox,target.z-oz) : yaw;
-  const x=ox+Math.sin(angle)*dist,z=oz+Math.cos(angle)*dist;
-  const y=Math.max(getTerrainHeight(x,z),WATER_LEVEL)+1;
-  liveTechniques.push({id,st,dmg,radius,dx,dz,yaw,x,y,z,ox,oz,age:0,beat:0,life:def.life,
-    struck:new Set(),lastX:ox,lastY:player.y+1.4,lastZ:oz});
-  if(Celestial.has(id))Celestial.launch(liveTechniques[liveTechniques.length-1],target);
-  audio.playCast(st.el.id,st.form.id,ox,player.y,oz,.6);
-  AW_ULTRA.onSpellCast(st,ox,player.y+1.3,oz,aim);
-  spawnMuzzleFlash(ox,player.y+1.3,oz,2,st.rgb,st.rgb2,.19);
-  if(!self && !lane) AW_ULTRA.spawnTerrainRing(x,z,radius,st.rgb,def.life,2,.8);
-  if(id==='phoenix'){
-    const heal=Math.min(18,player.maxHp-player.hp);
-    player.hp+=heal;
-    if(heal>=1)spawnFloat(ox,player.y+2.6,oz,'+'+Math.floor(heal)+' HP','#97ffbc',16);
-  }
-}
-function techniqueHit(a,e,amount) {
-  if(e.def) AW_ULTRA.damageBoss(e,amount,a.st.el.id,a.ox,a.oz);
-  else applyDamage(e,amount,a.st.el,a.st.mod,a.st.cat,null,false);
-  spawnGPUBurst(e.x,e.y+1,e.z,a.st.rgb,9,6,24,.24,2,1,{c2:a.st.rgb2});
-}
-function techniquePulse(a,scale,push=0) {
-  const {x,y,z,radius,st}=a;
-  AW_MASTERY.masteryBlast(x,y,z,radius,push,Math.round(a.dmg*scale),st.el.id,push*.28);
-  spawnShockwave(x,y-.58,z,st.rgb,radius,.32);
-  spawnGPUBurst(x,y,z,st.rgb,18,9,32,.35,3,1,{c2:st.rgb2});
-  screenShake=Math.max(screenShake,reduceCastMotion.matches ? 0 : .11);
-}
-function updateTechniques(dt) {
-  for(let i=liveTechniques.length-1;i>=0;i--){
-    const a=liveTechniques[i], {id,dx,dz,ox,oz,radius,st}=a;
-    const prev=a.age;
-    a.age=Math.min(a.life,a.age+dt);
-    const u=a.age/a.life;
-    if(Celestial.has(id))Celestial.tick(a,dt);
-    else if(id==='moon_sever'||id==='wyrm') {
-      // Sweep the full path between simulation ticks, even on slow phones.
-      const reach=id==='wyrm'?27:34, dist=reach*u;
-      a.x=ox+dx*dist; a.z=oz+dz*dist;
-      a.y=Math.max(getTerrainHeight(a.x,a.z),WATER_LEVEL)+1.24;
-      for(const e of enemies.concat(AW_ULTRA.getBosses())){
-        if(e.dead||a.struck.has(e))continue;
-        const x=e.x-ox,z=e.z-oz,d=x*dx+z*dz;
-        if(d<Math.max(0,prev/a.life*reach-1)||d>dist+1||Math.abs(x*dz-z*dx)>radius+(e.rad||1))continue;
-        if(Math.abs(e.y-a.y)>5+(e.def?.scale||0))continue;
-        a.struck.add(e);techniqueHit(a,e,a.dmg);
-        if(id==='wyrm'&&!e.def&&e.type!=='dummy'){e.airY=.1;e.vy=10}
-      }
-    } else if(id==='still_hour'){
-      if(u<.83){
-        for(const e of enemies)if(!e.dead&&Math.hypot(e.x-a.x,e.z-a.z)<=radius){
-          e.stunTimer=Math.max(e.stunTimer,.14);e.vx=e.vz=0;
-        }
-      } else if(!a.beat){a.beat++;techniquePulse(a,1,15);AW_ULTRA.emitIceShatter(a.x,a.y,a.z,1,st.rgb,st.rgb2)}
-    } else if(id==='thunder_thread'){
-      while(a.beat<4 && a.age>=a.beat*.18){
-        let next=null,best=a.beat===0 ? radius+1 : 10;
-        for(const e of enemies.concat(AW_ULTRA.getBosses())){
-          if(e.dead||e.state==='dying'||a.struck.has(e))continue;
-          const d=Math.hypot(e.x-a.x,e.y+1-a.y,e.z-a.z);
-          if(d<best){next=e;best=d}
-        }
-        if(!next && a.beat){a.beat=4;break}
-        if(next){a.x=next.x;a.y=next.y+1;a.z=next.z;a.struck.add(next);techniqueHit(a,next,a.dmg)}
-        spawnLightning(a.lastX,a.lastY,a.lastZ,a.x,a.y,a.z,st.rgb,.32,.69);
-        a.lastX=a.x;a.lastY=a.y;a.lastZ=a.z;a.beat++;
-        if(!next)a.beat=4;
-      }
-    } else {
-      if(id==='petal_blades'){a.x=player.x;a.y=player.y+1;a.z=player.z}
-      const count=id==='phoenix'?1:id==='night_cross'?2:3;
-      while(a.beat<count && u>=.15+a.beat*(.75/count)){
-        if(id==='sky_lances'){
-          const side=(a.beat-1)*radius*.38,x=a.x+dz*side,z=a.z-dx*side;
-          spawnLightning(x,a.y+17,z,x,a.y,z,st.rgb2,.26,.04);
-        }
-        a.beat++;
-        techniquePulse(a,1/count,a.beat<count?0:id==='phoenix'?29:9);
-      }
-    }
-    if(a.age>=a.life)liveTechniques.splice(i,1);
-  }
 }
 
 function computeSpellStats(recipe) {
@@ -12189,6 +12055,7 @@ function computeCastPose(spell, studioCast, studioCharge) {
   finishCastPose(pose,pre,gather,arc);
   shapeGesture(pose);
   Celestial.pose(pose);
+  Mythic.pose(pose,pre);
   return pose;
 }
 
@@ -12432,9 +12299,10 @@ function drawArts(right,up) {
       pattern(p.secondary,-time,burst,true);
     }
   }
+  Mythic.stroke(anchor,point,low);
   Celestial.stroke(anchor,point,low);
   for(const a of liveTechniques){
-    if(Celestial.has(a.id))continue;
+    if(a.q||Celestial.has(a.id))continue;
     const u=a.age/a.life, fade=1-smoothStep01((u-.72)/.28);
     const r=a.id==='phoenix' ? a.radius*(.35+.65*smoothStep01(u/.56)) : a.radius;
     const cy=a.id==='still_hour' ? a.y+.42*r : a.y;
@@ -12699,6 +12567,7 @@ function animateAction(p, dodge, speed) {
     p.crouch+=.081*stance;p.bodyTwist-=.25*stance;
   }
   Celestial.direct(p,arms,dodge);
+  Mythic.direct(p,arms,dodge);
   if(blade.active && !p.active)poseBlade(p,arms);
   // Hit recoil is additive and doesn't cancel a buffered attack.
   arms(hurt*free,.78,1.61,-.15,-.14,1.26,.35,-.7,.88);
@@ -13209,6 +13078,7 @@ function drawPlayer(activeEl, _dp) {
     drawSabers(blade,rIK.end,lIK.end,yaw,stPitch,roll);
     return;
   }
+  if(Mythic.hands(castPose,rIK.end,lIK.end,yaw))return;
   if(Celestial.hands(castPose,rIK.end,lIK.end,yaw))return;
   const stX = rIK.end[0]-dx*grip, stY = rIK.end[1]-dy*grip, stZ = rIK.end[2]-dz*grip;
   m4.trs(modelMat,stX,stY,stZ,stPitch,yaw,-roll,1,1.08,1);
@@ -13585,7 +13455,7 @@ function render() {
       tgtX += rx * 0.92; tgtZ += rz * 0.92;
     }
   }
-  const shot=Celestial.camera(eyeX,eyeY,eyeZ,tgtX,tgtY,tgtZ,w/Math.max(1,h));
+  const shot=Mythic.camera(eyeX,eyeY,eyeZ,tgtX,tgtY,tgtZ,w/Math.max(1,h))||Celestial.camera(eyeX,eyeY,eyeZ,tgtX,tgtY,tgtZ,w/Math.max(1,h));
   if(shot)[eyeX,eyeY,eyeZ,tgtX,tgtY,tgtZ]=shot;
   if (typeof AW_CINEMA !== 'undefined') {
     const _cc = AW_CINEMA.getCameraOverride(eyeX, eyeY, eyeZ, tgtX, tgtY, tgtZ, _fov);
@@ -13604,6 +13474,7 @@ function render() {
   // Build 6 live Dynamic Magic Point Lights (Zero-GC top-6 insertion!)
   for (let i = 0; i < 6; i++) { _ltScore[i] = 1e9; _ltStr[i] = 0; }
   Celestial.lights();
+  Mythic.lights();
   if(blade.scene){
     const p=blade.scene;
     _pushDynLight(p.x,p.y,p.z,1.6+3.1*blade.kick,p.col,16);
@@ -14002,6 +13873,7 @@ function render() {
   try { if(!vanished()||reduceCastMotion.matches)drawPlayer(activeEl,roll); }
   finally { applyingRoll=false; recordingHero=false; }
   Celestial.bodies();
+  Mythic.bodies();
   if (charging || (charStudioOpen && studioPose === 'charge')) {
     const cst = computeSpellStats(spellSlots[charging ? chargeSlot : player.activeSlot]);
     const lv = charging ? chargeLevel : (0.62 + Math.sin(simTime * 4) * 0.14);
@@ -14931,28 +14803,50 @@ const grim = document.getElementById('grimoire');
 const sigilCtx = document.getElementById('sigil-canvas').getContext('2d');
 let sigilAnimT = 0;
 
-let artBook=false, selectedTechnique='arsenal';
+let artBook=false, selectedTechnique='fox';
 function showArtBook(on){
   artBook=on;
   grim.classList.toggle('show-arts',on);
   document.getElementById('book-arts').setAttribute('aria-pressed',String(on));
   document.getElementById('book-craft').setAttribute('aria-pressed',String(!on));
-  document.getElementById('btn-weave').textContent=on?'Equip Art ✧':'Weave & Equip ✧';
+  document.getElementById('btn-weave').textContent=on?'Equip '+TECHNIQUES[selectedTechnique].name:'Weave & Equip ✧';
   if(on){
     const grid=document.getElementById('tech-grid');
+    const groups=document.getElementById('art-groups');
+    groups.innerHTML='';
+    groups.scrollLeft=0;
+    function select(card){
+      selectedTechnique=card.dataset.art;
+      document.getElementById('btn-weave').textContent='Equip '+TECHNIQUES[selectedTechnique].name;
+      for(const other of grid.children)other.setAttribute('aria-pressed',String(card===other));
+    }
+    function filter(group){
+      for(const btn of groups.children)btn.setAttribute('aria-pressed',String(btn.textContent===group));
+      const visible=[];
+      for(const card of grid.children){
+        const show=group==='All'||group===card.dataset.group;
+        card.style.display=show?'':'none';
+        if(show)visible.push(card);
+      }
+      if(visible.length&&!visible.some(c=>c.dataset.art===selectedTechnique))select(visible[0]);
+      document.getElementById('tech-book').scrollTop=0;
+    }
+    for(const group of ['All',...Mythic.names,'Classic']){
+      const btn=document.createElement('button');
+      btn.textContent=group;
+      btn.setAttribute('aria-pressed',String(group==='All'));
+      btn.addEventListener('click',()=>filter(group));groups.appendChild(btn);
+    }
     grid.innerHTML='';
     for(const [id,a] of Object.entries(TECHNIQUES)){
       const card=document.createElement('button'), stats=computeSpellStats(techniqueRecipe(id));
-      card.className='tech-card';
+      card.className='tech-card';card.dataset.art=id;card.dataset.group=Mythic.names[a.group]||'Classic';
       card.style.setProperty('--tone',a.color);
       card.style.setProperty('--tint',a.color+'39');
       card.setAttribute('aria-pressed',String(id===selectedTechnique));
       card.innerHTML=`<svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="${a.path}"/></svg>
-      <span><strong>${a.name}</strong><small>${a.desc}</small><b>${stats.mana} MP · ${stats.cd}s cooldown</b></span>`;
-      card.addEventListener('click',()=>{
-        selectedTechnique=id;
-        for(const other of grid.children)other.setAttribute('aria-pressed',String(card===other));
-      });
+      <span><strong>${a.name}</strong><small>${a.desc}</small><b>${stats.mana} MP · ${stats.cd}s cooldown</b>${a.ultimate?'<em>✦ '+a.ultimate+'</em>':''}</span>`;
+      card.addEventListener('click',()=>select(card));
       grid.appendChild(card);
     }
     document.getElementById('tech-book').scrollTop=0;
@@ -23818,13 +23712,14 @@ const AW_CINEMA = (() => {
     st.col = opts.col || [1.0, 0.74, 0.24];
     st.col2 = opts.col2 || [0.46, 0.94, 1.0];
     st.elId = opts.elId || 'ember';
+    st.technique=opts.technique;
     st.isTornado = !!opts.isTornado;
-    if (st.isTornado) {
+    if (st.isTornado || st.technique) {
       const aim=getAimDirection();
       player.yaw=Math.atan2(aim.x,aim.z);
     }
     st.baseYaw = player.yaw;
-    st.fxFired = false;
+    st.fxFired = false;st.chimed=false;
     st.onRelease = typeof opts.onRelease === 'function' ? opts.onRelease : null;
     st.dimAmt = 0.08;
     // Trigger lush hero cast pose matching element form!
@@ -23844,9 +23739,9 @@ const AW_CINEMA = (() => {
     const cs = (typeof AW_MASTERY !== 'undefined') ? AW_MASTERY.getStyle() : { fullName: 'Vanguard', icon: '🔥', col: [1, 0.5, 0.1], col2: [1, 0.9, 0.4] };
     return playSpecialCutscene({
       technique:sp?.technique,
-      onRelease:sp?.fusion?.id==='black_hole' ? ()=>openSingularity(sp,getAimDirection(),sp.dmg*1.5,sp.radius*1.35) : sp?.technique ? ()=>releaseTechnique(sp,getAimDirection(),Math.round(sp.dmg*1.55),sp.radius*1.3) : null,
+      onRelease:sp?.fusion?.id==='black_hole' ? ()=>openSingularity(sp,getAimDirection(),sp.dmg*1.5,sp.radius*1.35) : sp?.technique ? ()=>releaseTechnique(sp,getAimDirection(),Math.round(sp.dmg*1.55),sp.radius*1.3,true) : null,
       title: (sp && sp.name) || 'Astral Convergence',
-      subtitle: `${cs.fullName} · Special Cast`,
+      subtitle: Mythic.arts[sp?.technique]?.ultimate || `${cs.fullName} · Special Cast`,
       crest: techniqueFor(sp?.technique)?.icon || (sp && sp.el && sp.el.icon) || cs.icon || '✦',
       col: (sp && sp.rgb) || cs.col,
       col2: (sp && sp.rgb2) || cs.col2,
@@ -23909,9 +23804,13 @@ const AW_CINEMA = (() => {
     st.dimAmt = targetDim;
 
     // Weightless levitation rise during Act 1 & 2, crisp drop on release!
-    st.heroFloat = st.isTornado ? 0 : u < 0.62 ? Math.sin((u / 0.62) * Math.PI * 0.5) * 0.58 : (1.0 - smoothStep01((u - 0.62) / 0.22)) * 0.58;
+    st.heroFloat = st.isTornado || reduceCastMotion.matches ? 0 : u < 0.62 ? Math.sin((u / 0.62) * Math.PI * 0.5) * 0.58 : (1.0 - smoothStep01((u - 0.62) / 0.22)) * 0.58;
 
     // Fire Act 3 detonation right at release mark!
+    if(st.technique&&!st.chimed&&u>=.39){
+      st.chimed=true;
+      audio.combatCue('draw',player,'tide');
+    }
     if (u >= 0.64) releaseCast();
 
     if (st.elapsed >= st.duration) {
@@ -23923,7 +23822,7 @@ const AW_CINEMA = (() => {
     if (!st.active) return null;
     const u = clamp(st.elapsed / Math.max(0.1, st.duration), 0, 1);
     const px = player.x, py = player.y, pz = player.z;
-    const y0 = st.baseYaw;
+    if(st.technique)return Mythic.closeUp(st,u,baseEX,baseEY,baseEZ,baseTX,baseTY,baseTZ,baseFov);
 
     // Stay on the same shoulder during this spell. Both endpoints match
     // the live camera, so returning to play has no position or FOV cut.
